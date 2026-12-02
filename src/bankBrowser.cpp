@@ -99,6 +99,16 @@ struct tBankBrowserState {
 
 tBankBrowserState sState;
 
+// notes §12: where each browser, by its title, was scrolled to when it last closed
+struct tBankBrowserScroll {
+    std::string title;
+    int32_t     sortMode;
+    size_t      rowCount;
+    double      offset;
+};
+
+std::vector<tBankBrowserScroll> sScrolls;
+
 const double      kRowHeight       = STANDARD_TEXT_HEIGHT + 8.0;
 
 // notes §2
@@ -373,9 +383,31 @@ int32_t row_count_scrolled(void) {
     return (int32_t)((sState.rows.size() > (size_t)sState.visibleRows) ? (sState.rows.size() - (size_t)sState.visibleRows) : 0);
 }
 
+// notes §12
+void remember_scroll(void) {
+    for (tBankBrowserScroll &r : sScrolls) {
+        if (r.title == sState.title) {
+            r = {sState.title, sState.sortMode, sState.rows.size(), sState.scrollOffset};
+            return;
+        }
+    }
+    sScrolls.push_back({sState.title, sState.sortMode, sState.rows.size(), sState.scrollOffset});
+}
+
+// notes §12: the same list in the same order opens where it was left
+void restore_scroll(void) {
+    for (const tBankBrowserScroll &r : sScrolls) {
+        if ((r.title == sState.title) && (r.sortMode == sState.sortMode) && (r.rowCount == sState.rows.size())) {
+            sState.scrollOffset = std::max(0.0, std::min(r.offset, (double)row_count_scrolled()));
+            return;
+        }
+    }
+}
+
 void finish_browse(bool confirmed, uint32_t bank1Indexed, uint32_t location1Indexed) {
     tBankBrowserCallback callback = sState.callback;
 
+    remember_scroll();
     sState.active   = false;
     sState.callback = nullptr;
     synthlib_request_redraw();
@@ -521,6 +553,7 @@ void open_bank_browser(const char * title, const char * message, const char * co
             (renderW - kPanelWidth) / 2.0, (renderH - panelHeight) / 2.0
         }, {kPanelWidth, panelHeight}
     };
+    restore_scroll();
 
     synthlib_request_redraw();
 }
@@ -534,6 +567,7 @@ void open_bank_browser_lettered(const char * title, const char * message, const 
     sState.lettered      = true;
     sState.firstLocation = firstLocation;
     rebuild_rows();
+    restore_scroll();
 }
 
 bool bank_browser_active(void) {

@@ -83,3 +83,9 @@ greyed). `bank_browser_sorted_order()` gives the order the list would show for a
 drift. The sorts are stable, so items with equal keys keep their slot order (2026-11-12; they were `std::sort`, whose
 order for equal names was unspecified).
 
+## 12. Reopening where it was left
+Each browser remembers, by its title, how far it was scrolled when it closed (however it closed), and opens there
+again - browsing a long list of presets resumes at the rows last looked at. Only while the list is the same length in
+the same sort order: a different list, or another sort, starts at the top as before. Kept in memory for the process,
+not saved. The selection is not kept; a sort change inside the browser still goes back to the top.
+
