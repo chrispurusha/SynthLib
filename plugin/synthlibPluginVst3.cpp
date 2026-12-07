@@ -758,7 +758,7 @@ private:
                 int32      offset = 0;
                 ParamValue value  = 0.0;
 
-                if (queue->getPoint(points - 1, offset, value) == kResultOk) {
+                if ((queue->getPoint(points - 1, offset, value) == kResultOk) && synthlib_params_pick_up(&params, id, value)) {   // state notes §7
                     apply_param(id, value);
                 }
                 continue;
@@ -783,6 +783,7 @@ private:
                 list[count].value        = synthlib_param_clamp(value);
                 count++;
             }
+            count = synthlib_params_pick_up_points(&params, id, list, count);   // state notes §7
 
             if (count == 0u) {
                 continue;
@@ -885,6 +886,7 @@ private:
                 synthlib_params_set(&params, params.ids[i], desc->cb.getParam(inst, params.ids[i]));
             }
         }
+        synthlib_params_arm_pickup(&params, desc, inst);   // state notes §7: the wheel where it was, until it is moved there
     }
 
     std::atomic<int32>          refCount;

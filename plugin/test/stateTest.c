@@ -12,6 +12,10 @@ static const tSynthLibParam gTable[4] = {
     { 3, "D", "D", eSynthLibUnitPercent, 0.0, 100.0, 1.00, 0, SYNTHLIB_MIDI_NONE, 0 },
 };
 
+static const tSynthLibParam gWheel[1] = {
+    { 0, "Wheel", "Wheel", eSynthLibUnitGeneric, 0.0, 1.0, 0.0, 0, SYNTHLIB_MIDI_MOD_WHEEL, SYNTHLIB_PARAM_HIDDEN | SYNTHLIB_PARAM_PICKUP },
+};
+
 static const char * gBlob = "hello-plugin";
 
 static size_t get_state(void * inst, void * out, size_t len) {
@@ -166,6 +170,40 @@ int main(void) {
     assert((need == strlen(gBlob)) && (wrote == need) && (memcmp(buf, gBlob, wrote) == 0));
     assert(synthlib_state_read(&store, buf, wrote, vals, 8, &n, &pd, &pl));
     assert((n == 0) && (pl == wrote) && (memcmp(pd, gBlob, pl) == 0));
+    synthlib_params_free(&store);
+
+    // PICKUP: saved, and after a restore waits for the controller to reach the restored value
+    desc.params    = gWheel;
+    desc.numParams = 1;
+    assert(synthlib_params_init(&store, &desc, NULL));
+    assert(synthlib_state_write(&desc, NULL, &store, NULL, 0) == 8 + 12 + 4 + strlen(gBlob));   // saved
+    assert(synthlib_params_pick_up(&store, 0, 0.3));                                          // not armed: taken
+    synthlib_params_set(&store, 0, 0.0);
+    synthlib_params_arm_pickup(&store, &desc, NULL);                                          // at the default: no pick-up
+    assert(synthlib_params_pick_up(&store, 0, 20.0 / 127.0));
+    synthlib_params_set(&store, 0, 64.0 / 127.0);
+    synthlib_params_arm_pickup(&store, &desc, NULL);
+    assert(!synthlib_params_pick_up(&store, 0, 64.0 / 127.0));                                // a host re-send
+    assert(!synthlib_params_pick_up(&store, 0, 0.0));                                         // the wheel at rest
+    assert(!synthlib_params_pick_up(&store, 0, 30.0 / 127.0));
+    assert(synthlib_params_pick_up(&store, 0, 70.0 / 127.0));                                 // crossed: taken
+    assert(synthlib_params_pick_up(&store, 0, 10.0 / 127.0));                                 // and from then on
+    synthlib_params_arm_pickup(&store, &desc, NULL);                                          // held 64 again
+    synthlib_params_set(&store, 0, 64.0 / 127.0);
+    synthlib_params_arm_pickup(&store, &desc, NULL);
+    assert(!synthlib_params_pick_up(&store, 0, 100.0 / 127.0));
+    assert(!synthlib_params_pick_up(&store, 0, 65.0 / 127.0));                                // near is not enough
+    assert(synthlib_params_pick_up(&store, 0, 64.0 / 127.0));                                 // reached from above: taken
+    synthlib_params_arm_pickup(&store, &desc, NULL);
+    assert(!synthlib_params_pick_up(&store, 0, 63.0 / 127.0));                                // first value just below
+    assert(synthlib_params_pick_up(&store, 0, 66.0 / 127.0));                                 // passed upwards: taken
+    {
+        tSynthLibParamPoint pts[4] = { { 0, 0.0 }, { 10, 30.0 / 127.0 }, { 20, 64.0 / 127.0 + 0.004 }, { 30, 0.9 } };
+
+        synthlib_params_arm_pickup(&store, &desc, NULL);
+        assert(synthlib_params_pick_up_points(&store, 0, pts, 4) == 2);
+        assert((pts[0].sampleOffset == 20) && (pts[1].sampleOffset == 30));
+    }
     synthlib_params_free(&store);
 
     printf("state tests passed\n");

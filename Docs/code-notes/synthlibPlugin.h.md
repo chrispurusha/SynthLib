@@ -57,6 +57,9 @@ whose value means nothing a moment later, and a value the plug-in saves better i
 picker's index is only meaningful against the device list it was chosen from, so GenBridge keeps
 the device's NAME in its own state and derives the index again on load.
 
+PICKUP saves and restores a performance controller's position - the mod wheel - and after a restore ignores the
+host's values for it until the controller reaches that position (synthlibPluginState.h.md §7).
+
 ## 3. `SYNTHLIB_MIDI_NONE`
 
 The MIDI controls a HOST INTERCEPTS rather than delivering as events, and which therefore have to

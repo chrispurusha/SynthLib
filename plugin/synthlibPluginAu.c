@@ -447,6 +447,7 @@ static OSStatus apply_class_info(tSynthLibAu * au, CFDictionaryRef dict) {
             }
         }
         sync_from_plugin(au);
+        synthlib_params_arm_pickup(&au->params, d, au->inst);   // state notes §7: the wheel where it was, until it is moved there
     }
     free(values);
 
@@ -1348,7 +1349,11 @@ static OSStatus au_set_parameter(void * self, AudioUnitParameterID id, AudioUnit
     if (synthlib_params_describe(&au->params, au->desc, au->inst, (uint32_t)id, &p) == false) {
         return kAudioUnitErr_InvalidParameter;
     }
-    apply_param(au, id, au_to_normalized(&p, (double)value));
+    double normalized = au_to_normalized(&p, (double)value);
+
+    if (synthlib_params_pick_up(&au->params, (uint32_t)id, normalized)) {   // state notes §7
+        apply_param(au, id, normalized);
+    }
     return noErr;
 }
 
@@ -1461,8 +1466,13 @@ static bool map_control(tSynthLibAu * au, uint8_t channel, int16_t control, uint
 // ------------------------------------------------------------------------------------------------
 
 // Parameter points for one id, delivered as a run - the same shape paramPoints() gets on VST3.
-static void deliver_points(tSynthLibAu * au, uint32_t id, const tSynthLibParamPoint * points, uint32_t count) {
+static void deliver_points(tSynthLibAu * au, uint32_t id, const tSynthLibParamPoint * given, uint32_t count) {
     const tSynthLibPluginDesc * d = au->desc;
+    tSynthLibParamPoint         points[MAX_POINTS];
+
+    count = (count > MAX_POINTS) ? MAX_POINTS : count;
+    memcpy(points, given, count * sizeof(points[0]));
+    count = synthlib_params_pick_up_points(&au->params, id, points, count);   // state notes §7: a controller waiting to be picked up
 
     if ((count == 0u) || (synthlib_params_set(&au->params, id, points[count - 1].value) == false)) {
         return;

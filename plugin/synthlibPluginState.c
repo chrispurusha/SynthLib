@@ -17,6 +17,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -30,6 +31,7 @@
 
 #define HEADER_BYTES     (8)        // magic + count
 #define RECORD_BYTES     (12)       // SLP2: u32 id + f64 value
+#define PICKUP_NEAR      (1.5 / 127.0)  // notes §7: at the default, so nothing to pick up
 
 // ------------------------------------------------------------------------------------------------
 // Describing a parameter
@@ -214,6 +216,8 @@ void synthlib_params_free(tSynthLibParamStore * store) {
     free(store->flags);
     free(store->values);
     free(store->byId);
+    free(store->pickup);
+    free(store->pickupSeen);
     memset(store, 0, sizeof(*store));
 }
 
@@ -233,9 +237,11 @@ bool synthlib_params_init(tSynthLibParamStore * store, const tSynthLibPluginDesc
     store->flags  = (uint32_t *)calloc(count, sizeof(uint32_t));
     store->values = (double *)calloc(count, sizeof(double));
     store->byId   = (tSynthLibParamSlot *)calloc(count, sizeof(tSynthLibParamSlot));
+    store->pickup     = (uint8_t *)calloc(count, sizeof(uint8_t));
+    store->pickupSeen = (double *)calloc(count, sizeof(double));
 
     if ((store->ids == NULL) || (store->flags == NULL) || (store->values == NULL) ||
-        (store->byId == NULL)) {
+        (store->byId == NULL) || (store->pickup == NULL) || (store->pickupSeen == NULL)) {
         synthlib_params_free(store);
         return false;
     }
@@ -298,6 +304,58 @@ bool synthlib_params_set(tSynthLibParamStore * store, uint32_t id, double normal
     }
     store_value(&store->values[index], synthlib_param_clamp(normalized));
     return true;
+}
+
+// notes §7
+void synthlib_params_arm_pickup(tSynthLibParamStore * store, const tSynthLibPluginDesc * desc, void * inst) {
+    for (uint32_t i = 0; (store != NULL) && (i < store->count); i++) {
+        tSynthLibParamDesc p;
+        uint8_t            state = 0u;
+
+        if (((store->flags[i] & SYNTHLIB_PARAM_PICKUP) != 0u) && synthlib_param_describe(desc, inst, i, &p)) {
+            state = (fabs(load_value(&store->values[i]) - synthlib_param_clamp(p.defaultNormalized)) > PICKUP_NEAR) ? 1u : 0u;
+        }
+        __atomic_store_n(&store->pickup[i], state, __ATOMIC_RELAXED);
+    }
+}
+
+// notes §7
+bool synthlib_params_pick_up(tSynthLibParamStore * store, uint32_t id, double normalized) {
+    int32_t index = synthlib_params_index(store, id);
+
+    if ((index < 0) || (__atomic_load_n(&store->pickup[index], __ATOMIC_RELAXED) == 0u)) {
+        return true;
+    }
+    double held = load_value(&store->values[index]);
+    double v    = synthlib_param_clamp(normalized);
+    double d    = v - held;
+    bool   seen = (store->pickup[index] == 2u);
+
+    if (!seen && (fabs(d) < 1e-9)) {
+        return false;                                       // the host sending back what it was given
+    }
+
+    if (seen && (((store->pickupSeen[index] - held) * d) <= 1e-12)) {   // reached or passed, from either side
+        __atomic_store_n(&store->pickup[index], 0u, __ATOMIC_RELAXED);
+        return true;
+    }
+
+    store->pickupSeen[index] = v;
+    __atomic_store_n(&store->pickup[index], 2u, __ATOMIC_RELAXED);
+    return false;
+}
+
+uint32_t synthlib_params_pick_up_points(tSynthLibParamStore * store, uint32_t id, tSynthLibParamPoint * points, uint32_t count) {
+    uint32_t first = 0;
+
+    while ((first < count) && !synthlib_params_pick_up(store, id, points[first].value)) {
+        first++;
+    }
+
+    if (first > 0u) {
+        memmove(points, &points[first], (count - first) * sizeof(points[0]));
+    }
+    return count - first;
 }
 
 double synthlib_params_get(const tSynthLibParamStore * store, uint32_t id) {

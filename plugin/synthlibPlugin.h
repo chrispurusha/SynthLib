@@ -59,6 +59,9 @@ typedef enum {
 // THE PROGRAM CHANGE PARAMETER (one per plug-in): normalized = program / 127. A VST3 host sets it as it would any
 // parameter flagged kIsProgramChange; the Audio Unit wrapper turns an incoming 0xC0 into a set of it.
 #define SYNTHLIB_PARAM_PROGRAM      (1u << 3)
+// notes §2: SAVED AND RESTORED, then picked up - after a restore a controller's values are not taken until it reaches
+// the restored position. For the mod wheel.
+#define SYNTHLIB_PARAM_PICKUP       (1u << 4)
 
 // notes §3
 #define SYNTHLIB_MIDI_NONE          (-1)

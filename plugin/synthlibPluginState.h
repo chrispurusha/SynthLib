@@ -49,6 +49,8 @@ typedef struct {
     uint32_t *           flags;         // [index] SYNTHLIB_PARAM_*
     double *             values;        // [index] normalized - use the accessors
     tSynthLibParamSlot * byId;          // sorted by id, for the lookup
+    uint8_t *            pickup;        // [index] notes §7: 0 taken, 1 waiting, 2 waiting with a value seen
+    double *             pickupSeen;    // [index] the last incoming value while waiting
     bool                 identity;      // every id is its own index, so no lookup is needed
 } tSynthLibParamStore;
 
@@ -71,6 +73,15 @@ bool     synthlib_params_describe(const tSynthLibParamStore * store, const tSynt
                                   void * inst, uint32_t id, tSynthLibParamDesc * out);
 
 double   synthlib_param_clamp(double normalized);
+
+// notes §7: after a restore, every SYNTHLIB_PARAM_PICKUP parameter away from its default waits to be picked up.
+void     synthlib_params_arm_pickup(tSynthLibParamStore * store, const tSynthLibPluginDesc * desc, void * inst);
+
+// notes §7: whether an incoming value from the host is taken - false while its parameter waits to be picked up.
+bool     synthlib_params_pick_up(tSynthLibParamStore * store, uint32_t id, double normalized);
+
+// The same over a run of points: drops those before the pick-up, returns how many are left.
+uint32_t synthlib_params_pick_up_points(tSynthLibParamStore * store, uint32_t id, tSynthLibParamPoint * points, uint32_t count);
 
 // ------------------------------------------------------------------------------------------------
 // The saved state

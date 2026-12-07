@@ -94,3 +94,19 @@ seen on Nl3Alike. Every load now puts back to its default each parameter that is
 controller (wheel, bend, sustain, foot, breath, expression, channel pressure), and hidden - or is the bend. Hidden is
 the line because a visible one may be part of the sound that a controller merely drives: G2Alike's morph groups are,
 and its patch sets them. Bank select is not a performance controller and is left alone.
+The mod wheel left this rule on 2026-12-07 (owner): it is saved and picked up instead (§7).
+
+## 7. Picked up after a restore (owner, 2026-12-07)
+A parameter flagged SYNTHLIB_PARAM_PICKUP - the mod wheel - is saved and restored like any other, because a sound may
+rely on where the wheel was. A real wheel is rarely where the project left it, so after a restore an incoming value
+is not taken until the controller reaches the restored position: until then the plug-in plays at the restored value.
+- Armed by both wrappers once a restore is complete, and only when the restored value is away from the default - a
+  wheel at rest needs no pick-up, and one arming at rest would trap a wheel that never comes back to exactly 0.
+- A value exactly equal to the restored one is ignored and leaves it waiting: hosts re-send parameter values freely,
+  on load among other times, and a re-send is not the wheel arriving there.
+- Picked up only when the controller reaches or passes the restored value, from either side: a value on it, or on the
+  other side of it from the last value seen. Coming near is not enough (owner, 2026-12-07). The first value after a
+  restore is only remembered, since it says which side the wheel is on.
+- Applies to every value a host delivers: the VST3 parameter queue, and the Audio Unit's controllers, scheduled
+  parameters and SetParameter. A move on the plug-in's own panel is not a delivery and is always taken.
+- A wheel left at exactly the restored position and then moved away stays waiting until it comes back across.
