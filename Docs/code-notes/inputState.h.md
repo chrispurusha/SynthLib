@@ -40,7 +40,7 @@ for why the mapping is shared rather than repeated in each application.
 
 
 The transform from window pixels to the logical, GUI-scaled space everything above the GLFW layer
-works in. It was written out three times: character-identical in EmuUtility and SynthEdit as a
+works in. It was written out three times: character-identical in EmuUtility and SynthPatchLibEdit as a
 static window_to_logical(), and inlined into G2-Edit's get_global_gui_scaled_mouse_coord() — where
 it had lost the divide-by-zero guard the other two kept, so a window reporting a zero dimension (it
 happens while minimising) would have divided by it.

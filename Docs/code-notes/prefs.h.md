@@ -14,3 +14,12 @@ prefs_init() must be called once at startup with the app's own name (e.g. "G2-Ed
 embedding SynthLib gets its own settings file, since G2-Edit/Z1-Edit/EmuUtility share this code
 but not their preferences. A missing file (first run) just starts with no entries; get_* calls
 return the supplied default until something is written.
+
+## 2. `prefs_init_renamed()`
+
+`prefs_init()` for an application that has been renamed. On the first launch under the new
+name, when the new settings folder does not exist yet and the old one does, the old folder is
+copied whole (prefs.txt, cache.txt and anything else in it) before the settings are loaded, so
+MIDI ports, window placement and name caches carry over. A copy rather than a move, so an old
+build run afterwards still finds its own. First user: SynthPatchLibEdit, formerly SynthEdit
+(2026-12-08).

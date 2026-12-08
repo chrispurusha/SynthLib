@@ -93,7 +93,7 @@ typedef enum {
     eCache   = 1,
 } tCache;
 
-// How a dial responds to a mouse drag — identical across G2-Edit, EmuUtility, and SynthEdit, so
+// How a dial responds to a mouse drag — identical across G2-Edit, EmuUtility, and SynthPatchLibEdit, so
 // pushed down here rather than each app declaring its own copy.
 typedef enum {
     eDialModeRotary     = 0, // circular drag around dial centre; cursor visible

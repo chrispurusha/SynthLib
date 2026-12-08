@@ -45,3 +45,8 @@ One key in a named app's prefs.txt, for a setting two programs share. Both go to
 call and keep nothing, so each sees what the other last wrote. G2Alike keeps the file browser's
 last folder in G2-Edit's file this way, so the plug-in and the application open where either left
 off, while every other plug-in setting stays in its own file.
+
+## 7. `prefs_init_renamed()`
+
+Copies only when the new folder is absent, so it runs once; any error leaves the new folder to
+be created empty by the first write, as on a first run. See prefs.h notes §2.

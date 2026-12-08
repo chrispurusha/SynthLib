@@ -13,7 +13,7 @@ compile it.
 
 It is shared rather than written out in each application because the mapping is a DECISION, not a
 formality: which physical key counts as "Cmd" differs by platform, and two editors that each
-decided for themselves would eventually disagree. G2-Edit and SynthEdit now cannot.
+decided for themselves would eventually disagree. G2-Edit and SynthPatchLibEdit now cannot.
 
 ## 2. `set_modifier_state_from_glfw()`
 

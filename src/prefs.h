@@ -30,6 +30,7 @@ extern "C" {
 // notes §1
 
 void prefs_init(const char * appName);
+void prefs_init_renamed(const char * appName, const char * oldAppName);   // notes §2
 
 // Every set_* call rewrites the whole file immediately — these are small, infrequent writes
 // (window resize/move, zoom, folder change), not a hot path, so there's no batching/dirty-flag.

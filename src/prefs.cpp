@@ -196,6 +196,20 @@ void prefs_init(const char * appName) {
     load_if_needed(sCache);
 }
 
+void prefs_init_renamed(const char * appName, const char * oldAppName) {
+    // notes §7
+    if ((appName != nullptr) && (oldAppName != nullptr)) {
+        std::error_code ec;
+        fs::path        to   = config_dir(appName);
+        fs::path        from = config_dir(oldAppName);
+
+        if (!fs::exists(to, ec) && fs::is_directory(from, ec)) {
+            fs::copy(from, to, fs::copy_options::recursive, ec);
+        }
+    }
+    prefs_init(appName);
+}
+
 void prefs_set_string(const char * key, const char * value) {
     std::lock_guard<std::recursive_mutex> lock(sMutex);
 

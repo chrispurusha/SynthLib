@@ -23,6 +23,6 @@ REMEMBERED BY NAME, because a MIDIEndpointRef does not survive a setup change or
 name is what the user picked. "" means automatic. A chosen port that is not present is WAITED FOR,
 never swapped for another - the fall-through that sent GenBridge's notes to whatever came first.
 
-A SCOPE keeps separate choices for separate devices. SynthEdit plays a Z1 on one interface and a
+A SCOPE keeps separate choices for separate devices. SynthPatchLibEdit plays a Z1 on one interface and a
 Voyager on another, so one choice per application would be wrong the moment it switched; it scopes
 by device configuration. EmuUtility has one device and uses the unscoped choice.

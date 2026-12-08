@@ -14,12 +14,12 @@ re-implemented the same four things:
   * the render order, back to front, as a hand-kept sequence of calls;
   * the modal click cascade: if (file_browser_active()) {...return;} if (bank_browser_active())
     {...} if (alert_dialog_active()) {...} — 13 routing references in G2-Edit's mouseHandle.c and
-    11 in SynthEdit's, character-identical between them;
+    11 in SynthPatchLibEdit's, character-identical between them;
   * the same cascade again for keys;
   * a per-frame hover tick the host has to remember to call for each popup.
 
 ```
-That last one had already shipped real bugs rather than merely being untidy: SynthEdit's own
+That last one had already shipped real bugs rather than merely being untidy: SynthPatchLibEdit's own
 comments record hover handlers that were "never actually called anywhere until now", twice. An
 order-dependent contract spread across three hosts is fragile by construction — nothing anywhere
 states the order, so nothing can check it.

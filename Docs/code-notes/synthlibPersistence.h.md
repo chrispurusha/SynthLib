@@ -6,7 +6,7 @@ The longer comments from `synthlibPersistence.h`, moved here 2026-09-12 so the c
 
 Window position/size + dial-mode persistence — identical prefs.h keys ("windowX", "windowY",
 "windowWidth", "dialMode") and identical restore logic previously copy-pasted across G2-Edit's,
-EmuUtility's, and SynthEdit's own persistence.c. Each app also has its own extra settings (zoom
+EmuUtility's, and SynthPatchLibEdit's own persistence.c. Each app also has its own extra settings (zoom
 factor, last-browsed folder, device config, etc.) that stay local — this only covers the shared
 core, operating on synthlib_window()/synthlib_dial_mode() (synthlibGlobals.h).
 

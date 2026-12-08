@@ -134,7 +134,7 @@ drawn against that colour.
 THE ATLAS HOLDS ASCII ONLY (see MAX_GLYPH_CHAR), and every byte above it used to be replaced by
 '?' one byte at a time. A single em dash is three bytes of UTF-8, so a perfectly ordinary status
 line — "Sent — the connected device's live edit buffer..." — reached the screen as "Sent ??? the
-connected...". Owner-reported on SynthEdit's restore alert, but nothing about it was specific to
+connected...". Owner-reported on SynthPatchLibEdit's restore alert, but nothing about it was specific to
 that string: the source of all three apps carries around ninety em dashes inside string literals,
 and any of them that reaches a drawn string does the same thing.
 
@@ -212,7 +212,7 @@ the black text draw_button() always used pre-luminance — pinned here
 rather than following the general rule below, since flipping already-
 fine buttons to white wasn't asked for (2026-07-13 user call):
 ```
-  - SynthEdit's RGB_GREEN_ON (0.0, 0.8, 0.0) — the on/off toggle
+  - SynthPatchLibEdit's RGB_GREEN_ON (0.0, 0.8, 0.0) — the on/off toggle
     "on" state, explicitly meant to be left alone by that same call.
   - G2-Edit's RGB_GREEN_7 (0.0, 0.7, 0.0) — comms Online / Tx / Rx.
   - G2-Edit's RGB_RED_5 (0.7, 0.2, 0.2) — voice-count conflict.

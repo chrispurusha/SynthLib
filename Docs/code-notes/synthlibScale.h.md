@@ -6,11 +6,11 @@ The longer comments from `synthlibScale.h`, moved here 2026-09-12 so the code re
 
 Owns the HiDPI content-scale recompute that feeds gGlobalGuiScale (geometry.h/.c) — replacing
 the near-identical gContentScale/update_framebuffer_state()/framebuffer_size_callback()/
-content_scale_callback() quartet that G2-Edit, EmuUtility, and SynthEdit each hand-rolled in
+content_scale_callback() quartet that G2-Edit, EmuUtility, and SynthPatchLibEdit each hand-rolled in
 their own graphics.cpp. G2-Edit fixed a real bug here first (issue #9: right-click menus and
 anything else deriving screen position from gGlobalGuiScale landed mispositioned after dragging
 the window to a display with a different HiDPI scale, because gContentScale was hardcoded
-2.0f) — EmuUtility and SynthEdit never got the same fix, so this pushes it down instead of
+2.0f) — EmuUtility and SynthPatchLibEdit never got the same fix, so this pushes it down instead of
 copy-pasting it twice more.
 
 Usage from the app's own init_graphics(), in this order:

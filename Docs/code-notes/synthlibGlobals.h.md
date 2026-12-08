@@ -4,7 +4,7 @@ The longer comments from `synthlibGlobals.h`, moved here 2026-09-12 so the code 
 
 ## 1. `synthlib_request_quit()`
 
-Lifecycle/window state identical across G2-Edit, EmuUtility, and SynthEdit — owned here as
+Lifecycle/window state identical across G2-Edit, EmuUtility, and SynthPatchLibEdit — owned here as
 accessor functions rather than raw externs, so nothing outside this file ever touches the
 underlying storage directly (unlike gGlobalGuiScale/gScrollState in geometry.h, which predate
 this and stayed plain externs — this is the stricter pattern going forward).

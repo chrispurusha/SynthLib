@@ -88,7 +88,7 @@ inside the frame or click that produced it. The tick sits in the panel's frame c
 its editor is open. Those plug-ins have no menu, so they get the weekly check only; the Monitor app's menu has
 Check for Updates.
 
-Users (2026-12-08): G2Alike (app, plug-in), every AllAlike plug-in, SynthEdit, Osmoser, GenBridge (plug-ins,
+Users (2026-12-08): G2Alike (app, plug-in), every AllAlike plug-in, SynthPatchLibEdit, Osmoser, GenBridge (plug-ins,
 Monitor), MidiSyncTool.
 
 ## 8. The test switch

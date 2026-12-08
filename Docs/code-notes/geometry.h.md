@@ -9,7 +9,7 @@ with Shift held the larger of the dial's own range and a fine-drag floor. Divide
 this — so a bigger number is a SLOWER, finer drag.
 
 Shared rather than written out per application because it is a POLICY, and one the two editors must
-not disagree about: "Shift = finer" has to feel the same in G2-Edit as in SynthEdit, and the floor
+not disagree about: "Shift = finer" has to feel the same in G2-Edit as in SynthPatchLibEdit, and the floor
 has to stay above the unmodified 200 or Shift would speed the drag UP instead of slowing it. That
 last part is not hypothetical — the first version of this floored at the range itself, which for any
 dial narrower than 200 units evaluated to exactly 200 and made Shift do nothing whatsoever. Nearly

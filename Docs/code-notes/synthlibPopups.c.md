@@ -73,7 +73,7 @@ them, and being hit-tested last was a bug rather than a caution. See context_men
 
 THE LIBRARY'S OWN FIVE, CHECKED AGAINST EACH OTHER. Deliberately not part of the function above,
 and deliberately not called from registration: an application need not register any popups at all
-— SynthEdit and EmuUtility both use the library's and register none of their own — so a check that
+— SynthPatchLibEdit and EmuUtility both use the library's and register none of their own — so a check that
 ran only from synthlib_popups_register() would never run for either of them, which is precisely
 the half of the check they depend on.
 

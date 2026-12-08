@@ -123,9 +123,9 @@ text file. **G2-Edit's Settings menu no longer offers the switch** — it keeps
 only the "Renderer: <name>" readout — because a recovery route should look like
 one rather than being a setting to browse.
 
-**SynthEdit and EmuUtility still have their own menu item** (each has its own
+**SynthPatchLibEdit and EmuUtility still have their own menu item** (each has its own
 `src/appMenuBar.c`). They are on older pins; when they advance, decide whether
-to follow. Note SynthEdit's saved pref is `renderBackend=0`, so it stays on
+to follow. Note SynthPatchLibEdit's saved pref is `renderBackend=0`, so it stays on
 OpenGL whatever the default becomes, until someone changes it.
 
 ### What the ports will actually need
@@ -225,7 +225,7 @@ pass which only relocates identical files stays checkable. Do them when two
 projects can be rebuilt and run together — the whole value is in the second
 adopter.
 
-## SynthEdit needs to adopt contextMenu.h/.c and the runtime theme
+## SynthPatchLibEdit needs to adopt contextMenu.h/.c and the runtime theme
 
 G2-Edit has been migrated onto SynthLib's generic mac-style nested context
 menu (`contextMenu.h`/`contextMenu.c` — menu stack, hover-dwell submenu
@@ -233,24 +233,24 @@ opening, click dispatch, rendering) and onto the `tSynthLibTheme` runtime
 mechanism in `utilsGraphics.h`/`.cpp` (replaces the old compile-time
 `G2ALIKE` macro dependency for the handful of values — `topBarHeight`,
 `orange1`, `orange2`, `greenOn`, `backgroundGrey` — that genuinely differ per
-app). SynthEdit's own copy of SynthLib is still pinned to a commit from
-before both of these existed, so SynthEdit hasn't picked them up yet.
+app). SynthPatchLibEdit's own copy of SynthLib is still pinned to a commit from
+before both of these existed, so SynthPatchLibEdit hasn't picked them up yet.
 
-Once SynthEdit's submodule pin is advanced, its app code needs the same
+Once SynthPatchLibEdit's submodule pin is advanced, its app code needs the same
 adaptation G2-Edit already went through:
 
-- **types.h** — remove SynthEdit's local `tMenuItem`/`tContextMenu` (they'll
-  come from `synthlibTypes.h` transitively via `geometry.h`). Note SynthEdit's
+- **types.h** — remove SynthPatchLibEdit's local `tMenuItem`/`tContextMenu` (they'll
+  come from `synthlibTypes.h` transitively via `geometry.h`). Note SynthPatchLibEdit's
   current shape differs from the new shared one: `index`→`param`,
   `subItems`→`subMenu` (currently dead/unwired — never actually opened
   anywhere), explicit `count` field → NULL-terminated item arrays instead.
 - **menus.h** — replace the local declarations with `#include "contextMenu.h"`.
 - **menus.c** — delete entirely (open_context_menu/close_context_menu_if_outside/
   handle_context_menu_click/render_context_menu/the `gContextMenu` definition
-  all move to SynthLib); there's no SynthEdit-specific menu content to keep
+  all move to SynthLib); there's no SynthPatchLibEdit-specific menu content to keep
   today since no real menu tables are wired up yet.
 - **mouseHandle.c/.h** — add `get_global_gui_scaled_mouse_coord(tCoord*)`
-  under that exact name (SynthEdit currently has an equivalent-but-differently-
+  under that exact name (SynthPatchLibEdit currently has an equivalent-but-differently-
   named private helper, `window_to_logical`, that isn't itself a "get current
   mouse pos" query — wrap it: `glfwGetCursorPos` + `window_to_logical`). Drop
   the now-redundant `close_context_menu_if_outside` call in
@@ -259,19 +259,19 @@ adaptation G2-Edit already went through:
 - **graphics.cpp** — call `update_context_menu_hover()` once per loop
   iteration, and make `do_graphics_loop`'s event wait poll at ~16ms
   (`glfwWaitEventsTimeout`) while `gContextMenu.active`, instead of always
-  blocking on `glfwWaitEvents()` (SynthEdit currently has no "keep polling
+  blocking on `glfwWaitEvents()` (SynthPatchLibEdit currently has no "keep polling
   while X is active" branch at all — this is new, not a rename).
-- **init (wherever SynthEdit sets up its window)** — call
-  `configure_synthlib_theme(...)` early, built from SynthEdit's own
+- **init (wherever SynthPatchLibEdit sets up its window)** — call
+  `configure_synthlib_theme(...)` early, built from SynthPatchLibEdit's own
   `TOP_BAR_HEIGHT`/`RGB_ORANGE_1`/`RGB_ORANGE_2`/`RGB_GREEN_ON`/
   `RGB_BACKGROUND_GREY` macros (mirrors G2-Edit's `init_graphics()`).
-- Confirm SynthEdit's `gReDraw` really is `_Atomic bool` (G2-Edit's is) before
+- Confirm SynthPatchLibEdit's `gReDraw` really is `_Atomic bool` (G2-Edit's is) before
   assuming it's a drop-in — `contextMenu.c`/`utilsGraphics.cpp` declare it
   `extern` under that exact name/type.
 
-All of the above only becomes buildable once SynthEdit's `SynthLib` submodule
+All of the above only becomes buildable once SynthPatchLibEdit's `SynthLib` submodule
 pin is advanced past this commit — do that first (`git submodule update
---remote SynthLib` in the SynthEdit repo, then commit the pin bump there).
+--remote SynthLib` in the SynthPatchLibEdit repo, then commit the pin bump there).
 
 ## Integrity-check prefs.txt / cache.txt (idea, 2026-07-28)
 
@@ -290,7 +290,7 @@ absent rather than refusing to start — settings fall back to defaults, and the
 name cache re-sweeps, which is exactly the recovery path both already have for
 a first run. An absent `#crc=` line means a file written before this existed,
 so accept it (same reasoning as `name_cache_is_complete()`'s absent-key
-default in SynthEdit's `synthBackup.c`).
+default in SynthPatchLibEdit's `synthBackup.c`).
 
 Worth doing per-store rather than only for the cache: the cache can always be
 rebuilt from the synth, whereas `prefs.txt` is the one that actually hurts to

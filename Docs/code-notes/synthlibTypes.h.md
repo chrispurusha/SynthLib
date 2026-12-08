@@ -44,5 +44,5 @@ when the frame is pushed and re-checked as the window resizes; an app never sets
 Mouse press/release, normalised away from GLFW's button/action pair.
 
 MOVED HERE FROM G2-Edit's types.h (2026-08-20) because the shared floating-panel registry takes it
-in its handler signature. It was G2-Edit's alone; EmuUtility and SynthEdit still pass GLFW's raw
+in its handler signature. It was G2-Edit's alone; EmuUtility and SynthPatchLibEdit still pass GLFW's raw
 ints around, which is exactly why neither of them could adopt a panel until now.

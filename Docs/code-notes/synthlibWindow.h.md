@@ -6,7 +6,7 @@ The longer comments from `synthlibWindow.h`, moved here 2026-09-12 so the code r
 
 THE SHARED GLFW WINDOW BOOTSTRAP.
 
-G2-Edit, SynthEdit and EmuUtility each opened their window with the same ~60 lines: the same two
+G2-Edit, SynthPatchLibEdit and EmuUtility each opened their window with the same ~60 lines: the same two
 window hints, the same TARGET/4 minimum and locked aspect ratio, the same scale query, the same
 twelve callback registrations. Six of the callbacks were character-identical in all three, and one
 of them had already drifted — EmuUtility registered a focus callback its close handler never
@@ -62,7 +62,7 @@ there (one preloads a glyph atlas, two call their own init_font()).
 
 The window-coordinate transform and the button decode used to be declared here. They moved to
 inputState.h — they take plain doubles and ints, no GLFW types, and this header drags in
-<GLFW/glfw3.h>, which some hosts deliberately keep out of their input files (SynthEdit's
+<GLFW/glfw3.h>, which some hosts deliberately keep out of their input files (SynthPatchLibEdit's
 mouseHandle.c hand-declares the handful of GLFW functions it needs rather than include it).
 Putting them on the platform-free input seam is what lets those files use them at all.
 
