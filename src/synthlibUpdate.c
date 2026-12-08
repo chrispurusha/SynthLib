@@ -33,7 +33,7 @@
 #define WEEK_SECONDS      (7L * 24L * 60L * 60L)
 #define KEY_WEEKLY        "updateCheckWeekly"   // notes §4: 1 checks once a week, 0 never
 #define KEY_LAST_CHECK    "updateCheckLast"     // seconds since 1970 of the last answer
-#define TEST_FILE         "/tmp/synthlib-update-test"   // notes §8: present, every product acts as an old release
+#define TEST_NAME         "synthlib-update-test"   // notes §8: present, every product acts as an old release
 #define TEST_VERSION      "V0.0.1"
 
 typedef enum {
@@ -63,11 +63,12 @@ static bool            sFound;                  // the answer names a release
 static char            sNewest[64];
 static char            sNewestUrl[256];
 static long            sNewestDate;
-static char            sNewestDmg[256];         // notes §6 - its .dmg and that file's SHA-256, "" when none
+static char            sNewestAsset[256];       // notes §6 - its file for this platform and that file's SHA-256, "" when none
 static char            sNewestSha256[65];
 static long            sNewestBytes;
 static char            sError[192];
 static bool            sTestMode;               // notes §8
+static char            sTestFile[512];
 static tCheckState     sInstallState;           // notes §6 - Download and Install: idle, running, answered
 static bool            sInstallOk;
 static bool            sInstallRelaunch;
@@ -239,9 +240,9 @@ static void releases_done(const tSynthLibRelease * releases, int count, const ch
         snprintf(sNewest, sizeof(sNewest), "%s", releases[bestIndex].tag);
         snprintf(sNewestUrl, sizeof(sNewestUrl), "%s", releases[bestIndex].url);
         sNewestDate  = releases[bestIndex].published;
-        snprintf(sNewestDmg, sizeof(sNewestDmg), "%s", releases[bestIndex].dmgUrl);
-        snprintf(sNewestSha256, sizeof(sNewestSha256), "%s", releases[bestIndex].dmgSha256);
-        sNewestBytes = releases[bestIndex].dmgBytes;
+        snprintf(sNewestAsset, sizeof(sNewestAsset), "%s", releases[bestIndex].assetUrl);
+        snprintf(sNewestSha256, sizeof(sNewestSha256), "%s", releases[bestIndex].assetSha256);
+        sNewestBytes = releases[bestIndex].assetBytes;
     }
     snprintf(sError, sizeof(sError), "%s", (error != NULL) ? error : ((count > 0) ? "" : "No releases are published yet."));
     sState      = eCheckAnswered;
@@ -272,10 +273,10 @@ static void open_newest(bool confirmed) {
     }
 }
 
-// notes §6 - a release with a disk image GitHub gave a checksum for, to a release build older than it or a
-// development build made before it was published
+// notes §6 - a release with a file for this platform GitHub gave a checksum for, to a release build older than it
+// or a development build made before it was published
 static bool can_offer_install(void) {
-    return synthlib_update_can_install() && (sNewestDmg[0] != '\0') && (strlen(sNewestSha256) == 64);
+    return synthlib_update_can_install() && (sNewestAsset[0] != '\0') && (strlen(sNewestSha256) == 64);
 }
 
 static void install_done(bool ok, bool relaunchable, const char * message) {
@@ -305,7 +306,7 @@ static void start_install(void) {
     snprintf(message, sizeof(message), "Downloading %s %s (%.1f MB). Carry on working: you will be told when it is installed.",
              sApp, sNewest, (double)sNewestBytes / 1.0e6);
     ui_alert("Downloading Update", message);
-    synthlib_update_install(sRepo, sNewestDmg, sNewestSha256, userAgent, sRelease && !sTestMode, install_done);
+    synthlib_update_install(sRepo, sNewestAsset, sNewestSha256, userAgent, sRelease && !sTestMode, install_done);
 }
 
 static void relaunch_now(bool confirmed) {
@@ -389,8 +390,8 @@ static void show_answer(void) {
     prefs_set_string_in(sApp, KEY_LAST_CHECK, now);
 
     if (newer) {
-        snprintf(message, sizeof(message), "%s %s%s is available. This is %s.%s", sApp, sNewest, released, sVersion,
-                 sTestMode ? " (Test mode: " TEST_FILE " is present.)" : "");
+        snprintf(message, sizeof(message), "%s %s%s is available. This is %s.%s%s%s", sApp, sNewest, released, sVersion,
+                 sTestMode ? " (Test mode: " : "", sTestMode ? sTestFile : "", sTestMode ? " is present.)" : "");
 
         if (can_offer_install()) {
             ui_choice("Update Available", message, "Download and Install", "Open Page", "Later", update_choice);
@@ -443,7 +444,14 @@ void synthlib_update_tick(const char * appName, const char * repo, const char * 
         sNamed   = true;
 
         // notes §8 - the test switch: an old release that checks at once; a folder named in the file takes the install
-        FILE * test = fopen(TEST_FILE, "r");
+#if defined (_WIN32)
+        const char * temp = getenv("TEMP");   // no /tmp on Windows: %TEMP%\synthlib-update-test
+
+        snprintf(sTestFile, sizeof(sTestFile), "%s\\" TEST_NAME, (temp != NULL) ? temp : ".");
+#else
+        snprintf(sTestFile, sizeof(sTestFile), "/tmp/" TEST_NAME);
+#endif
+        FILE * test = fopen(sTestFile, "r");
 
         if (test != NULL) {
             char root[512] = "";
@@ -495,8 +503,8 @@ void synthlib_update_check_now(void) {
     start_check(true);
 }
 
-// notes §3 - the platform half is Apple-only so far
-#if !defined (__APPLE__)
+// notes §3 - the platform half: synthlibUpdateMac.m, synthlibUpdateWin.c, and nothing yet elsewhere
+#if !defined (__APPLE__) && !defined (_WIN32)
 
 void synthlib_update_fetch(const char * repo, const char * userAgent, tSynthLibReleasesDone done) {
     (void)repo;
@@ -512,11 +520,11 @@ bool synthlib_update_can_install(void) {
     return false;
 }
 
-void synthlib_update_install(const char * repo, const char * dmgUrl, const char * sha256, const char * userAgent, bool replaceRunning,
+void synthlib_update_install(const char * repo, const char * assetUrl, const char * sha256, const char * userAgent, bool replaceRunning,
                              tSynthLibInstallDone done) {
     (void)replaceRunning;
     (void)repo;
-    (void)dmgUrl;
+    (void)assetUrl;
     (void)sha256;
     (void)userAgent;
     done(false, false, "Installing updates is not available on this platform yet.");

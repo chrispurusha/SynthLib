@@ -42,9 +42,9 @@ typedef struct {
     bool prerelease;
     bool draft;
     long published;   // seconds since 1970 (UTC), 0 when not known
-    char dmgUrl[256]; // notes §6 - the release's macOS .dmg, "" when it has none
-    char dmgSha256[65];
-    long dmgBytes;
+    char assetUrl[256];   // notes §6 - the release's file for this platform (.dmg, -windows.zip), "" when none
+    char assetSha256[65];
+    long assetBytes;
 } tSynthLibRelease;
 
 // notes §3 - platform half: GET the repository's releases off the calling thread, then call done
@@ -53,13 +53,13 @@ typedef void (*tSynthLibReleasesDone)(const tSynthLibRelease * releases, int cou
 void synthlib_update_fetch(const char * repo, const char * userAgent, tSynthLibReleasesDone done);
 void synthlib_open_url(const char * url);
 
-// notes §6 - platform half: download the .dmg off the calling thread, check it against its SHA-256, and put
+// notes §6 - platform half: download the asset off the calling thread, check it against its SHA-256, and put
 // whatever of it is installed here in its place; then call done (on any thread). replaceRunning: the running
 // application counts as installed (false in a development build, which is the build tool's). relaunchable: the
 // running application itself was replaced, so synthlib_update_relaunch() can start the new one.
 typedef void (*tSynthLibInstallDone)(bool ok, bool relaunchable, const char * message);
 bool synthlib_update_can_install(void);
-void synthlib_update_install(const char * repo, const char * dmgUrl, const char * sha256, const char * userAgent, bool replaceRunning,
+void synthlib_update_install(const char * repo, const char * assetUrl, const char * sha256, const char * userAgent, bool replaceRunning,
                              tSynthLibInstallDone done);
 void synthlib_update_relaunch(void);   // quits, and opens the replaced application once this process has gone
 void synthlib_update_set_test_root(const char * root);   // notes §8 - "" for the real folders

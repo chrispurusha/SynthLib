@@ -1,4 +1,4 @@
-# synthlibUpdate.c, synthlibUpdate.h, synthlibUpdateMac.m
+# synthlibUpdate.c, synthlibUpdate.h, synthlibUpdateMac.m, synthlibUpdateWin.c
 
 The update check: does a newer release of this product exist on GitHub? Added 2026-12-08.
 
@@ -29,8 +29,8 @@ timeout. Not `/releases/latest`: that skips prereleases and drafts and picks by 
 fix released for an older version would be judged wrongly. The list comes newest first, prereleases included;
 drafts are not shown to an anonymous caller. Anonymous calls are limited to 60 an hour per address, far above a
 weekly check. Nothing is sent but the repository name and the User-Agent ("<Product>/<version> (update check)").
-The fetch is the platform half: NSURLSession in `synthlibUpdateMac.m`; elsewhere a stub answers that checks are not
-available yet (Windows would want WinHTTP). The answer arrives on a network thread and is handed to the UI thread
+The fetch is the platform half: NSURLSession in `synthlibUpdateMac.m`, WinHTTP in `synthlibUpdateWin.c` (§9);
+elsewhere a stub answers that checks are not available yet. The answer arrives on a network thread and is handed to the UI thread
 under a mutex, with a redraw request so an idle application wakes to show it. `synthlib_open_url()` opens only https.
 
 ## 4. Preferences
@@ -48,7 +48,7 @@ answer (newer or older than the newest release, with both dates, and Open Page e
 failed. An offered release carries its date: "V1.0.11 (released 3 Dec 2026) is available."
 
 ## 6. Download and Install
-Added 2026-12-08. Offered on the Mac (`synthlib_update_can_install()`) to a release build older than the newest
+Added 2026-12-08. Offered on the Mac and on Windows (§9) (`synthlib_update_can_install()`) to a release build older than the newest
 release, and (owner, same day) to a development build made before that release was published; never to one made
 after it. A development build is the build tool's, so there the running application is not replaced (the copies
 installed in the application and plug-in folders are). Only for a release whose assets include a `.dmg` with GitHub's
@@ -102,3 +102,43 @@ end it; it is read once, at the first tick.
     touch /tmp/synthlib-update-test                          # test, installing for real
     echo /tmp/update-sandbox > /tmp/synthlib-update-test     # test, installing under that folder
     rm /tmp/synthlib-update-test
+
+On Windows the file is `%TEMP%\synthlib-update-test` (there is no /tmp), and a folder named in it holds every install
+folder with its drive taken off (§9):
+
+    New-Item $env:TEMP\synthlib-update-test                                   # test, installing for real
+    Set-Content $env:TEMP\synthlib-update-test C:\update-sandbox               # test, installing under that folder
+    Remove-Item $env:TEMP\synthlib-update-test
+
+## 9. Windows (`synthlibUpdateWin.c`)
+Added 2026-12-08, the same answers as the Mac's through the same `synthlibUpdate.c`; only the platform half differs.
+
+- **The fetch.** WinHTTP, loaded with `LoadLibrary` when first needed, so no product's link line names it (MinGW
+  ignores `#pragma comment(lib)`). The rest it uses - CryptoAPI for SHA-256, `ShellExecuteEx`, `SHFileOperation` -
+  is in `advapi32` and `shell32`, which MinGW links by default. GitHub's list is read by a small JSON reader that keeps
+  only the fields of §3 and skips everything else; nothing it reads is shown but the tag.
+- **The asset** is the release's `*-windows.zip` (G2Alike's and AllAlike's `do-release-windows` make one per
+  release), with GitHub's digest, in place of the `.dmg`. Its layout is what both scripts write: an `x64\` and an
+  `arm64\` folder, each holding single-file `.exe` and `.vst3`s.
+- **Unpacking** is Windows' own `tar.exe` (Windows 10 1803 and later), into a folder in `%TEMP%` that goes when the
+  install ends, before its answer is given: a relaunch ends the process.
+- **What is replaced** is only what is installed here: the running `.exe` (unless it runs from inside the zip,
+  which Explorer unpacks into `%TEMP%`, or this is a test), an `.exe` of the same name in its own folder in
+  `%ProgramFiles%` or `%LOCALAPPDATA%\Programs`, and `.vst3`s in `%CommonProgramFiles%\VST3` and the account's
+  `%LOCALAPPDATA%\Programs\Common\VST3`. Each copy is replaced by the zip's file for the SAME MACHINE, read from its
+  own PE header - not this process's: an x64 host emulated on Windows on ARM (Ableton Live there) loads the x64
+  plug-in, and that is the one installed. A `.vst3` installed as a bundle folder has each of its
+  `Contents\x86_64-win` and `Contents\arm64-win` DLLs replaced alike.
+- **The swap** is a PowerShell script, as the Mac's is a shell script: a copy beside each file, then two renames, so a
+  failure leaves the old one. A running `.exe` or a loaded `.vst3` can be renamed on Windows but not deleted, so its
+  old copy stays as `<name>.update-old` until the next check, which deletes the one beside the running module.
+- **Elevation.** `%CommonProgramFiles%\VST3` is not writable by an ordinary account, so when any target folder is not
+  (tried by making a file there), the script runs through `ShellExecuteEx` with the `runas` verb and Windows asks;
+  declining changes nothing and says so.
+- **Relaunch Now** starts a hidden PowerShell that waits for this process to end and starts the new `.exe`.
+- **Native dialogs** (§7) fall back to SynthLib's alert: no Windows product draws its own panel yet.
+
+Tested 2026-12-08 on Windows 11 on ARM against V1.0.11 of both repositories, installing into a test folder: the
+fetch, digest, unpacking, a single-file and a bundle `.vst3`, an `.exe` replaced while running, only the installed
+AllAlike plug-ins replaced, and nothing installed. Not tested yet: the elevated path, Relaunch Now, and a real
+release build's weekly check.

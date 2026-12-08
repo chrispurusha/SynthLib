@@ -85,9 +85,9 @@ void synthlib_update_fetch(const char * repo, const char * userAgent, tSynthLibR
             r->draft      = [item[@"draft"] respondsToSelector:@selector(boolValue)] && [item[@"draft"] boolValue];
             r->published  = 0;
 
-            r->dmgUrl[0]    = '\0';
-            r->dmgSha256[0] = '\0';
-            r->dmgBytes     = 0;
+            r->assetUrl[0]    = '\0';
+            r->assetSha256[0] = '\0';
+            r->assetBytes     = 0;
 
             // notes §6 - the release's .dmg, with the SHA-256 GitHub computed when it was uploaded
             for (id asset in ([item[@"assets"] isKindOfClass:[NSArray class]] ? item[@"assets"] : @[])) {
@@ -101,12 +101,12 @@ void synthlib_update_fetch(const char * repo, const char * userAgent, tSynthLibR
                 if (![name isKindOfClass:[NSString class]] || ![name hasSuffix:@".dmg"] || ![link isKindOfClass:[NSString class]]) {
                     continue;
                 }
-                snprintf(r->dmgUrl, sizeof(r->dmgUrl), "%s", [link UTF8String]);
+                snprintf(r->assetUrl, sizeof(r->assetUrl), "%s", [link UTF8String]);
 
                 if ([digest isKindOfClass:[NSString class]] && [digest hasPrefix:@"sha256:"] && ([digest length] == 71)) {
-                    snprintf(r->dmgSha256, sizeof(r->dmgSha256), "%s", [[digest substringFromIndex:7] UTF8String]);
+                    snprintf(r->assetSha256, sizeof(r->assetSha256), "%s", [[digest substringFromIndex:7] UTF8String]);
                 }
-                r->dmgBytes = [asset[@"size"] respondsToSelector:@selector(longValue)] ? [asset[@"size"] longValue] : 0;
+                r->assetBytes = [asset[@"size"] respondsToSelector:@selector(longValue)] ? [asset[@"size"] longValue] : 0;
                 break;
             }
 

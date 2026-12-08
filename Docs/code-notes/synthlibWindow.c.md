@@ -77,3 +77,13 @@ request and the loop noticing, and this one would reach into menu state the app 
 An app whose canvas copes with any shape can set it, and the window is then held only to its minimum size, not to
 target width:height. G2Alike does (its module area shows more or less of the patch, as its plug-in's does since
 synthlibPlugin.h notes §25a); SynthEdit and EmuUtility leave it false and keep the locked ratio.
+
+## 9. in `synthlib_window_create()`, Windows
+
+GLFW_SCALE_TO_MONITOR: on Windows a window's size is in physical pixels, where macOS's is in points, so
+the same `targetWidth / SYNTHLIB_WINDOW_MIN_DIVISOR` opened at half the Mac's size on a 200% display (the
+Parallels VM, 192 dpi). The hint multiplies the size asked for by the monitor's content scale, and keeps
+it right when the window moves to a monitor with a different one. Cocoa ignores it; it is under `_WIN32`
+all the same, so the Mac compiles what it did. A size saved from an earlier run (`windowWidth`) is in the
+same pixels and still wins. The minimum size, `glfwSetWindowSizeLimits`, is not scaled: on a 200% display
+the window can be dragged smaller than on a Mac.
