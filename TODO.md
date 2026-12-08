@@ -296,3 +296,7 @@ Worth doing per-store rather than only for the cache: the cache can always be
 rebuilt from the synth, whereas `prefs.txt` is the one that actually hurts to
 lose. Small, self-contained, and shared by all three apps.
 - Resampler: two copies. Move GenBridge `poc/resampler.c` into `SynthLib/audio` (it has channels and a variable ratio for its drift loop), add a taps setting and a kernel that widens when converting down, then move Sn2Alike to it and delete `audio/synthlibResample.c`. GenBridge's latency and setpoint sums read its taps, so re-run its checks
+
+## Update check on Windows and Linux (2026-12-08)
+
+synthlibUpdate.c answers "not available on this platform yet" off Apple; the fetch wants WinHTTP on Windows (libcurl or a socket on Linux) and `synthlib_open_url()` ShellExecute. Everything else in the check is portable already. See Docs/code-notes/synthlibUpdate.md §3.

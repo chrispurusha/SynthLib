@@ -1,0 +1,67 @@
+/*
+ * SynthLib - common library for synthesizer editor applications.
+ *
+ * Copyright (C) 2026 Chris Turner <chris_purusha@icloud.com>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+// Notes: Docs/code-notes/synthlibUpdate.md - "// notes §k" refers there.
+
+#ifndef SYNTHLIB_UPDATE_H
+#define SYNTHLIB_UPDATE_H
+
+#include <stdbool.h>
+#include "synthlibVersion.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+// notes §1 - every frame, before synthlib_popups_tick(): names the product once, starts the weekly
+// check when one is due (release builds only), and shows a finished check's answer
+void synthlib_update_tick(const char * appName, const char * repo, const char * version, bool releaseBuild, const char * built);
+
+// The "Check for Updates..." menu item: checks now, in any build, and always answers
+void synthlib_update_check_now(void);
+
+// One release, as the platform's fetch hands it over
+typedef struct {
+    char tag[64];
+    char url[256];
+    bool prerelease;
+    bool draft;
+    long published;   // seconds since 1970 (UTC), 0 when not known
+} tSynthLibRelease;
+
+// notes §3 - platform half: GET the repository's releases off the calling thread, then call done
+// (on any thread) with them, or with count 0 and an error
+typedef void (*tSynthLibReleasesDone)(const tSynthLibRelease * releases, int count, const char * error);
+void synthlib_update_fetch(const char * repo, const char * userAgent, tSynthLibReleasesDone done);
+void synthlib_open_url(const char * url);
+
+#if defined (SYNTHLIB_RELEASE_BUILD)
+#define SYNTHLIB_IS_RELEASE_BUILD    (true)
+#else
+#define SYNTHLIB_IS_RELEASE_BUILD    (false)
+#endif
+
+// Expanded in the product's source, so its own SYNTHLIB_VERSION_STRING, SYNTHLIB_RELEASE_BUILD and compile time apply
+#define SYNTHLIB_UPDATE_TICK(appName, repo) \
+   synthlib_update_tick((appName), (repo), SYNTHLIB_VERSION_STRING, SYNTHLIB_IS_RELEASE_BUILD, __DATE__ " " __TIME__)
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif // SYNTHLIB_UPDATE_H
