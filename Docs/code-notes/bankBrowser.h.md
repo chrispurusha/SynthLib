@@ -9,7 +9,7 @@ this panel replaced — a scrollable named list with a Bank/Loc, Category, A-Z s
 drawn with the same GLFW/OpenGL primitives as the rest of the app. Every call site rebuilds and
 passes its own item list, so the picker has no notion
 of where the data came from — a device-cached name-table sweep (G2-Edit), a live device query,
-or anything else a future caller (Z1-Edit, EmuUtility) might dynamically populate the list from.
+or anything else a future caller (SynthPatchLibEdit, EmuUtility) might dynamically populate the list from.
 
 The embedding app must call synthlib_host_init() (synthlibHost.h) once at startup, same as
 contextMenu.c/fileBrowser.c require, and must, once per frame, call render_bank_browser(); route

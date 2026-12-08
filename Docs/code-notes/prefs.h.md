@@ -11,7 +11,7 @@ TODO there on the Windows/Linux branches — written to the documented conventio
 not build/run-verified since no SynthLib-based app has a Windows or Linux target yet).
 
 prefs_init() must be called once at startup with the app's own name (e.g. "G2-Edit") — each app
-embedding SynthLib gets its own settings file, since G2-Edit/Z1-Edit/EmuUtility share this code
+embedding SynthLib gets its own settings file, since G2Alike/SynthPatchLibEdit/EmuUtility share this code
 but not their preferences. A missing file (first run) just starts with no entries; get_* calls
 return the supplied default until something is written.
 

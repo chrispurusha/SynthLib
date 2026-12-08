@@ -53,7 +53,7 @@ tStore                   sPrefs;
 tStore                   sCache;
 
 // Per-OS standard location for small app-preference files, one subfolder per app name so
-// G2-Edit/Z1-Edit/EmuUtility (all built on this same SynthLib code) don't collide with each
+// G2Alike/SynthPatchLibEdit/EmuUtility (all built on this same SynthLib code) don't collide with each
 // other's settings.
 fs::path config_dir(const std::string &appName) {
 #if defined (_WIN32)
