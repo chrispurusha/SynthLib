@@ -14,7 +14,8 @@ copy of SynthLib (each plug-in bundle links its own, so two products in one host
 A version is `V1.2.3` or `V1.2.3-beta.4`, the V optional (AllAlike's builds carry `1.2.3`). Anything else - a
 `git describe` with commits after the tag, "development build" - is not a release. The newest is the highest
 version, not the newest date, among published releases; `-beta` tags are offered only to a build that is itself a
-beta. That goes by the tag alone: GitHub's pre-release mark is the maintainer's to use (Osmoser marks every release
+beta, or to a development build whose `git describe` starts from one (it contains `-beta.`) - without that, a
+product with only beta releases, GenBridge for one, told its development builds they were up to date. That goes by the tag alone: GitHub's pre-release mark is the maintainer's to use (Osmoser marks every release
 so while it is young, with final-looking tags), so it is not read. Only a build made by `do-release` (`SYNTHLIB_RELEASE_BUILD`) compares its own version: a
 development build's version may look like a release (AllAlike's `VERSION` file lagged its tags by eight releases),
 so a development build goes by date instead: its build time (`__DATE__ " " __TIME__`, passed by the macro)

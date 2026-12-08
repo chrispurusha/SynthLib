@@ -65,7 +65,7 @@ public:
                 width = saved;
             }
         }
-        currentWidth  = clamp_width(width);
+        currentWidth  = clamp_width(synthlib_plugin_fit_screen(d, width));
         currentHeight = height_for(currentWidth);
     }
 

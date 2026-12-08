@@ -215,7 +215,7 @@ static void releases_done(const tSynthLibRelease * releases, int count, const ch
 
     pthread_mutex_lock(&sLock);
     haveCurrent = parse_version(sVersion, &current);
-    takeBetas   = haveCurrent && (current.beta > 0);
+    takeBetas   = haveCurrent ? (current.beta > 0) : (strstr(sVersion, "-beta.") != NULL);   // a development build from a beta tag too
 
     for (int i = 0; i < count; i++) {
         tVersion v = {0};

@@ -29,3 +29,10 @@ A cursor rect is applied only by a window that manages them while it is active, 
 showed none over the grip (the VST3, whose grip sits in the host's own view, did). So the grip also keeps a tracking
 area that is active whether or not its window is key: entering, moving over or dragging it sets its cursor, leaving
 sets the arrow back. The cursor rect stays for hosts that do apply them.
+
+## 6. Opening no taller than the screen (2026-12-08)
+`synthlib_plugin_fit_screen()` narrows a starting width - default, remembered or the host's - until the editor's
+height at its aspect fits the main screen's visible height, less 60 points for the host's title bar, but never below
+`editorMinWidth`. Both macOS views call it when they open: the VST3 view in its constructor, the AU view after
+its own clamps. MidiSyncTool's panel is 850 high at its default width and a 13" laptop screen offers 822, so the
+host window cut off its bottom. It changes only where an editor opens; a drag can still make it larger.

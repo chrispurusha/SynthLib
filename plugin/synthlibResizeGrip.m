@@ -183,3 +183,19 @@ NSView * synthlib_resize_grip_attach(NSView * parent, const tSynthLibPluginDesc 
     [parent addSubview:grip positioned:NSWindowAbove relativeTo:nil];
     return grip;
 }
+
+// notes §6
+double synthlib_plugin_fit_screen(const tSynthLibPluginDesc * d, double width) {
+    NSScreen * screen = [NSScreen mainScreen];
+
+    if ((screen == nil) || (d->editorAspect <= 0.0)) {
+        return width;
+    }
+    double room = NSHeight([screen visibleFrame]) - 60.0;   // the host's title bar and a margin
+    double fit  = room * d->editorAspect;
+
+    if (width > fit) {
+        width = (fit > d->editorMinWidth) ? fit : d->editorMinWidth;
+    }
+    return width;
+}

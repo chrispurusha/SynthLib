@@ -192,6 +192,7 @@ NSView * synthlib_au_view_create(AudioUnit inAU, NSSize inPreferredSize) {
     if ((d->editorMaxWidth > 0.0) && (width > d->editorMaxWidth)) {
         width = d->editorMaxWidth;
     }
+    width = synthlib_plugin_fit_screen(d, width);
     double                      height    = (d->editorAspect > 0.0) ? (width / d->editorAspect) : width;
 
     // createView() hands its view back RETAINED - see the note in synthlibPlugin.h - so the bridge

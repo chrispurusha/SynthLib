@@ -30,6 +30,7 @@ extern "C" {
 #endif
 
 NSView * synthlib_resize_grip_attach(NSView * parent, const tSynthLibPluginDesc * desc, void * inst);   // the grip, or nil
+double synthlib_plugin_fit_screen(const tSynthLibPluginDesc * desc, double width);   // notes §6: a starting width whose window fits the screen
 
 #ifdef __cplusplus
 }
