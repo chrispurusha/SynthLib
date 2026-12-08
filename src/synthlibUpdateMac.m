@@ -194,7 +194,7 @@ static int run_tool(NSString * tool, NSArray<NSString *> * arguments) {
 
 // notes §6 - where a bundle of this name is installed here: the running application, the application folders,
 // the system and user plug-in folders. Only what is already installed is replaced.
-static NSArray<NSString *> * installed_copies(NSString * name) {
+static NSArray<NSString *> * installed_copies(NSString * name, bool replaceRunning) {
     NSMutableArray<NSString *> * found = [NSMutableArray array];
     NSString *                   ext   = [name pathExtension];
     NSString *                   home  = NSHomeDirectory();
@@ -209,7 +209,7 @@ static NSArray<NSString *> * installed_copies(NSString * name) {
     if ([ext isEqualToString:@"app"]) {
         NSString * running = [[NSBundle mainBundle] bundlePath];
 
-        if ((base == nil) && [[running lastPathComponent] isEqualToString:name] && ![running hasPrefix:@"/Volumes/"]) {   // not one run from a disk image
+        if (replaceRunning && (base == nil) && [[running lastPathComponent] isEqualToString:name] && ![running hasPrefix:@"/Volumes/"]) {   // not one run from a disk image
             [found addObject:[running stringByResolvingSymlinksInPath]];
         }
         dirs = @[@"/Applications", [home stringByAppendingPathComponent:@"Applications"]];
@@ -288,7 +288,7 @@ static NSString * run_as_admin(NSString * script, bool * cancelled) {
     return failure;
 }
 
-static void install_from(NSString * dmg, NSString * work, tSynthLibInstallDone done) {
+static void install_from(NSString * dmg, NSString * work, bool replaceRunning, tSynthLibInstallDone done) {
     NSString *                          mount   = [work stringByAppendingPathComponent:@"mount"];
     NSFileManager *                     files   = [NSFileManager defaultManager];
     NSMutableArray<NSArray<NSString *> *> * plan = [NSMutableArray array];
@@ -312,7 +312,7 @@ static void install_from(NSString * dmg, NSString * work, tSynthLibInstallDone d
             continue;
         }
 
-        for (NSString * target in installed_copies(name)) {
+        for (NSString * target in installed_copies(name, replaceRunning)) {
             [plan addObject:@[[mount stringByAppendingPathComponent:name], target]];
             admin    = admin || !writable(target);
             relaunch = relaunch || [target isEqualToString:running];
@@ -358,7 +358,8 @@ static void install_from(NSString * dmg, NSString * work, tSynthLibInstallDone d
     done(true, relaunch, message);
 }
 
-void synthlib_update_install(const char * repo, const char * dmgUrl, const char * sha256, const char * userAgent, tSynthLibInstallDone done) {
+void synthlib_update_install(const char * repo, const char * dmgUrl, const char * sha256, const char * userAgent, bool replaceRunning,
+                             tSynthLibInstallDone done) {
     char prefix[200];
 
     snprintf(prefix, sizeof(prefix), "https://github.com/%s/releases/download/", repo);
@@ -399,7 +400,7 @@ void synthlib_update_install(const char * repo, const char * dmgUrl, const char 
             if (!file_sha256(dmg, got) || ![expected isEqualToString:[NSString stringWithUTF8String:got]]) {
                 done(false, false, "The download does not match the checksum GitHub published for it, so it was not installed.");
             } else {
-                install_from(dmg, work, done);
+                install_from(dmg, work, replaceRunning, done);
             }
             [[NSFileManager defaultManager] removeItemAtPath:work error:nil];
         });

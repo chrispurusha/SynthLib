@@ -47,8 +47,11 @@ answer (newer or older than the newest release, with both dates, and Open Page e
 failed. An offered release carries its date: "V1.0.11 (released 3 Dec 2026) is available."
 
 ## 6. Download and Install
-Added 2026-12-08. Offered only by a release build, on the Mac (`synthlib_update_can_install()`), for a release whose
-assets include a `.dmg` with GitHub's `digest` (`sha256:...`, which GitHub computes when the file is uploaded). On
+Added 2026-12-08. Offered on the Mac (`synthlib_update_can_install()`) to a release build older than the newest
+release, and (owner, same day) to a development build made before that release was published; never to one made
+after it. A development build is the build tool's, so there the running application is not replaced (the copies
+installed in the application and plug-in folders are). Only for a release whose assets include a `.dmg` with GitHub's
+`digest` (`sha256:...`, which GitHub computes when the file is uploaded). On
 the click a note says the download has started; the rest runs off the UI thread and the answer comes back through the
 tick, like a check's.
 

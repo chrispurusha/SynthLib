@@ -229,9 +229,10 @@ static void open_newest(bool confirmed) {
     }
 }
 
-// notes §6 - only a release build, and only a release with a disk image GitHub gave a checksum for
+// notes §6 - a release with a disk image GitHub gave a checksum for, to a release build older than it or a
+// development build made before it was published
 static bool can_offer_install(void) {
-    return sRelease && synthlib_update_can_install() && (sNewestDmg[0] != '\0') && (strlen(sNewestSha256) == 64);
+    return synthlib_update_can_install() && (sNewestDmg[0] != '\0') && (strlen(sNewestSha256) == 64);
 }
 
 static void install_done(bool ok, bool relaunchable, const char * message) {
@@ -261,7 +262,7 @@ static void start_install(void) {
     snprintf(message, sizeof(message), "Downloading %s %s (%.1f MB). Carry on working: you will be told when it is installed.",
              sApp, sNewest, (double)sNewestBytes / 1.0e6);
     show_alert("Downloading Update", message);
-    synthlib_update_install(sRepo, sNewestDmg, sNewestSha256, userAgent, install_done);
+    synthlib_update_install(sRepo, sNewestDmg, sNewestSha256, userAgent, sRelease, install_done);
 }
 
 static void relaunch_now(bool confirmed) {
@@ -369,7 +370,14 @@ static void show_answer(void) {
     } else if (!haveCurrent && sFound) {
         snprintf(message, sizeof(message), "This development build (%s%s%s) is older than the newest release, %s%s.",
                  sVersion, (built[0] != '\0') ? ", built " : "", built, sNewest, released);
-        show_confirm("Check for Updates", message, "Open Page", open_newest);
+
+        if (can_offer_install() && (sBuilt > 0)) {
+            snprintf(message + strlen(message), sizeof(message) - strlen(message),
+                     " Download and Install puts it in place of the installed copies (not this build).");
+            show_choice("Check for Updates", message, "Download and Install", "Open Page", "Later", update_choice);
+        } else {
+            show_confirm("Check for Updates", message, "Open Page", open_newest);
+        }
     } else if (!weekly_enabled()) {
         snprintf(message, sizeof(message), "%s is up to date. Weekly checks are off.", sVersion);
         show_confirm("Up to Date", message, "Check Weekly", restart_weekly);
@@ -443,7 +451,9 @@ bool synthlib_update_can_install(void) {
     return false;
 }
 
-void synthlib_update_install(const char * repo, const char * dmgUrl, const char * sha256, const char * userAgent, tSynthLibInstallDone done) {
+void synthlib_update_install(const char * repo, const char * dmgUrl, const char * sha256, const char * userAgent, bool replaceRunning,
+                             tSynthLibInstallDone done) {
+    (void)replaceRunning;
     (void)repo;
     (void)dmgUrl;
     (void)sha256;

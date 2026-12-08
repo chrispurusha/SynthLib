@@ -54,11 +54,13 @@ void synthlib_update_fetch(const char * repo, const char * userAgent, tSynthLibR
 void synthlib_open_url(const char * url);
 
 // notes §6 - platform half: download the .dmg off the calling thread, check it against its SHA-256, and put
-// whatever of it is installed here in its place; then call done (on any thread). relaunchable: the running
-// application itself was replaced, so synthlib_update_relaunch() can start the new one.
+// whatever of it is installed here in its place; then call done (on any thread). replaceRunning: the running
+// application counts as installed (false in a development build, which is the build tool's). relaunchable: the
+// running application itself was replaced, so synthlib_update_relaunch() can start the new one.
 typedef void (*tSynthLibInstallDone)(bool ok, bool relaunchable, const char * message);
 bool synthlib_update_can_install(void);
-void synthlib_update_install(const char * repo, const char * dmgUrl, const char * sha256, const char * userAgent, tSynthLibInstallDone done);
+void synthlib_update_install(const char * repo, const char * dmgUrl, const char * sha256, const char * userAgent, bool replaceRunning,
+                             tSynthLibInstallDone done);
 void synthlib_update_relaunch(void);   // quits, and opens the replaced application once this process has gone
 
 #if defined (SYNTHLIB_RELEASE_BUILD)
