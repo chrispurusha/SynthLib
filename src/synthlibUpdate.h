@@ -62,6 +62,14 @@ bool synthlib_update_can_install(void);
 void synthlib_update_install(const char * repo, const char * dmgUrl, const char * sha256, const char * userAgent, bool replaceRunning,
                              tSynthLibInstallDone done);
 void synthlib_update_relaunch(void);   // quits, and opens the replaced application once this process has gone
+void synthlib_update_set_test_root(const char * root);   // notes §8 - "" for the real folders
+
+// notes §7 - for a product that draws no SynthLib popups (a panel of its own): answers in the system's dialogs.
+// Call once, before the first tick.
+void synthlib_update_use_native_dialogs(void);
+// Platform half: up to three buttons (label0 the default), done(index of the button, or -1) on the main thread
+void synthlib_update_native_dialog(const char * title, const char * message, const char * label0, const char * label1,
+                                   const char * label2, void (*done)(int choice));
 
 #if defined (SYNTHLIB_RELEASE_BUILD)
 #define SYNTHLIB_IS_RELEASE_BUILD    (true)

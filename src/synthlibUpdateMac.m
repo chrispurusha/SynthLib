@@ -144,6 +144,11 @@ void synthlib_open_url(const char * url) {
 #define ADMIN_CANCELLED             (-128)
 
 static char sRelaunchPath[PATH_MAX];
+static char sTestRoot[PATH_MAX];
+
+void synthlib_update_set_test_root(const char * root) {
+    snprintf(sTestRoot, sizeof(sTestRoot), "%s", (root != NULL) ? root : "");
+}
 
 bool synthlib_update_can_install(void) {
     return true;
@@ -199,7 +204,7 @@ static NSArray<NSString *> * installed_copies(NSString * name, bool replaceRunni
     NSString *                   ext   = [name pathExtension];
     NSString *                   home  = NSHomeDirectory();
     NSArray<NSString *> *        dirs  = @[];
-    const char *                 root  = getenv("SYNTHLIB_UPDATE_ROOT");   // notes §6 - a test: every folder under it
+    const char *                 root  = (sTestRoot[0] != '\0') ? sTestRoot : getenv("SYNTHLIB_UPDATE_ROOT");   // notes §6, §8 - a test: every folder under it
     NSString *                   base  = ((root != NULL) && (root[0] != '\0')) ? [NSString stringWithUTF8String:root] : nil;
 
     if (base != nil) {
@@ -423,4 +428,41 @@ void synthlib_update_relaunch(void) {
     if ([task launchAndReturnError:nil]) {   // it outlives this process, and opens the new one once this has gone
         synthlib_request_quit();
     }
+}
+
+// ---- notes §7: the system's dialogs ----------------------------------------------------------------------------
+
+void synthlib_update_native_dialog(const char * title, const char * message, const char * label0, const char * label1,
+                                   const char * label2, void (*done)(int choice)) {
+    NSString * heading = [NSString stringWithUTF8String:(title != NULL) ? title : ""];
+    NSString * text    = [NSString stringWithUTF8String:(message != NULL) ? message : ""];
+    NSMutableArray<NSString *> * labels = [NSMutableArray array];
+
+    if (label0 != NULL) {
+        [labels addObject:[NSString stringWithUTF8String:label0]];
+    }
+    if (label1 != NULL) {
+        [labels addObject:[NSString stringWithUTF8String:label1]];
+    }
+    if (label2 != NULL) {
+        [labels addObject:[NSString stringWithUTF8String:label2]];
+    }
+
+    // Later, on the main thread: never from inside the frame or click that asked
+    dispatch_async(dispatch_get_main_queue(), ^{
+        NSAlert * alert = [[NSAlert alloc] init];
+
+        [alert setMessageText:heading];
+        [alert setInformativeText:text];
+
+        for (NSString * label in labels) {
+            [alert addButtonWithTitle:label];
+        }
+        NSModalResponse response = [alert runModal];
+        int             choice   = (int)(response - NSAlertFirstButtonReturn);
+
+        if (done != NULL) {
+            done(((choice >= 0) && (choice < (int)[labels count])) ? choice : -1);
+        }
+    });
 }

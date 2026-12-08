@@ -33,6 +33,8 @@
 #define WEEK_SECONDS      (7L * 24L * 60L * 60L)
 #define KEY_WEEKLY        "updateCheckWeekly"   // notes §4: 1 checks once a week, 0 never
 #define KEY_LAST_CHECK    "updateCheckLast"     // seconds since 1970 of the last answer
+#define TEST_FILE         "/tmp/synthlib-update-test"   // notes §8: present, every product acts as an old release
+#define TEST_VERSION      "V0.0.1"
 
 typedef enum {
     eCheckIdle,
@@ -65,6 +67,7 @@ static char            sNewestDmg[256];         // notes §6 - its .dmg and that
 static char            sNewestSha256[65];
 static long            sNewestBytes;
 static char            sError[192];
+static bool            sTestMode;               // notes §8
 static tCheckState     sInstallState;           // notes §6 - Download and Install: idle, running, answered
 static bool            sInstallOk;
 static bool            sInstallRelaunch;
@@ -157,6 +160,46 @@ static int compare_versions(const tVersion * a, const tVersion * b) {
     return (a->beta < b->beta) ? -1 : 1;
 }
 
+// notes §7 - SynthLib's own dialogs, or the system's for a product that does not draw SynthLib's popups
+static bool                  sNativeDialogs;
+static tAlertConfirmCallback sNativeConfirm;
+
+static void native_confirm_done(int choice) {
+    if (sNativeConfirm != NULL) {
+        sNativeConfirm(choice == 0);
+    }
+}
+
+static void ui_alert(const char * title, const char * message) {
+    if (sNativeDialogs) {
+        synthlib_update_native_dialog(title, message, "OK", NULL, NULL, NULL);
+    } else {
+        show_alert(title, message);
+    }
+}
+
+static void ui_confirm(const char * title, const char * message, const char * label, tAlertConfirmCallback callback) {
+    if (sNativeDialogs) {
+        sNativeConfirm = callback;
+        synthlib_update_native_dialog(title, message, label, "Cancel", NULL, native_confirm_done);
+    } else {
+        show_confirm(title, message, label, callback);
+    }
+}
+
+static void ui_choice(const char * title, const char * message, const char * label0, const char * label1, const char * label2,
+                      tAlertChoiceCallback callback) {
+    if (sNativeDialogs) {
+        synthlib_update_native_dialog(title, message, label0, label1, label2, callback);
+    } else {
+        show_choice(title, message, label0, label1, label2, callback);
+    }
+}
+
+void synthlib_update_use_native_dialogs(void) {
+    sNativeDialogs = true;
+}
+
 static bool weekly_enabled(void) {
     return atol(prefs_get_string_from(sApp, KEY_WEEKLY, "1")) != 0;
 }
@@ -180,7 +223,7 @@ static void releases_done(const tSynthLibRelease * releases, int count, const ch
             continue;
         }
 
-        if (((v.beta > 0) || releases[i].prerelease) && !takeBetas) {
+        if ((v.beta > 0) && !takeBetas) {   // notes §2 - by the tag: GitHub's pre-release mark is left to the maintainer
             continue;
         }
 
@@ -261,8 +304,8 @@ static void start_install(void) {
 
     snprintf(message, sizeof(message), "Downloading %s %s (%.1f MB). Carry on working: you will be told when it is installed.",
              sApp, sNewest, (double)sNewestBytes / 1.0e6);
-    show_alert("Downloading Update", message);
-    synthlib_update_install(sRepo, sNewestDmg, sNewestSha256, userAgent, sRelease, install_done);
+    ui_alert("Downloading Update", message);
+    synthlib_update_install(sRepo, sNewestDmg, sNewestSha256, userAgent, sRelease && !sTestMode, install_done);
 }
 
 static void relaunch_now(bool confirmed) {
@@ -289,12 +332,12 @@ static void show_install_answer(void) {
     static char message[640];
 
     if (sInstallOk && sInstallRelaunch) {
-        show_confirm("Update Installed", sInstallMessage, "Relaunch Now", relaunch_now);
+        ui_confirm("Update Installed", sInstallMessage, "Relaunch Now", relaunch_now);
     } else if (sInstallOk) {
-        show_alert("Update Installed", sInstallMessage);
+        ui_alert("Update Installed", sInstallMessage);
     } else {
         snprintf(message, sizeof(message), "%s Its page has the download.", sInstallMessage);
-        show_confirm("Update Not Installed", message, "Open Page", open_newest);
+        ui_confirm("Update Not Installed", message, "Open Page", open_newest);
     }
 }
 
@@ -336,7 +379,7 @@ static void show_answer(void) {
     if (sError[0] != '\0') {
         if (sManual) {
             snprintf(message, sizeof(message), "Could not check for updates: %s", sError);
-            show_alert("Check for Updates", message);
+            ui_alert("Check for Updates", message);
         }
         return;
     }
@@ -346,14 +389,15 @@ static void show_answer(void) {
     prefs_set_string_in(sApp, KEY_LAST_CHECK, now);
 
     if (newer) {
-        snprintf(message, sizeof(message), "%s %s%s is available. This is %s.", sApp, sNewest, released, sVersion);
+        snprintf(message, sizeof(message), "%s %s%s is available. This is %s.%s", sApp, sNewest, released, sVersion,
+                 sTestMode ? " (Test mode: " TEST_FILE " is present.)" : "");
 
         if (can_offer_install()) {
-            show_choice("Update Available", message, "Download and Install", "Open Page", "Later", update_choice);
+            ui_choice("Update Available", message, "Download and Install", "Open Page", "Later", update_choice);
         } else if (sManual) {
-            show_confirm("Update Available", message, "Open Page", open_newest);
+            ui_confirm("Update Available", message, "Open Page", open_newest);
         } else {
-            show_choice("Update Available", message, "Open Page", "Later", "Stop Weekly Checks", weekly_choice);
+            ui_choice("Update Available", message, "Open Page", "Later", "Stop Weekly Checks", weekly_choice);
         }
         return;
     }
@@ -366,7 +410,7 @@ static void show_answer(void) {
     if (!haveCurrent && sFound && (sBuilt > 0) && (sNewestDate > 0) && (sBuilt >= sNewestDate)) {
         snprintf(message, sizeof(message), "This development build (%s, built %s) is newer than the newest release, %s%s.",
                  sVersion, built, sNewest, released);
-        show_confirm("Check for Updates", message, "Open Page", open_newest);
+        ui_confirm("Check for Updates", message, "Open Page", open_newest);
     } else if (!haveCurrent && sFound) {
         snprintf(message, sizeof(message), "This development build (%s%s%s) is older than the newest release, %s%s.",
                  sVersion, (built[0] != '\0') ? ", built " : "", built, sNewest, released);
@@ -374,16 +418,16 @@ static void show_answer(void) {
         if (can_offer_install() && (sBuilt > 0)) {
             snprintf(message + strlen(message), sizeof(message) - strlen(message),
                      " Download and Install puts it in place of the installed copies (not this build).");
-            show_choice("Check for Updates", message, "Download and Install", "Open Page", "Later", update_choice);
+            ui_choice("Check for Updates", message, "Download and Install", "Open Page", "Later", update_choice);
         } else {
-            show_confirm("Check for Updates", message, "Open Page", open_newest);
+            ui_confirm("Check for Updates", message, "Open Page", open_newest);
         }
     } else if (!weekly_enabled()) {
         snprintf(message, sizeof(message), "%s is up to date. Weekly checks are off.", sVersion);
-        show_confirm("Up to Date", message, "Check Weekly", restart_weekly);
+        ui_confirm("Up to Date", message, "Check Weekly", restart_weekly);
     } else {
         snprintf(message, sizeof(message), "%s is up to date. It checks for a newer release once a week.", sVersion);
-        show_confirm("Up to Date", message, "Stop Weekly Checks", stop_weekly);
+        ui_confirm("Up to Date", message, "Stop Weekly Checks", stop_weekly);
     }
 }
 
@@ -398,9 +442,26 @@ void synthlib_update_tick(const char * appName, const char * repo, const char * 
         sBuilt   = parse_build_time(built);
         sNamed   = true;
 
+        // notes §8 - the test switch: an old release that checks at once; a folder named in the file takes the install
+        FILE * test = fopen(TEST_FILE, "r");
+
+        if (test != NULL) {
+            char root[512] = "";
+
+            if (fgets(root, sizeof(root), test) != NULL) {
+                root[strcspn(root, "\r\n")] = '\0';
+            }
+            fclose(test);
+            sTestMode = true;
+            sRelease  = true;
+            snprintf(sVersion, sizeof(sVersion), "%s", TEST_VERSION);
+            synthlib_update_set_test_root(root);
+            start_check(false);
+        }
+
         long last = atol(prefs_get_string_from(sApp, KEY_LAST_CHECK, "0"));
 
-        if (sRelease && weekly_enabled() && ((long)time(NULL) - last >= WEEK_SECONDS)) {
+        if (!sTestMode && sRelease && weekly_enabled() && ((long)time(NULL) - last >= WEEK_SECONDS)) {
             start_check(false);
         }
     }
@@ -428,7 +489,7 @@ void synthlib_update_tick(const char * appName, const char * repo, const char * 
 
 void synthlib_update_check_now(void) {
     if (!sNamed) {
-        show_alert("Check for Updates", "Not available in this build.");
+        ui_alert("Check for Updates", "Not available in this build.");
         return;
     }
     start_check(true);
@@ -462,5 +523,20 @@ void synthlib_update_install(const char * repo, const char * dmgUrl, const char 
 }
 
 void synthlib_update_relaunch(void) {
+}
+
+void synthlib_update_set_test_root(const char * root) {
+    (void)root;
+}
+
+void synthlib_update_native_dialog(const char * title, const char * message, const char * label0, const char * label1,
+                                   const char * label2, void (*done)(int choice)) {
+    (void)label1;
+    (void)label2;
+    show_alert(title, message);
+
+    if (done != NULL) {
+        done(-1);
+    }
 }
 #endif

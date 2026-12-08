@@ -13,8 +13,9 @@ copy of SynthLib (each plug-in bundle links its own, so two products in one host
 ## 2. Which release counts
 A version is `V1.2.3` or `V1.2.3-beta.4`, the V optional (AllAlike's builds carry `1.2.3`). Anything else - a
 `git describe` with commits after the tag, "development build" - is not a release. The newest is the highest
-version, not the newest date, among published releases; prereleases and `-beta` tags are offered only to a build
-that is itself a beta. Only a build made by `do-release` (`SYNTHLIB_RELEASE_BUILD`) compares its own version: a
+version, not the newest date, among published releases; `-beta` tags are offered only to a build that is itself a
+beta. That goes by the tag alone: GitHub's pre-release mark is the maintainer's to use (Osmoser marks every release
+so while it is young, with final-looking tags), so it is not read. Only a build made by `do-release` (`SYNTHLIB_RELEASE_BUILD`) compares its own version: a
 development build's version may look like a release (AllAlike's `VERSION` file lagged its tags by eight releases),
 so a development build goes by date instead: its build time (`__DATE__ " " __TIME__`, passed by the macro)
 against the newest release's `published_at`. Built after it, it already holds that release's work; built before,
@@ -77,3 +78,27 @@ Any failure ends in "Update Not Installed" with Open Page. Releases are ad-hoc s
 installed is trusted on GitHub's HTTPS and its digest, as a manual download is. `SYNTHLIB_UPDATE_ROOT`, when set,
 looks every install folder up under that folder instead (and leaves the running application alone), which is how it
 is tested without touching real installs. Not tested yet: the password path and Relaunch Now in a real release.
+
+## 7. Products that draw no SynthLib dialogs
+GenBridge (its plug-ins and the Monitor app) and MidiSyncTool draw their own panels through `synthlibPanelView.m`,
+which has no alert dialog. They call `synthlib_update_use_native_dialogs()` before the tick, and every answer then
+goes to `synthlib_update_native_dialog()`: on the Mac an `NSAlert`, shown later on the main thread, never from
+inside the frame or click that produced it. The tick sits in the panel's frame callback, so a plug-in checks while
+its editor is open. Those plug-ins have no menu, so they get the weekly check only; the Monitor app's menu has
+Check for Updates.
+
+Users (2026-12-08): G2Alike (app, plug-in), every AllAlike plug-in, SynthEdit, Osmoser, GenBridge (plug-ins,
+Monitor), MidiSyncTool.
+
+## 8. The test switch
+Added 2026-12-08 (owner), the way `synthlibLog` is switched on: while `/tmp/synthlib-update-test` exists, every
+SynthLib product started after it was created acts as release V0.0.1 and checks at once, so a development build
+shows Update Available, Download and Install and the rest of §6 against the real newest release. The offer says
+"(Test mode ...)". An empty file installs into the real folders, replacing the installed copies with the release
+(the owner's `do-plugin` builds come back with another run); a folder named on its first line takes the install
+instead, as `SYNTHLIB_UPDATE_ROOT` does. The running application is never replaced in test mode. Delete the file to
+end it; it is read once, at the first tick.
+
+    touch /tmp/synthlib-update-test                          # test, installing for real
+    echo /tmp/update-sandbox > /tmp/synthlib-update-test     # test, installing under that folder
+    rm /tmp/synthlib-update-test
