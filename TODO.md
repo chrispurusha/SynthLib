@@ -299,4 +299,4 @@ lose. Small, self-contained, and shared by all three apps.
 
 ## Update check on Windows and Linux (2026-12-08)
 
-synthlibUpdate.c answers "not available on this platform yet" off Apple; the fetch wants WinHTTP on Windows (libcurl or a socket on Linux) and `synthlib_open_url()` ShellExecute. Everything else in the check is portable already. See Docs/code-notes/synthlibUpdate.md §3.
+synthlibUpdate.c answers "not available on this platform yet" off Apple; the fetch wants WinHTTP on Windows (libcurl or a socket on Linux), `synthlib_open_url()` ShellExecute, and Download and Install (notes §6) its own route there (the release zip, and the VST3 folder). Everything else in the check is portable already. See Docs/code-notes/synthlibUpdate.md §3.

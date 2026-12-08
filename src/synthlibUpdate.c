@@ -61,7 +61,14 @@ static bool            sFound;                  // the answer names a release
 static char            sNewest[64];
 static char            sNewestUrl[256];
 static long            sNewestDate;
+static char            sNewestDmg[256];         // notes §6 - its .dmg and that file's SHA-256, "" when none
+static char            sNewestSha256[65];
+static long            sNewestBytes;
 static char            sError[192];
+static tCheckState     sInstallState;           // notes §6 - Download and Install: idle, running, answered
+static bool            sInstallOk;
+static bool            sInstallRelaunch;
+static char            sInstallMessage[512];
 
 static bool parse_version(const char * text, tVersion * v) {
     int consumed = 0;
@@ -188,7 +195,10 @@ static void releases_done(const tSynthLibRelease * releases, int count, const ch
     if (sFound) {
         snprintf(sNewest, sizeof(sNewest), "%s", releases[bestIndex].tag);
         snprintf(sNewestUrl, sizeof(sNewestUrl), "%s", releases[bestIndex].url);
-        sNewestDate = releases[bestIndex].published;
+        sNewestDate  = releases[bestIndex].published;
+        snprintf(sNewestDmg, sizeof(sNewestDmg), "%s", releases[bestIndex].dmgUrl);
+        snprintf(sNewestSha256, sizeof(sNewestSha256), "%s", releases[bestIndex].dmgSha256);
+        sNewestBytes = releases[bestIndex].dmgBytes;
     }
     snprintf(sError, sizeof(sError), "%s", (error != NULL) ? error : ((count > 0) ? "" : "No releases are published yet."));
     sState      = eCheckAnswered;
@@ -216,6 +226,74 @@ static void start_check(bool manual) {
 static void open_newest(bool confirmed) {
     if (confirmed) {
         synthlib_open_url(sNewestUrl);
+    }
+}
+
+// notes §6 - only a release build, and only a release with a disk image GitHub gave a checksum for
+static bool can_offer_install(void) {
+    return sRelease && synthlib_update_can_install() && (sNewestDmg[0] != '\0') && (strlen(sNewestSha256) == 64);
+}
+
+static void install_done(bool ok, bool relaunchable, const char * message) {
+    pthread_mutex_lock(&sLock);
+    sInstallOk       = ok;
+    sInstallRelaunch = relaunchable;
+    snprintf(sInstallMessage, sizeof(sInstallMessage), "%s", (message != NULL) ? message : "");
+    sInstallState    = eCheckAnswered;
+    pthread_mutex_unlock(&sLock);
+    synthlib_request_redraw();
+}
+
+static void start_install(void) {
+    static char message[256];
+    char        userAgent[160];
+
+    pthread_mutex_lock(&sLock);
+
+    if (sInstallState != eCheckIdle) {
+        pthread_mutex_unlock(&sLock);
+        return;
+    }
+    sInstallState = eCheckRunning;
+    snprintf(userAgent, sizeof(userAgent), "%s/%s (update)", sApp, sVersion);
+    pthread_mutex_unlock(&sLock);
+
+    snprintf(message, sizeof(message), "Downloading %s %s (%.1f MB). Carry on working: you will be told when it is installed.",
+             sApp, sNewest, (double)sNewestBytes / 1.0e6);
+    show_alert("Downloading Update", message);
+    synthlib_update_install(sRepo, sNewestDmg, sNewestSha256, userAgent, install_done);
+}
+
+static void relaunch_now(bool confirmed) {
+    if (confirmed) {
+        synthlib_update_relaunch();
+    }
+}
+
+static void update_choice(int choice) {
+    if (choice == 0) {
+        start_install();
+    } else if (choice == 1) {
+        synthlib_open_url(sNewestUrl);
+    }
+}
+
+static void stop_weekly(bool confirmed) {
+    if (confirmed) {
+        prefs_set_string_in(sApp, KEY_WEEKLY, "0");
+    }
+}
+
+static void show_install_answer(void) {
+    static char message[640];
+
+    if (sInstallOk && sInstallRelaunch) {
+        show_confirm("Update Installed", sInstallMessage, "Relaunch Now", relaunch_now);
+    } else if (sInstallOk) {
+        show_alert("Update Installed", sInstallMessage);
+    } else {
+        snprintf(message, sizeof(message), "%s Its page has the download.", sInstallMessage);
+        show_confirm("Update Not Installed", message, "Open Page", open_newest);
     }
 }
 
@@ -269,7 +347,9 @@ static void show_answer(void) {
     if (newer) {
         snprintf(message, sizeof(message), "%s %s%s is available. This is %s.", sApp, sNewest, released, sVersion);
 
-        if (sManual) {
+        if (can_offer_install()) {
+            show_choice("Update Available", message, "Download and Install", "Open Page", "Later", update_choice);
+        } else if (sManual) {
             show_confirm("Update Available", message, "Open Page", open_newest);
         } else {
             show_choice("Update Available", message, "Open Page", "Later", "Stop Weekly Checks", weekly_choice);
@@ -294,8 +374,8 @@ static void show_answer(void) {
         snprintf(message, sizeof(message), "%s is up to date. Weekly checks are off.", sVersion);
         show_confirm("Up to Date", message, "Check Weekly", restart_weekly);
     } else {
-        snprintf(message, sizeof(message), "%s is up to date.", sVersion);
-        show_alert("Up to Date", message);
+        snprintf(message, sizeof(message), "%s is up to date. It checks for a newer release once a week.", sVersion);
+        show_confirm("Up to Date", message, "Stop Weekly Checks", stop_weekly);
     }
 }
 
@@ -326,6 +406,16 @@ void synthlib_update_tick(const char * appName, const char * repo, const char * 
         sState = eCheckIdle;
         pthread_mutex_unlock(&sLock);
     }
+    pthread_mutex_lock(&sLock);
+    answered = (sInstallState == eCheckAnswered);
+    pthread_mutex_unlock(&sLock);
+
+    if (answered) {
+        show_install_answer();
+        pthread_mutex_lock(&sLock);
+        sInstallState = eCheckIdle;
+        pthread_mutex_unlock(&sLock);
+    }
 }
 
 void synthlib_update_check_now(void) {
@@ -347,5 +437,20 @@ void synthlib_update_fetch(const char * repo, const char * userAgent, tSynthLibR
 
 void synthlib_open_url(const char * url) {
     (void)url;
+}
+
+bool synthlib_update_can_install(void) {
+    return false;
+}
+
+void synthlib_update_install(const char * repo, const char * dmgUrl, const char * sha256, const char * userAgent, tSynthLibInstallDone done) {
+    (void)repo;
+    (void)dmgUrl;
+    (void)sha256;
+    (void)userAgent;
+    done(false, false, "Installing updates is not available on this platform yet.");
+}
+
+void synthlib_update_relaunch(void) {
 }
 #endif
