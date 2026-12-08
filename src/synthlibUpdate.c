@@ -285,7 +285,7 @@ static void show_answer(void) {
     if (!haveCurrent && sFound && (sBuilt > 0) && (sNewestDate > 0) && (sBuilt >= sNewestDate)) {
         snprintf(message, sizeof(message), "This development build (%s, built %s) is newer than the newest release, %s%s.",
                  sVersion, built, sNewest, released);
-        show_alert("Check for Updates", message);
+        show_confirm("Check for Updates", message, "Open Page", open_newest);
     } else if (!haveCurrent && sFound) {
         snprintf(message, sizeof(message), "This development build (%s%s%s) is older than the newest release, %s%s.",
                  sVersion, (built[0] != '\0') ? ", built " : "", built, sNewest, released);

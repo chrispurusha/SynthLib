@@ -41,5 +41,5 @@ next start tries again.
 ## 5. What it says
 Weekly, only when there is something newer: "Update Available" with Open Page, Later and Stop Weekly Checks. From the
 menu, always: Update Available (Open Page), Up to Date (offering Check Weekly when weekly checks are off), the
-development-build answer (newer or older than the newest release, with both dates), or why the check failed. An
+development-build answer (newer or older than the newest release, with both dates, and Open Page either way), or why the check failed. An
 offered release carries its date: "V1.0.11 (released 3 Dec 2026) is available."

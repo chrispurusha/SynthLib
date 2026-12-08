@@ -5,6 +5,7 @@ SynthLib is one checkout, beside the projects that use it, with one build.
 ```
 GitHub/
   SynthLib/      this repo
+  G2AlikeMaths/  the G2 sound engine: G2Alike compiles its engine/, ModAlike links its library
   G2Alike/       and every other project
   AllAlike/      holding Pulse2Alike/ and TiAlike/, one level further down
 ```
