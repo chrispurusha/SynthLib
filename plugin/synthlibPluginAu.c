@@ -31,6 +31,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "synthlibFpu.h"
 #include "synthlibPlugin.h"
 #include "synthlibPluginAu.h"
 #include "synthlibPluginState.h"
@@ -1767,9 +1768,9 @@ static void fill_transport(tSynthLibAu * au, const AudioTimeStamp * ts, tSynthLi
     }
 }
 
-static OSStatus au_render(void * self, AudioUnitRenderActionFlags * ioActionFlags,
-                          const AudioTimeStamp * inTimeStamp, UInt32 inBusNumber,
-                          UInt32 inNumberFrames, AudioBufferList * ioData) {
+static OSStatus render(void * self, AudioUnitRenderActionFlags * ioActionFlags,
+                       const AudioTimeStamp * inTimeStamp, UInt32 inBusNumber,
+                       UInt32 inNumberFrames, AudioBufferList * ioData) {
     tSynthLibAu *               au       = (tSynthLibAu *)self;
     const tSynthLibPluginDesc * d        = au->desc;
     AudioUnitRenderActionFlags  flags    = (ioActionFlags != NULL) ? *ioActionFlags : 0;
@@ -1880,6 +1881,17 @@ static OSStatus au_render(void * self, AudioUnitRenderActionFlags * ioActionFlag
 
     au->lastRenderError = noErr;
     return noErr;
+}
+
+// synthlibFpu.h notes §1
+static OSStatus au_render(void * self, AudioUnitRenderActionFlags * ioActionFlags,
+                          const AudioTimeStamp * inTimeStamp, UInt32 inBusNumber,
+                          UInt32 inNumberFrames, AudioBufferList * ioData) {
+    uintptr_t fp  = synthlib_fpu_flush_denormals();
+    OSStatus  err = render(self, ioActionFlags, inTimeStamp, inBusNumber, inNumberFrames, ioData);
+
+    synthlib_fpu_restore(fp);
+    return err;
 }
 
 static OSStatus au_reset(void * self, AudioUnitScope scope, AudioUnitElement element) {

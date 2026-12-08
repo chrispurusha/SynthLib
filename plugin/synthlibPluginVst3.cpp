@@ -40,6 +40,7 @@
 #include "pluginterfaces/vst/ivsthostapplication.h"
 #include "pluginterfaces/vst/ivstprocesscontext.h"
 
+#include "synthlibFpu.h"
 #include "synthlibPlugin.h"
 #include "synthlibPluginState.h"
 #include "synthlibPluginVst3View.h"
@@ -159,6 +160,17 @@ struct tMidiOut {
 };
 
 static thread_local tMidiOut gMidiOut = { nullptr, nullptr };
+
+// synthlibFpu.h notes §1: flush-to-zero for the length of one process() call
+struct tFlushDenormals {
+    uintptr_t old;
+    tFlushDenormals() : old(synthlib_fpu_flush_denormals()) {
+    }
+
+    ~tFlushDenormals() {
+        synthlib_fpu_restore(old);
+    }
+};
 
 struct tMidiOutScope {
     tMidiOutScope(void * inst, IEventList * list) {
@@ -616,6 +628,8 @@ public:
     }
 
     tresult PLUGIN_API process(ProcessData & data) SMTG_OVERRIDE {
+        tFlushDenormals flush;   // synthlibFpu.h notes §1
+
         if (inst == nullptr) {
             return kResultOk;
         }

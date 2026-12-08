@@ -32,10 +32,12 @@
 #include <string.h>
 
 #include "mpc_vst2_abi.h"
+#include "synthlibFpu.h"
 #include "synthlibPlugin.h"
 #include "synthlibPluginState.h"
 
 #define MAX_EVENTS     (512u)
+#define SPARE          (UINT32_MAX)   // notes §10: shown[] entry for the spare first parameter
 #define MAX_CHANNELS   (16u)
 #define STRING_MAX     (32u)    // notes §2: what we write into a host's name and value buffers, with the NUL
 
@@ -54,6 +56,7 @@ typedef struct {
     // notes §3: values set from any thread, applied on the audio thread at the next block
     uint32_t *                  shown;      // notes §8: the host's index -> the store's, hidden parameters left out
     uint32_t                    shownCount;
+    float                       spare;          // notes §10: what the host last set the spare parameter to
     int32_t                     programIndex;   // notes §9: the store index of the SYNTHLIB_PARAM_PROGRAM parameter, or -1
     uint32_t                    programs;
     _Atomic uint64_t *          pending;
@@ -127,6 +130,10 @@ static void queue_param(tVst2 * v, uint32_t hostIndex, double normalized) {
     }
     uint32_t index = v->shown[hostIndex];
 
+    if (index == SPARE) {   // notes §10
+        v->spare = (float)synthlib_param_clamp(normalized);
+        return;
+    }
     normalized = synthlib_param_clamp(normalized);
     (void)synthlib_params_set(&v->params, v->params.ids[index], normalized);   // what the host reads back at once
     atomic_store(&v->pending[index], bits_of(normalized));
@@ -157,11 +164,14 @@ static void set_parameter(struct AEffect * e, VstInt32 index, float value) {
 static float get_parameter(struct AEffect * e, VstInt32 index) {
     tVst2 * v = of(e);
 
-    return ((v != NULL) && (index >= 0) && ((uint32_t)index < v->shownCount)) ? (float)synthlib_params_get_at(&v->params, v->shown[index]) : 0.0f;
+    if ((v == NULL) || (index < 0) || ((uint32_t)index >= v->shownCount)) {
+        return 0.0f;
+    }
+    return (v->shown[index] == SPARE) ? v->spare : (float)synthlib_params_get_at(&v->params, v->shown[index]);
 }
 
 static bool describe(tVst2 * v, VstInt32 index, tSynthLibParamDesc * p) {
-    return (index >= 0) && ((uint32_t)index < v->shownCount)
+    return (index >= 0) && ((uint32_t)index < v->shownCount) && (v->shown[index] != SPARE)
            && synthlib_params_describe(&v->params, v->desc, v->inst, v->params.ids[v->shown[index]], p);
 }
 
@@ -350,35 +360,13 @@ static void transport_of(tVst2 * v, tSynthLibTransport * t) {
 // ---- audio -----------------------------------------------------------------------------------------------
 
 // notes §5: denormals flushed for the block, as the MPC's own build does on its 32-bit products only
-static uintptr_t flush_denormals(void) {
-    uintptr_t old = 0;
-#if defined(__aarch64__)
-    __asm__ volatile ("mrs %0, fpcr" : "=r" (old));
-    __asm__ volatile ("msr fpcr, %0" : : "r" (old | (1u << 24)));
-#elif defined(__arm__) && defined(__ARM_FP)
-    __asm__ volatile ("vmrs %0, fpscr" : "=r" (old));
-    __asm__ volatile ("vmsr fpscr, %0" : : "r" (old | (1u << 24)));
-#endif
-    return old;
-}
-
-static void restore_fp(uintptr_t old) {
-#if defined(__aarch64__)
-    __asm__ volatile ("msr fpcr, %0" : : "r" (old));
-#elif defined(__arm__) && defined(__ARM_FP)
-    __asm__ volatile ("vmsr fpscr, %0" : : "r" (old));
-#else
-    (void)old;
-#endif
-}
-
 static void process_replacing(struct AEffect * e, float ** inputs, float ** outputs, VstInt32 frames) {
     tVst2 * v = of(e);
 
     if ((v == NULL) || (frames <= 0)) {
         return;
     }
-    uintptr_t                   fp   = flush_denormals();
+    uintptr_t                   fp   = synthlib_fpu_flush_denormals();
     const tSynthLibPluginDesc * d    = v->desc;
     uint32_t                    n    = (uint32_t)frames;
     const float *               in[MAX_CHANNELS];
@@ -417,7 +405,7 @@ static void process_replacing(struct AEffect * e, float ** inputs, float ** outp
             memset(outputs[c], 0, n * sizeof(float));
         }
     }
-    restore_fp(fp);
+    synthlib_fpu_restore(fp);
 }
 
 // ---- lifecycle -------------------------------------------------------------------------------------------
@@ -614,7 +602,7 @@ static VstIntPtr dispatcher(struct AEffect * e, VstInt32 opcode, VstInt32 index,
             return 0;
 
         case effGetParamName:
-            copy_string(str, STRING_MAX, describe(v, index, &p) ? p.title : "");
+            copy_string(str, STRING_MAX, describe(v, index, &p) ? p.title : "-");
             return 0;
 
         case effCanBeAutomated:
@@ -862,6 +850,10 @@ struct AEffect * VSTPluginMain(audioMasterCallback master) {
 
     v->programIndex = -1;
     v->programs     = 1;
+
+#ifdef SYNTHLIB_VST2_SPARE_PARAM0
+    v->shown[v->shownCount++] = SPARE;   // notes §10
+#endif
 
     for (uint32_t i = 0; i < v->params.count; i++) {
         tSynthLibParamDesc p;

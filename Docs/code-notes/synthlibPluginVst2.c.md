@@ -49,3 +49,12 @@ stored sound a program change would load; selecting one sets the parameter as a 
 the same queue as any other value (§3). The MPC lists these names in its preset list, and saves and restores the
 program number with the project - before the project's state, which then wins. Without one there is a single
 program, "Default".
+
+## 10. A spare first parameter (2026-12-08)
+Built with `SYNTHLIB_VST2_SPARE_PARAM0`, the wrapper shows one extra parameter ahead of the plug-in's own: named "-",
+not automatable, it keeps whatever the host sets and drives nothing, and every real parameter's index moves up by one.
+It is for the Akai MPC, whose host sets parameter 0 to 1.0 or 0.0 and straight back on every prepare (load, block size
+change, suspend and resume); the SDK asks for a harmless parameter 0, and a plug-in's own first parameter is often not
+one (a voice count dropping to one voice, an oscillator shape). The saved state is unaffected: it is stored by
+parameter id, not host index. The spare's value is not saved.
+
