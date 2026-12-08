@@ -297,6 +297,6 @@ rebuilt from the synth, whereas `prefs.txt` is the one that actually hurts to
 lose. Small, self-contained, and shared by all three apps.
 - Resampler: two copies. Move GenBridge `poc/resampler.c` into `SynthLib/audio` (it has channels and a variable ratio for its drift loop), add a taps setting and a kernel that widens when converting down, then move Sn2Alike to it and delete `audio/synthlibResample.c`. GenBridge's latency and setpoint sums read its taps, so re-run its checks
 
-## Update check on Windows and Linux (2026-12-08)
+## Update check on Linux (2026-12-08)
 
-synthlibUpdate.c answers "not available on this platform yet" off Apple; the fetch wants WinHTTP on Windows (libcurl or a socket on Linux), `synthlib_open_url()` ShellExecute, and Download and Install (notes §6) its own route there (the release zip, and the VST3 folder). Everything else in the check is portable already. See Docs/code-notes/synthlibUpdate.md §3.
+Windows has its own half since 2026-12-08 (`synthlibUpdateWin.c`: WinHTTP, the release zip, the VST3 folder). Linux still answers "not available on this platform yet": the fetch wants libcurl or a socket, `synthlib_open_url()` xdg-open, and Download and Install (notes §6) its own route. See Docs/code-notes/synthlibUpdate.md §3.
