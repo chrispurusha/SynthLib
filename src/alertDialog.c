@@ -210,13 +210,29 @@ static double button_row_y(void) {
     return sState.panelRect.coord.y + sState.panelRect.size.h - 10.0 - kButtonH;
 }
 
-// fromRight counts button-widths in from the panel's right edge — 0 is rightmost. x is computed
-// from the button's right edge inward so it can never extend past the panel (matches
-// fileBrowser.cpp/bankBrowser.cpp's identical button_rect()).
+// A button as wide as its label needs, never narrower than the old fixed 64. Measured uncached: the
+// text-width cache is keyed on the pointer, and these label buffers are reused for every dialog.
+static double label_button_width(const char * label) {
+    double w = get_text_width(label, kButtonH, eNoCache) + 12.0;
+
+    return (w < 64.0) ? 64.0 : w;
+}
+
+static const char * fixed_button_label(int fromRight) {
+    return (fromRight == 0) ? sState.confirmLabel : "Cancel";
+}
+
+// fromRight: 0 is the rightmost (OK / Confirm), 1 the Cancel to its left. Each sized to its label and
+// laid out from the panel's right edge inward, so neither can extend past the panel.
 static tRectangle button_rect(int fromRight, double y) {
-    double w         = 64.0;
     double gap       = 8.0;
-    double rightEdge = sState.panelRect.coord.x + sState.panelRect.size.w - 10.0 - ((double)fromRight * (w + gap));
+    double rightEdge = sState.panelRect.coord.x + sState.panelRect.size.w - 10.0;
+
+    for (int i = 0; i < fromRight; i++) {
+        rightEdge -= (label_button_width(fixed_button_label(i)) + gap);
+    }
+
+    double w         = label_button_width(fixed_button_label(fromRight));
 
     return (tRectangle){
         {
@@ -250,13 +266,10 @@ static void build_bank_picker_items(void) {
     memset(&sState.bankMenuItems[i], 0, sizeof(sState.bankMenuItems[i]));  // Terminator
 }
 
-// Choice buttons carry real labels ("Pull from Synth"), not the one-word Confirm/Cancel that the
-// fixed-width button_rect() was sized for, so each is sized to its own text and the row is packed
-// from the right edge inward. At a fixed 64px they overlap each other and spill past the panel.
+// Choice buttons carry real labels ("Pull from Synth"): each is sized to its own text and the row is
+// packed from the right edge inward.
 static double choice_button_width(uint32_t index) {
-    double w = get_text_width(sState.choiceLabel[index], kButtonH, eCache) + 12.0;
-
-    return (w < 64.0) ? 64.0 : w;
+    return label_button_width(sState.choiceLabel[index]);
 }
 
 static tRectangle choice_button_rect(uint32_t index, double y) {
@@ -341,11 +354,18 @@ static void begin_dialog(tAlertKind kind, const char * title, const char * messa
     // A choice dialog's buttons spell out whole actions, so the row can be wider than the standard
     // panel. Widen to fit rather than let it overflow — callers set the labels before calling in.
     double panelWidth  = kPanelWidth;
+    double needed      = 0.0;
 
     if (kind == alertKindChoice) {
-        double needed = choice_row_width() + 20.0;
+        needed = choice_row_width() + 20.0;
+    } else if (kind == alertKindInfo) {
+        needed = label_button_width(sState.confirmLabel) + 20.0;
+    } else {
+        needed = label_button_width(sState.confirmLabel) + 8.0 + label_button_width("Cancel") + 20.0;
+    }
 
-        panelWidth = (needed > panelWidth) ? needed : panelWidth;
+    if (needed > panelWidth) {
+        panelWidth = needed;
     }
     wrap_message(message, panelWidth - 20.0);
 
