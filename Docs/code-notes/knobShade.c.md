@@ -10,8 +10,8 @@ is fixed and the pictures never turn: only the pointer, drawn as lines on top, m
 ## 2. The shape
 In units of the dial's radius: cap to `KNOB_SHADE_CAP_RADIUS` (0.60), a shallow dome; a metal rim rising to it from
 `KNOB_SHADE_SKIRT_INNER` (0.68); a dark skirt falling away to `KNOB_SHADE_SKIRT_OUTER` (0.90), ribbed (12-32 ribs by
-size, §6) and rounded at its edge; a soft shadow a little below, inside the dial's square, so the knob needs no more room
-than the Classic dial. The light comes from the upper left; each part is lit as ambient + diffuse + a Blinn highlight.
+size, §6) and rounded at its edge; a soft shadow a little below. `render_dial()` draws the picture enlarged so the skirt's edge
+meets the Classic dial's edge; the shadow spills just outside the dial's square (utilsGraphics.c notes §35). The light comes from the upper left; each part is lit as ambient + diffuse + a Blinn highlight.
 
 ## 3. Edges
 Each pixel averages 4 x 4 samples, accumulated premultiplied and stored as straight alpha, which is what the

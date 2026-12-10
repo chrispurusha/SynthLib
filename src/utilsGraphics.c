@@ -2207,22 +2207,34 @@ static uint32_t dial_morph_end(uint32_t value, uint32_t range, uint32_t morphRan
 // notes §35
 static bool render_dial_shaded(tArea area, tRectangle rectangle, uint32_t value, uint32_t range, uint32_t morphRange, tRgb colour, tRectangle * drawn) {
     tKnobCells cells     = {0};
-    double     pixels    = (area == moduleArea) ? scale(rectangle.size.w) : rectangle.size.w;
     double     radius    = rectangle.size.w / 2.0;
+    double     knob      = radius / KNOB_SHADE_SKIRT_OUTER;    // the picture's radius: its skirt meets the dial's edge
+    double     pixels    = ((area == moduleArea) ? scale(rectangle.size.w) : rectangle.size.w) / KNOB_SHADE_SKIRT_OUTER;
     tCoord     centre    = {rectangle.coord.x + radius, rectangle.coord.y + radius};
     double     angle     = value_to_angle(value, range);
     double     thickness = fmax(1.5, radius * 0.10);
-    tRectangle square    = {rectangle.coord, {rectangle.size.w, rectangle.size.w}};
+    tRectangle picture   = {{centre.x - knob, centre.y - knob}, {knob * 2.0, knob * 2.0}};
+    tRectangle placed    = {0};
 
     if (!knob_shade_cells((int)lround(global_scale(pixels)), &cells)) {
         return false;
     }
     set_rgb_colour((tRgb)RGB_WHITE);
-    *drawn = render_texture_region(area, square, cells.texture, cells.body);
+    placed = render_texture_region(area, picture, cells.texture, cells.body);
     set_rgb_colour(colour);
-    render_texture_region(area, square, cells.texture, cells.cap);
+    render_texture_region(area, picture, cells.texture, cells.cap);
     set_rgb_colour((tRgb)RGB_WHITE);
-    render_texture_region(area, square, cells.texture, cells.shine);
+    render_texture_region(area, picture, cells.texture, cells.shine);
+
+    // The dial's own square, as placed, for the caller's hit test: the picture shrunk back to the skirt
+    *drawn = (tRectangle){
+        {
+            placed.coord.x + (placed.size.w * (1.0 - KNOB_SHADE_SKIRT_OUTER) / 2.0), placed.coord.y + (placed.size.h * (1.0 - KNOB_SHADE_SKIRT_OUTER) / 2.0)
+        },
+        {
+            placed.size.w * KNOB_SHADE_SKIRT_OUTER, placed.size.h * KNOB_SHADE_SKIRT_OUTER
+        }
+    };
 
     if (morphRange != 0) {    // notes §36
         double morphAngle = value_to_angle(dial_morph_end(value, range, morphRange), range);
@@ -2230,16 +2242,16 @@ static bool render_dial_shaded(tArea area, tRectangle rectangle, uint32_t value,
         double to         = fmax(angle, morphAngle);
 
         set_rgb_colour(gTheme.orange1);
-        render_ring_part_angle(area, centre, radius * (KNOB_SHADE_SKIRT_INNER + 0.02), radius * (KNOB_SHADE_SKIRT_OUTER - 0.02),
+        render_ring_part_angle(area, centre, knob * (KNOB_SHADE_SKIRT_INNER + 0.02), knob * (KNOB_SHADE_SKIRT_OUTER - 0.02),
                                from, to, 4 + (int)((to - from) / 8.0));
         set_rgb_colour((tRgb)RGB_WHITE);
-        dial_pointer_segment(area, centre, morphAngle, radius * (KNOB_SHADE_SKIRT_INNER - 0.02), radius * (KNOB_SHADE_SKIRT_OUTER + 0.02),
+        dial_pointer_segment(area, centre, morphAngle, knob * (KNOB_SHADE_SKIRT_INNER - 0.02), knob * (KNOB_SHADE_SKIRT_OUTER + 0.02),
                              thickness * 0.8);
     }
     set_rgb_colour(contrasting_text_colour(colour));
-    dial_pointer_segment(area, centre, angle, radius * 0.16, radius * (KNOB_SHADE_CAP_RADIUS - 0.06), thickness);
+    dial_pointer_segment(area, centre, angle, knob * 0.16, knob * (KNOB_SHADE_CAP_RADIUS - 0.06), thickness);
     set_rgb_colour((morphRange != 0) ? (tRgb)RGB_GREY_2 : (tRgb)RGB_GREY_7);
-    dial_pointer_segment(area, centre, angle, radius * (KNOB_SHADE_SKIRT_INNER + 0.03), radius * (KNOB_SHADE_SKIRT_OUTER - 0.03), thickness);
+    dial_pointer_segment(area, centre, angle, knob * (KNOB_SHADE_SKIRT_INNER + 0.03), knob * (KNOB_SHADE_SKIRT_OUTER - 0.03), thickness);
     set_rgb_colour((tRgb)RGB_BLACK);
     return true;
 }

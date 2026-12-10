@@ -338,8 +338,11 @@ arc, so a short arc can take fewer.
 
 ## 35. `render_dial_shaded()`
 The Shaded path of `render_dial()` (utilsGraphics.h notes §15). The knob's pictures are fetched for the dial's size in
-framebuffer pixels (after the module and global scales), then drawn into the dial's square: body white, cap in the
-caller's colour, shine white. The pointer is two segments - on the cap in `contrasting_text_colour()` of the cap, on
+framebuffer pixels (after the module and global scales), then drawn body white, cap in the caller's colour, shine white -
+in a square 1/`KNOB_SHADE_SKIRT_OUTER` times the dial's, centred on it, so the skirt's edge is the dial's edge and the
+knob is as big as the Classic dial (owner, 2026-12-10: drawn inside the square it looked smaller, and was - 90 %). Only
+the soft shadow reaches past the dial's square. What it returns is still the dial's square, so hit tests and layout
+are unchanged; ring, tick and pointer radii are fractions of the picture's radius. The pointer is two segments - on the cap in `contrasting_text_colour()` of the cap, on
 the skirt in light grey - since one line would vanish against one or the other. It returns the square as drawn, like
 the Classic path, and leaves black current, as that path does. It answers false, and the Classic dial is drawn, when
 no picture can be had.
