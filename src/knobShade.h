@@ -31,8 +31,8 @@ extern "C" {
 #include "synthlibTypes.h"
 
 // Geometry of the shaded knob, as fractions of the dial's radius (notes §2)
-#define KNOB_SHADE_CAP_RADIUS     (0.60)
-#define KNOB_SHADE_SKIRT_INNER    (0.68)
+#define KNOB_SHADE_CAP_RADIUS     (0.645)
+#define KNOB_SHADE_SKIRT_INNER    (0.725)
 #define KNOB_SHADE_SKIRT_OUTER    (0.90)
 #define KNOB_SHADE_MIN_PIXELS     (14)     // below this a dial is drawn Classic
 

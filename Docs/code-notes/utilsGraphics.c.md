@@ -353,3 +353,11 @@ it (`dial_morph_end()`: the signed byte, clamped to the dial's travel, as the Cl
 white tick across the band at the morph's end. The cap keeps the dial's colour - the owner chose the ring alone over
 ring plus an orange cap (2026-12-10). With a ring under it, the pointer's skirt part is dark grey instead of light, so
 it shows against the orange. The arc's steps grow with its span, about one per 8 degrees.
+
+## 37. `render_button_shaded()`
+The Shaded button, kept simple to sit beside the shaded knobs (owner, 2026-12-10): the face shades from its colour
+lightened 16 % at the top to darkened 14 % at the bottom, a split button shading each half the same way so the seam
+stays; a lit line along the top edge (white, 35 %); a near-black border instead of black; and a one-pixel shadow
+under the button, offset right by a pixel, from the same light as the knobs' (upper left). "A pixel" is one point,
+two framebuffer pixels on a Retina screen; the border stays one framebuffer pixel, as Classic's. The label and the
+returned rectangle are exactly Classic's, so hit tests, layout and a held button's darker colour are unchanged.

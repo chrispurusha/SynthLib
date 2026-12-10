@@ -179,7 +179,8 @@ list_scrollbar_mouse_up() on mouse-up regardless.
 
 ## 15. `tDialStyle` / `set_dial_style()`
 Classic is the flat dial every product has always drawn, and stays a permanent choice, not a stopgap (owner,
-2026-12-10). Shaded draws a lit knob from `knobShade.c`'s pictures. A morph range on a Shaded dial is a ring in the
+2026-12-10). Shaded draws a lit knob from `knobShade.c`'s pictures, and buttons with a lightly shaded face to match
+(utilsGraphics.c notes §37) - one setting for both, so a panel never mixes the two looks. A morph range on a Shaded dial is a ring in the
 skirt, not the Classic slice, which would cover the knob's face (utilsGraphics.c notes §36). Shaded falls back to
 Classic only for a dial too small to shade. One setting per process: each plug-in links its own copy of SynthLib, so each has its own. SynthLib starts Classic,
 so a product with no choice of its own (SynthPatchLibEdit) is unchanged; G2Alike and the Alikes set Shaded when

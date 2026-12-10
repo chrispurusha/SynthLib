@@ -487,6 +487,8 @@ static void internal_render_line(tCoord start, tCoord end, double thickness) {
     strip_add(&strip, (float)(end.x + px), (float)(end.y + py), gCurrentColour);
 }
 
+static tDialStyle gDialStyle = eDialStyleClassic;    // dials and buttons, utilsGraphics.h notes §15
+
 static void internal_render_rectangle(tRectangle rectangle) {
     if ((rectangle.size.w > 0.0) && (rectangle.size.h > 0.0)) {
         batch_quad((float)rectangle.coord.x, (float)rectangle.coord.y,
@@ -494,6 +496,24 @@ static void internal_render_rectangle(tRectangle rectangle) {
                    (float)(rectangle.coord.x + rectangle.size.w), (float)(rectangle.coord.y + rectangle.size.h),
                    (float)rectangle.coord.x, (float)(rectangle.coord.y + rectangle.size.h),
                    gCurrentColour);
+    }
+}
+
+// A rectangle shading from one colour at its top to another at its bottom
+static void internal_render_vertical_gradient(tRectangle rectangle, tRgba top, tRgba bottom) {
+    if ((rectangle.size.w > 0.0) && (rectangle.size.h > 0.0)) {
+        float x0 = (float)rectangle.coord.x;
+        float y0 = (float)rectangle.coord.y;
+        float x1 = (float)(rectangle.coord.x + rectangle.size.w);
+        float y1 = (float)(rectangle.coord.y + rectangle.size.h);
+
+        batch_untextured();
+        batch_push(x0, y0, 0.0f, 0.0f, top);
+        batch_push(x1, y0, 0.0f, 0.0f, top);
+        batch_push(x1, y1, 0.0f, 0.0f, bottom);
+        batch_push(x0, y0, 0.0f, 0.0f, top);
+        batch_push(x1, y1, 0.0f, 0.0f, bottom);
+        batch_push(x0, y1, 0.0f, 0.0f, bottom);
     }
 }
 
@@ -1292,6 +1312,39 @@ static bool rgb_same(tRgb a, tRgb b) {
     return (a.red == b.red) && (a.green == b.green) && (a.blue == b.blue);
 }
 
+static tRgba rgb_toward(tRgb colour, double target, double amount) {    // target 1 lightens, 0 darkens
+    return (tRgba){
+        colour.red + ((target - colour.red) * amount), colour.green + ((target - colour.green) * amount),
+        colour.blue + ((target - colour.blue) * amount), 1.0
+    };
+}
+
+// notes §37: the Shaded button face, in framebuffer pixels
+static void render_button_shaded(tRectangle rectangle, tRgb topColour, tRgb bottomColour) {
+    double     pixel  = fmax(1.0, round(global_scale(1.0)));
+    double     half   = rectangle.size.h / 2.0;
+    tRectangle top    = {rectangle.coord, {rectangle.size.w, half}};
+    tRectangle bottom = {{rectangle.coord.x, rectangle.coord.y + half}, {rectangle.size.w, rectangle.size.h - half}};
+
+    set_rgba_colour((tRgba){0.0, 0.0, 0.0, 0.30});    // the shadow, one pixel below
+    internal_render_rectangle((tRectangle){{rectangle.coord.x + pixel, rectangle.coord.y + rectangle.size.h}, {rectangle.size.w, pixel}});
+
+    if (rgb_same(topColour, bottomColour)) {
+        internal_render_vertical_gradient(rectangle, rgb_toward(topColour, 1.0, 0.16), rgb_toward(topColour, 0.0, 0.14));
+    } else {
+        internal_render_vertical_gradient(top, rgb_toward(topColour, 1.0, 0.16), rgb_toward(topColour, 0.0, 0.04));
+        internal_render_vertical_gradient(bottom, rgb_toward(bottomColour, 1.0, 0.04), rgb_toward(bottomColour, 0.0, 0.14));
+    }
+    set_rgba_colour((tRgba){1.0, 1.0, 1.0, 0.35});    // the lit top edge, inside the border
+    internal_render_rectangle((tRectangle){{rectangle.coord.x + 1.0, rectangle.coord.y + 1.0}, {rectangle.size.w - 2.0, pixel}});
+
+    set_rgb_colour((tRgb){0.10, 0.10, 0.10});
+    internal_render_rectangle((tRectangle){{rectangle.coord.x, rectangle.coord.y + rectangle.size.h - 1.0}, {rectangle.size.w, 1.0}});
+    internal_render_rectangle((tRectangle){{rectangle.coord.x, rectangle.coord.y}, {1.0, rectangle.size.h}});
+    internal_render_rectangle((tRectangle){{rectangle.coord.x, rectangle.coord.y}, {rectangle.size.w, 1.0}});
+    internal_render_rectangle((tRectangle){{rectangle.coord.x + rectangle.size.w - 1.0, rectangle.coord.y}, {1.0, rectangle.size.h}});
+}
+
 tRectangle draw_button_split(tArea area, tRectangle rectangle, const char * text, tRgb topColour, tRgb bottomColour) {
     tRectangle retRectangle    = {0};
     double     borderLineWidth = 1.0;
@@ -1315,6 +1368,12 @@ tRectangle draw_button_split(tArea area, tRectangle rectangle, const char * text
     //if (isPressed == true) {
     //    set_rgb_colour((tRgb)RGB_GREY_7);
     //}
+    if (gDialStyle == eDialStyleShaded) {
+        render_button_shaded(rectangle, topColour, bottomColour);
+        set_rgb_colour(contrasting_text_colour(topColour));
+        internal_render_text(textRectangle, text);
+        return retRectangle;
+    }
     set_rgb_colour(topColour);
     internal_render_rectangle(rectangle);
 
@@ -2171,8 +2230,6 @@ tRectangle rectangle_scale_from_percent(tRectangle rectangle) {
 
 #define X_POS_FROM_PERCENT(x)    ((MODULE_WIDTH * (double)x) / 100.0)
 #define Y_POS_FROM_PERCENT(x)    ((MODULE_HEIGHT * (double)x) / 100.0)
-
-static tDialStyle gDialStyle = eDialStyleClassic;
 
 void set_dial_style(tDialStyle style) {
     gDialStyle = style;

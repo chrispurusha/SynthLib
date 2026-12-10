@@ -170,8 +170,8 @@ double calc_scroll_x(void);
 double calc_scroll_y(void);
 tRectangle rectangle_scale_from_percent(tRectangle rectangle);
 double scale_from_percent(double val);
-// How render_dial() draws: Classic is the flat dial; Shaded a lit knob, still Classic for a dial with a
-// morph range or too small to shade (notes §15). Per process: each plug-in has its own copy.
+// How render_dial() and draw_button() draw: Classic is the flat look; Shaded a lit knob and a lightly shaded
+// button face (notes §15). Per process: each plug-in has its own copy.
 typedef enum {
     eDialStyleClassic = 0,
     eDialStyleShaded  = 1

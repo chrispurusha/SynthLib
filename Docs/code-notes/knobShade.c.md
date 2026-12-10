@@ -8,8 +8,8 @@ texture by colour - so one set of pictures serves every colour, and the highligh
 is fixed and the pictures never turn: only the pointer, drawn as lines on top, moves.
 
 ## 2. The shape
-In units of the dial's radius: cap to `KNOB_SHADE_CAP_RADIUS` (0.60), a shallow dome; a metal rim rising to it from
-`KNOB_SHADE_SKIRT_INNER` (0.68); a dark skirt falling away to `KNOB_SHADE_SKIRT_OUTER` (0.90), ribbed (12-32 ribs by
+In units of the dial's radius: cap to `KNOB_SHADE_CAP_RADIUS` (0.645), a shallow dome; a metal rim rising to it from
+`KNOB_SHADE_SKIRT_INNER` (0.725); a dark skirt falling away to `KNOB_SHADE_SKIRT_OUTER` (0.90), ribbed (12-32 ribs by
 size, §6) and rounded at its edge; a soft shadow a little below. `render_dial()` draws the picture enlarged so the skirt's edge
 meets the Classic dial's edge; the shadow spills just outside the dial's square (utilsGraphics.c notes §35). The light comes from the upper left; each part is lit as ambient + diffuse + a Blinn highlight.
 
@@ -36,3 +36,6 @@ and a glossy highlight; where the ribs point at the light (top left) both sides 
 showed two lines there and they looked bunched. A rounded ridge catches the light on its crest only, one line per rib
 all round. The others tried were the same ridges matte (ribs nearly vanish at 40 px), a fine knurl of twice as many
 shallow ribs, and a smooth satin skirt.
+
+The skirt was 0.68-0.90 at first; the owner narrowed it to about 80 % of that width (2026-12-10) and gave the space
+to the rim and cap, which moved out by the same 0.045.
