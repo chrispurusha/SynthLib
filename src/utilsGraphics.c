@@ -39,6 +39,7 @@ extern "C" {
 #include "synthlibDefs.h"
 #include "clickRegion.h"
 #include "geometry.h"
+#include "knobShade.h"
 #include "renderBackend.h"
 #include "utilsGraphics.h"
 
@@ -779,6 +780,33 @@ tRectangle render_texture(tArea area, tRectangle rectangle, uint32_t texture) {
     return retRectangle;
 }
 
+// notes §33
+tRectangle render_texture_region(tArea area, tRectangle rectangle, uint32_t texture, tRectangle uv) {
+    tRectangle retRectangle = {0};
+    float      u0           = (float)uv.coord.x;
+    float      v0           = (float)uv.coord.y;
+    float      u1           = (float)(uv.coord.x + uv.size.w);
+    float      v1           = (float)(uv.coord.y + uv.size.h);
+
+    if (area == moduleArea) {
+        rectangle = scale_scroll_adjust_rectangle(rectangle);
+    }
+    retRectangle = rectangle;
+
+    rectangle    = global_scale_rectangle(rectangle);
+
+    if ((rectangle.size.w > 0.0) && (rectangle.size.h > 0.0)) {
+        float x0 = (float)rectangle.coord.x;
+        float y0 = (float)rectangle.coord.y;
+        float x1 = (float)(rectangle.coord.x + rectangle.size.w);
+        float y1 = (float)(rectangle.coord.y + rectangle.size.h);
+
+        batch_set_texture(texture);
+        batch_quad_uv(x0, y0, u0, v0, x1, y0, u1, v0, x1, y1, u1, v1, x0, y1, u0, v1, gCurrentColour);
+    }
+    return retRectangle;
+}
+
 tRectangle render_rectangle_with_border(tArea area, tRectangle rectangle) {
     tRectangle retRectangle    = {0};
 
@@ -969,6 +997,43 @@ tRectangle render_circle_part_angle(tArea area, tCoord coord, double radius, dou
         x     = coord.x + cos(angle) * radius;
         y     = coord.y + sin(angle) * radius;
         fan_add(&fan, (float)x, (float)y, gCurrentColour);
+    }
+
+    return retRectangle;
+}
+
+// notes §34
+tRectangle render_ring_part_angle(tArea area, tCoord coord, double innerRadius, double outerRadius, double startAngle, double endAngle, int numSteps) {
+    tRectangle  retRectangle = {0};
+    tStripBuild strip        = {0};
+
+    if (area == moduleArea) {
+        coord       = scale_scroll_adjust_coord(coord);
+        innerRadius = scale(innerRadius);
+        outerRadius = scale(outerRadius);
+    }
+    retRectangle = (tRectangle){{
+                                    coord.x - outerRadius, coord.y - outerRadius
+                                }, {
+                                    outerRadius * 2.0, outerRadius * 2.0
+                                }
+    };
+
+    coord        = global_scale_coord(coord);
+    innerRadius  = global_scale(innerRadius);
+    outerRadius  = global_scale(outerRadius);
+
+    if (endAngle < startAngle) {
+        endAngle += 360.0;
+    }
+
+    for (int i = 0; i <= numSteps; i++) {
+        double angle = (startAngle + (endAngle - startAngle) * (double)i / (double)numSteps - 90.0) * (M_PI / 180.0);
+        double cosA  = cos(angle);
+        double sinA  = sin(angle);
+
+        strip_add(&strip, (float)(coord.x + cosA * innerRadius), (float)(coord.y + sinA * innerRadius), gCurrentColour);
+        strip_add(&strip, (float)(coord.x + cosA * outerRadius), (float)(coord.y + sinA * outerRadius), gCurrentColour);
     }
 
     return retRectangle;
@@ -2107,15 +2172,89 @@ tRectangle rectangle_scale_from_percent(tRectangle rectangle) {
 #define X_POS_FROM_PERCENT(x)    ((MODULE_WIDTH * (double)x) / 100.0)
 #define Y_POS_FROM_PERCENT(x)    ((MODULE_HEIGHT * (double)x) / 100.0)
 
+static tDialStyle gDialStyle = eDialStyleClassic;
+
+void set_dial_style(tDialStyle style) {
+    gDialStyle = style;
+}
+
+tDialStyle dial_style(void) {
+    return gDialStyle;
+}
+
+static void dial_pointer_segment(tArea area, tCoord centre, double angle, double from, double to, double thickness) {
+    double radians = angle * (M_PI / 180.0);
+    double dx      = sin(radians);
+    double dy      = -cos(radians);
+
+    render_line(area, (tCoord){centre.x + (dx * from), centre.y + (dy * from)},
+                (tCoord){centre.x + (dx * to), centre.y + (dy * to)}, thickness);
+}
+
+// Where a morph takes the dial: morphRange is a signed byte (128-255 down), clamped to the dial's travel
+static uint32_t dial_morph_end(uint32_t value, uint32_t range, uint32_t morphRange) {
+    int32_t signedMorphRange = (morphRange < 128) ? (int32_t)morphRange : ((int32_t)morphRange - 256);
+    int32_t morphPos         = (int32_t)value + signedMorphRange;
+
+    if (morphPos < 0) {
+        morphPos = 0;
+    } else if (morphPos > (int32_t)(range - 1)) {
+        morphPos = (int32_t)range - 1;
+    }
+    return (uint32_t)morphPos;
+}
+
+// notes §35
+static bool render_dial_shaded(tArea area, tRectangle rectangle, uint32_t value, uint32_t range, uint32_t morphRange, tRgb colour, tRectangle * drawn) {
+    tKnobCells cells     = {0};
+    double     pixels    = (area == moduleArea) ? scale(rectangle.size.w) : rectangle.size.w;
+    double     radius    = rectangle.size.w / 2.0;
+    tCoord     centre    = {rectangle.coord.x + radius, rectangle.coord.y + radius};
+    double     angle     = value_to_angle(value, range);
+    double     thickness = fmax(1.5, radius * 0.10);
+    tRectangle square    = {rectangle.coord, {rectangle.size.w, rectangle.size.w}};
+
+    if (!knob_shade_cells((int)lround(global_scale(pixels)), &cells)) {
+        return false;
+    }
+    set_rgb_colour((tRgb)RGB_WHITE);
+    *drawn = render_texture_region(area, square, cells.texture, cells.body);
+    set_rgb_colour(colour);
+    render_texture_region(area, square, cells.texture, cells.cap);
+    set_rgb_colour((tRgb)RGB_WHITE);
+    render_texture_region(area, square, cells.texture, cells.shine);
+
+    if (morphRange != 0) {    // notes §36
+        double morphAngle = value_to_angle(dial_morph_end(value, range, morphRange), range);
+        double from       = fmin(angle, morphAngle);
+        double to         = fmax(angle, morphAngle);
+
+        set_rgb_colour(gTheme.orange1);
+        render_ring_part_angle(area, centre, radius * (KNOB_SHADE_SKIRT_INNER + 0.02), radius * (KNOB_SHADE_SKIRT_OUTER - 0.02),
+                               from, to, 4 + (int)((to - from) / 8.0));
+        set_rgb_colour((tRgb)RGB_WHITE);
+        dial_pointer_segment(area, centre, morphAngle, radius * (KNOB_SHADE_SKIRT_INNER - 0.02), radius * (KNOB_SHADE_SKIRT_OUTER + 0.02),
+                             thickness * 0.8);
+    }
+    set_rgb_colour(contrasting_text_colour(colour));
+    dial_pointer_segment(area, centre, angle, radius * 0.16, radius * (KNOB_SHADE_CAP_RADIUS - 0.06), thickness);
+    set_rgb_colour((morphRange != 0) ? (tRgb)RGB_GREY_2 : (tRgb)RGB_GREY_7);
+    dial_pointer_segment(area, centre, angle, radius * (KNOB_SHADE_SKIRT_INNER + 0.03), radius * (KNOB_SHADE_SKIRT_OUTER - 0.03), thickness);
+    set_rgb_colour((tRgb)RGB_BLACK);
+    return true;
+}
+
 tRectangle render_dial(tArea area, tRectangle rectangle, uint32_t value, uint32_t range, uint32_t morphRange, tRgb colour) {
-    double  angle            = 0.0;
-    double  morphAngle       = 0.0;
-    double  radius           = 0.0;
-    double  x                = 0;
-    double  y                = 0;
-    int32_t signedMorphRange = 0;
-    int32_t signedValue      = 0;
-    int32_t morphPos         = 0;
+    tRectangle drawn      = {0};
+
+    if ((gDialStyle == eDialStyleShaded) && render_dial_shaded(area, rectangle, value, range, morphRange, colour, &drawn)) {
+        return drawn;
+    }
+    double     angle      = 0.0;
+    double     morphAngle = 0.0;
+    double     radius     = 0.0;
+    double     x          = 0;
+    double     y          = 0;
 
     radius = (rectangle.size.w / 2.0);
     x      = rectangle.coord.x + radius;
@@ -2130,21 +2269,7 @@ tRectangle render_dial(tArea area, tRectangle rectangle, uint32_t value, uint32_
     render_circle_part_angle(area, (tCoord){x, y}, radius, 0.0, 360.0, 25);
 
     if (morphRange != 0) {
-        signedValue = (int32_t)value;
-
-        if (morphRange < 128) {
-            signedMorphRange = (int32_t)morphRange;
-        } else {
-            signedMorphRange = (int32_t)morphRange - 256;
-        }
-        morphPos    = signedValue + signedMorphRange;
-
-        if (morphPos < 0) {
-            morphPos = 0;
-        } else if (morphPos > (int32_t)(range - 1)) {
-            morphPos = range - 1;
-        }
-        morphAngle  = value_to_angle((uint32_t)morphPos, range);
+        morphAngle = value_to_angle(dial_morph_end(value, range, morphRange), range);
         set_rgb_colour(gTheme.orange1);
 
         if (morphAngle > angle) {

@@ -122,11 +122,13 @@ bool rectangle_visible_in_module_area(tRectangle rectangle);
 tRectangle render_line(tArea area, tCoord start, tCoord end, double thickness);
 tRectangle render_rectangle(tArea area, tRectangle rectangle);
 tRectangle render_texture(tArea area, tRectangle rectangle, uint32_t texture);
+tRectangle render_texture_region(tArea area, tRectangle rectangle, uint32_t texture, tRectangle uv);    // uv: 0-1, tinted by the current colour
 tRectangle render_rectangle_with_border(tArea area, tRectangle rectangle);
 tRectangle render_triangle(tArea area, tTriangle triangle);
 tRectangle render_circle_line(tArea area, tCoord coord, double radius, int segments, double thickness);
 tRectangle render_circle_part(tArea area, tCoord coord, double radius, int segments, int startSeg, int numSegs);
 tRectangle render_circle_part_angle(tArea area, tCoord coord, double radius, double startAngle, double endAngle, int numSteps);
+tRectangle render_ring_part_angle(tArea area, tCoord coord, double innerRadius, double outerRadius, double startAngle, double endAngle, int numSteps);
 tRectangle render_radial_line(tArea area, tCoord coord, double radius, double angleDegrees, double thickness);
 tRectangle draw_power_button(tArea area, tRectangle rectangle, bool active);
 tRectangle draw_button(tArea area, tRectangle rectangle, const char * text, tRgb backgroundColour);
@@ -168,6 +170,15 @@ double calc_scroll_x(void);
 double calc_scroll_y(void);
 tRectangle rectangle_scale_from_percent(tRectangle rectangle);
 double scale_from_percent(double val);
+// How render_dial() draws: Classic is the flat dial; Shaded a lit knob, still Classic for a dial with a
+// morph range or too small to shade (notes §15). Per process: each plug-in has its own copy.
+typedef enum {
+    eDialStyleClassic = 0,
+    eDialStyleShaded  = 1
+} tDialStyle;
+
+void set_dial_style(tDialStyle style);
+tDialStyle dial_style(void);
 tRectangle render_dial(tArea area, tRectangle rectangle, uint32_t value, uint32_t range, uint32_t morphRange, tRgb colour);
 tRectangle render_dial_with_text(tArea area, tRectangle rectangle, const char * label, const char * buff, double labelH, uint32_t value, uint32_t range, uint32_t morphRange, tRgb colour);
 // Draw a dial without its name and value rows - for a caller that places that text itself, and puts it back

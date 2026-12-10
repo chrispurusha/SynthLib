@@ -315,3 +315,38 @@ and work downwards, which made the dial's position depend on how many of the two
 non-NULL - a dial with no label rode a row higher than its neighbours, and the only way to line
 a row of them up was to pass "" instead of NULL so the row was reserved but blank. NULL and ""
 now do the same thing, because neither can move the dial.
+
+## 33. `render_texture_region()`
+
+Draws one cell of a texture: `uv` is the cell in texture coordinates, 0-1, origin top left. It is
+how many small pictures share ONE texture (an atlas). The batch flushes whenever the texture
+changes, so a page of a few hundred dials drawn from one texture each would become a few hundred
+submits; from one atlas it stays one.
+
+Unlike `render_texture()` (§11), the quad takes the current colour, which the shader multiplies
+with the texture: white draws the picture as it is, any other colour tints it, and the alpha
+fades it. It leaves the current colour alone. The texture is straight (not premultiplied) alpha,
+as the blend expects; pass `eTextureLinear` when creating it if the cell is drawn at other than
+its own size.
+
+## 34. `render_ring_part_angle()`
+
+A band between two radii, from `startAngle` to `endAngle` in degrees, 0 at the top and clockwise,
+as `render_circle_part_angle()`; an end below the start wraps through 0. Made for a range drawn
+around a knob without covering its face - the morph range on a shaded dial. `numSteps` is per
+arc, so a short arc can take fewer.
+
+## 35. `render_dial_shaded()`
+The Shaded path of `render_dial()` (utilsGraphics.h notes §15). The knob's pictures are fetched for the dial's size in
+framebuffer pixels (after the module and global scales), then drawn into the dial's square: body white, cap in the
+caller's colour, shine white. The pointer is two segments - on the cap in `contrasting_text_colour()` of the cap, on
+the skirt in light grey - since one line would vanish against one or the other. It returns the square as drawn, like
+the Classic path, and leaves black current, as that path does. It answers false, and the Classic dial is drawn, when
+no picture can be had.
+
+## 36. in `render_dial_shaded()`: the morph range
+A morph range shows as an arc in `gTheme.orange1` in the skirt's band, from the dial's value to where the morph takes
+it (`dial_morph_end()`: the signed byte, clamped to the dial's travel, as the Classic slice has always been), with a
+white tick across the band at the morph's end. The cap keeps the dial's colour - the owner chose the ring alone over
+ring plus an orange cap (2026-12-10). With a ring under it, the pointer's skirt part is dark grey instead of light, so
+it shows against the orange. The arc's steps grow with its span, about one per 8 degrees.
