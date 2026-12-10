@@ -300,3 +300,5 @@ lose. Small, self-contained, and shared by all three apps.
 ## Update check on Linux (2026-12-08)
 
 Windows has its own half since 2026-12-08 (`synthlibUpdateWin.c`: WinHTTP, the release zip, the VST3 folder). Linux still answers "not available on this platform yet": the fetch wants libcurl or a socket, `synthlib_open_url()` xdg-open, and Download and Install (notes §6) its own route. See Docs/code-notes/synthlibUpdate.md §3.
+
+- Next week (CT 2026-12-10): optimisations, architecture improvements and commonalisation into SynthLib across every project. Candidates: SynthPatchLibEdit's layout parser and program reader/sender (so a hardware-patch plug-in can use them), the AllAlikes' Link sending and MIDI port menus, GenBridge's audio input and resampling
