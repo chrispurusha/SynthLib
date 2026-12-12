@@ -73,6 +73,7 @@ receives (0, number). Any item with a non-zero bank keeps the usual Bank/Loc dis
 so a browser reads as the instrument's display does: the SuperNova II's A000-L127 (`firstLocation` 0), the Virus
 TI's A001-W128 (1). Only the shown text changes; items and the callback stay 1-indexed, and sorting and the bank
 separators are as before. `open_bank_browser()` resets it, so a later plain browser shows numbers again.
+Past Z the letters run on as a spreadsheet's columns do: AA, AB ... AZ, BA (2026-12-11, for TiAlike's added banks).
 
 ## 11. Sort mode outside the browser
 The sort mode (0 Bank/Loc, 1 Category, 2 A-Z) is one remembered preference shared by every browser.

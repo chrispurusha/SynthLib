@@ -185,3 +185,7 @@ skirt, not the Classic slice, which would cover the knob's face (utilsGraphics.c
 Classic only for a dial too small to shade. One setting per process: each plug-in links its own copy of SynthLib, so each has its own. SynthLib starts Classic,
 so a product with no choice of its own (SynthPatchLibEdit) is unchanged; G2Alike and the Alikes set Shaded when
 nothing is saved (owner, 2026-12-10).
+
+## 16. `draw_button_next_pressed()`
+Marks the next button drawn as held down, which Shaded Look draws pressed in (utilsGraphics.c notes §38).
+`synthlib_button_held_colour()` calls it, so a caller using that needs nothing more.

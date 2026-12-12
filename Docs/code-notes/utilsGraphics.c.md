@@ -355,9 +355,98 @@ ring plus an orange cap (2026-12-10). With a ring under it, the pointer's skirt 
 it shows against the orange. The arc's steps grow with its span, about one per 8 degrees.
 
 ## 37. `render_button_shaded()`
-The Shaded button, kept simple to sit beside the shaded knobs (owner, 2026-12-10): the face shades from its colour
-lightened 16 % at the top to darkened 14 % at the bottom, a split button shading each half the same way so the seam
-stays; a lit line along the top edge (white, 35 %); a near-black border instead of black; and a one-pixel shadow
-under the button, offset right by a pixel, from the same light as the knobs' (upper left). "A pixel" is one point,
-two framebuffer pixels on a Retina screen; the border stays one framebuffer pixel, as Classic's. The label and the
-returned rectangle are exactly Classic's, so hit tests, layout and a held button's darker colour are unchanged.
+The Shaded button (owner, 2026-12-10; rounded and raised 2026-12-11, owner: "slightly rounded corners", "3D when not
+depressed"). Corners rounded by `BUTTON_CORNER_RADIUS` (3 points, never more than a quarter of the button's height, so
+a label still fits); the face shades from its colour lightened 22 % at the top to darkened 18 % at the bottom; a band
+two points wide inside the edge is lit along the top (white, 50 %) and shaded along the bottom (black, 25 %); the edge
+itself is near-black, one framebuffer pixel, not Classic's black square; and the button casts a soft shadow a point
+down and right, from the knobs' light (upper left). A split button shades each half the same way, the rounded shape
+clipped at the seam (`render_rounded_band`), so the seam stays. The rounded shapes are fans of a convex outline,
+five steps to a corner. The label and the returned rectangle are exactly Classic's, so hit tests and layout are
+unchanged. Classic is untouched.
+
+## 38. A held button, pressed in
+While held (owner, 2026-12-11: "emulate a real button being pressed"), a Shaded button casts no shadow, its face
+shades the other way (darker at the top, as if lit from above into a hollow), a shadow lies inside its top edge in
+place of the lit band, and the label `draw_button()` draws itself moves down a point with the face. Callers already
+ask for `synthlib_button_held_colour()` just before drawing a held button, so that call marks the next button drawn
+as pressed (`draw_button_next_pressed()`), and no product needed changing; the mark is used by the next
+`draw_button()` and cleared there. A product that draws its own label over an empty button (the Alikes'
+`fitted_button`) keeps that label still. The held colour itself is unchanged, so Classic looks as before.
+
+## 39. `render_panel_shaded()`
+A module face or panel in the Shaded look (owner, 2026-12-11: "module surrounds with slightly rounded corners and a
+better 3D edge than the black and white one"; first user G2Alike's modules, 2026-12-12). Corners rounded by
+`PANEL_CORNER_RADIUS` (6 points, never more than a quarter of the shorter side); a soft shadow a pixel down and right;
+the face shading from its colour lightened 10 % at the top to darkened 8 % at the bottom; a band two pixels wide inside
+the edge, lit (white, up to 55 %) where it faces the upper left and shaded (black, up to 35 %) where it faces away, the
+strength following how squarely each part faces the light (`render_rounded_ring_lit`), so the long sides of a tall
+face stay clean instead of fading through grey; and an edge one pixel wide in the face's own colour darkened 70 %, in
+place of Classic's black line. Returns what `render_rectangle_with_border()` returns, so hit tests are unchanged.
+`render_panel_overlay()` fills the same rounded shape, for a tint laid over a face.
+
+## 40. `render_jack_shaded()`
+A socket in the Shaded look (owner, 2026-12-12, with §39). An input is a round bezel, an output a square with corners
+rounded by a fifth of its width, as Classic's circle and square: each casts the same small shadow, its face shades
+from its colour lightened 35 % to darkened 30 %, it is edged in its colour darkened 75 %, and a hole half its radius
+sits in the middle, black at the top and dark grey at the bottom (in shadow, as a hollow lit from above), with a
+pixel-wide lip lit along its lower side. Discs are fans of 28 steps; Classic's ten-step circles looked faceted once
+shaded. Returns the rectangle Classic's circle or square returns.
+
+## 41. `draw_power_button()` in the Shaded look
+The On/Off button is `render_button_shaded()` in green or grey (2026-12-12). It stands raised whether On or Off -
+green says On - and is drawn pressed only while held (`draw_button_next_pressed()`), as every other button is (CT,
+2026-12-12; it was drawn pressed whenever On at first). The power symbol is drawn over it as before, without Classic's black
+square edge.
+
+## 42. `render_bar_shaded()`
+§39's face and lit edge with square corners and no shadow, for a bar that runs the width of the window (G2Alike's
+topbar, owner 2026-12-12: its black and white border "needs similar improvement"). Rounded corners there would show
+the window behind them at both ends.
+
+## 43. `render_cable_shaded()`
+A patch cable in the Shaded look (owner, 2026-12-12: "improved cable graphics ... the primitive lighting mechanism in
+there can be replaced"). `render_bezier_curve()` lit a cable with two colours, one per edge (§22-24), so it looked like
+a flat ribbon. This one treats the cable as round: across its width it is split into eight bands, each vertex taking
+the colour of the cylinder's surface there - the light comes from the upper left and out of the screen (as for the
+dials, buttons and panels), diffuse from 30 % to 115 % of the cable's colour and a white highlight (exponent 28, up to
+55 %) where the surface faces halfway between the light and the eye, so the shine runs along the upper side and moves
+round as the cable turns. Along its length a step is at most five pixels (12 to 160 steps), as the shading shows
+facets that the flat colour hid. Under it lies a soft shadow, a quarter wider than the cable, 30 % black fading to
+nothing at its edges, dropped down and right by about half the cable's width. Each end is a plug: a disc 0.85 of the
+width in radius, shaded from the colour lightened at the top to darkened at the bottom, a dark rim and a small shine
+at the upper left - it sits in the socket's hole (§40). The current colour's alpha applies to all of it, so a
+transparent or dimmed cable works as before. `render_bezier_curve()` is unchanged and still draws Classic.
+
+## 44. `render_led_shaded()`
+An LED in the Shaded look (2026-12-12): a small lens with corners rounded by a quarter of its side, shaded from its
+colour lightened at the top to darkened at the bottom, a dark rim and a shine across its upper third. Lit
+(`glow`), the lens is brighter, its shine stronger, and three faint discs of its colour round it make a glow; unlit,
+it is darker and has no glow. A meter's segments use it without the glow, so a bar of them does not smear.
+
+## 45. The Shaded slider (`draw_slider()`)
+Under Shaded Look the bar slider is a track set into the face - near-black at the top to dark grey at the bottom,
+with a shadow inside its top edge - holding a bar round across its width (its colour lightened on the left, darkened
+on the right) with a lit top edge. A morph range is laid over it in translucent orange, and the slider is edged in
+near-black. Classic is unchanged.
+
+## 46. `render_screen_shaded()`
+A graph's box in the Shaded look (2026-12-12): a dark screen set into the face - the face's lip round it, dark at the
+top and lit at the bottom, a gradient from near-black to dark grey, a faint grid at quarters, a shadow inside its top
+edge and a glassy sheen over its upper half. The product draws its traces over it as before.
+
+## 47. `render_rectangle_with_border()` in the Shaded look
+Under Shaded Look a bordered box is §39's shaded panel in the current colour - rounded, lit edge, shadow - so every
+box a product draws through it (lists in the file and bank browsers, G2Alike's Mutator boxes) takes the new look
+with no change at the call. A caller wanting square corners and no shadow uses `render_bar_shaded()`.
+
+## 48. `draw_button_face()`
+A button with no label, filling its rectangle exactly: `render_button_shaded()` in the Shaded look, a flat box with
+the button edge in Classic, drawn pressed after `draw_button_next_pressed()`. For a product that draws its own text
+or symbol over the face, or none (graph handles, a palette's group buttons).
+
+## 49. `render_rounded_band()` clips in floats
+The outline's points are floats; the band's limits came in as doubles. At a scale whose products are not exact in a
+float (G2Alike's plug-in draws at 2.236) a corner on the band's own top edge rounded to just above the double and
+was dropped, the crossing test (in floats) found no crossing, and a square bar's fill lost its corners and drew
+nothing - the topbar's grey never reached the plug-in (2026-12-12). Both sides of the test are floats now.

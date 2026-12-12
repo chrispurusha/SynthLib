@@ -124,6 +124,10 @@ tRectangle render_rectangle(tArea area, tRectangle rectangle);
 tRectangle render_texture(tArea area, tRectangle rectangle, uint32_t texture);
 tRectangle render_texture_region(tArea area, tRectangle rectangle, uint32_t texture, tRectangle uv);    // uv: 0-1, tinted by the current colour
 tRectangle render_rectangle_with_border(tArea area, tRectangle rectangle);
+tRectangle render_panel_shaded(tArea area, tRectangle rectangle, tRgb colour);                       // notes §39: rounded and lit
+tRectangle render_bar_shaded(tArea area, tRectangle rectangle, tRgb colour);                         // notes §42: square, no shadow
+void render_panel_overlay(tArea area, tRectangle rectangle, tRgba colour);                           // a fill over a Shaded panel
+tRectangle render_jack_shaded(tArea area, tRectangle rectangle, bool isRound, tRgb colour);          // notes §40
 tRectangle render_triangle(tArea area, tTriangle triangle);
 tRectangle render_circle_line(tArea area, tCoord coord, double radius, int segments, double thickness);
 tRectangle render_circle_part(tArea area, tCoord coord, double radius, int segments, int startSeg, int numSegs);
@@ -136,13 +140,18 @@ tRectangle draw_button(tArea area, tRectangle rectangle, const char * text, tRgb
 // notes §12
 tRectangle draw_button_split(tArea area, tRectangle rectangle, const char * text, tRgb topColour, tRgb bottomColour);
 tRectangle draw_button_bounds(tRectangle rectangle);   // the true clickable rect draw_button() draws for a given input
+void draw_button_next_pressed(void);                                                    // notes §16: the next button is drawn held down (Shaded Look)
+tRectangle draw_button_face(tArea area, tRectangle rectangle, tRgb colour);             // notes §48: a button with no label
 tRectangle draw_slider(tArea area, tRectangle rectangle, uint32_t value, uint32_t range, uint32_t morphRange, tRgb colour);
+tRectangle render_led_shaded(tArea area, tRectangle rectangle, tRgb colour, bool glow); // notes §44
+tRectangle render_screen_shaded(tArea area, tRectangle rectangle);                      // notes §46
 
 // notes §13
 tRectangle draw_panel_chrome(tArea area, tRectangle box, double titleH, const char * title);
 tRectangle panel_close_button_rect(tRectangle box);
 tRectangle draw_panel_close_button(tArea area, tRectangle box, bool closePressed);
 tRectangle render_bezier_curve(tArea area, tCoord start, tCoord control, tCoord end, double thickness, int segments);
+tRectangle render_cable_shaded(tArea area, tCoord start, tCoord control, tCoord end, double thickness); // notes §43
 tRectangle render_text(tArea area, tRectangle rectangle, const char * text);
 bool preload_glyph_textures(const char * fontPath, double fontSize);
 double get_text_width(const char * text, double targetHeight, tCache useCache);

@@ -82,8 +82,8 @@ static bool http_load(void) {
             sHttp.readData        = (tReadData)(void *)GetProcAddress(dll, "WinHttpReadData");
             sHttp.setTimeouts     = (tSetTimeouts)(void *)GetProcAddress(dll, "WinHttpSetTimeouts");
             sHttp.closeHandle     = (tCloseHandle)(void *)GetProcAddress(dll, "WinHttpCloseHandle");
-            sHttp.loaded          = sHttp.open && sHttp.connect && sHttp.openRequest && sHttp.sendRequest && sHttp.receiveResponse &&
-                                    sHttp.queryHeaders && sHttp.readData && sHttp.setTimeouts && sHttp.closeHandle;
+            sHttp.loaded          = sHttp.open && sHttp.connect && sHttp.openRequest && sHttp.sendRequest && sHttp.receiveResponse
+                                    && sHttp.queryHeaders && sHttp.readData && sHttp.setTimeouts && sHttp.closeHandle;
         }
         InitOnceComplete(&once, 0, NULL);
     }
@@ -157,10 +157,9 @@ static int http_get(const char * url, const char * userAgent, bool api, int time
     if (request != NULL) {
         const wchar_t * headers = api ? L"Accept: application/vnd.github+json\r\nX-GitHub-Api-Version: 2022-11-28\r\n" : NULL;
 
-        ok = sHttp.sendRequest(request, headers, api ? (DWORD)-1L : 0, NULL, 0, 0, 0) && sHttp.receiveResponse(request, NULL) &&
-             sHttp.queryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, NULL, &status, &size, NULL);
+        ok = sHttp.sendRequest(request, headers, api ? (DWORD)-1L : 0, NULL, 0, 0, 0) && sHttp.receiveResponse(request, NULL)
+             && sHttp.queryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, NULL, &status, &size, NULL);
     }
-
     chunk = ok ? malloc(CHUNK_BYTES) : NULL;
     ok    = ok && (chunk != NULL);
 
@@ -328,6 +327,7 @@ static bool json_skip_container(tJson * j, char close, bool keyed) {
             return false;
         }
     } while (json_take(j, ','));
+
     return json_take(j, close);
 }
 
@@ -487,6 +487,7 @@ static bool parse_release(tJson * j, tSynthLibRelease * r) {
                 do {
                     ok = parse_asset(j, r);
                 } while (ok && json_take(j, ','));
+
                 ok = ok && json_take(j, ']');
             }
         } else {
@@ -669,6 +670,7 @@ static bool file_sha256(const wchar_t * path, char hex[65]) {
     for (int i = 0; ok && (i < 32); i++) {
         snprintf(hex + (2 * i), 3, "%02x", digest[i]);
     }
+
     return ok;
 }
 
@@ -726,8 +728,8 @@ static const wchar_t * pe_folder(const wchar_t * path) {
     if (ReadFile(file, dos, sizeof(dos), &got, NULL) && (got == sizeof(dos)) && (dos[0] == 'M') && (dos[1] == 'Z')) {
         LONG offset = (LONG)(dos[0x3C] | (dos[0x3D] << 8) | (dos[0x3E] << 16) | ((DWORD)dos[0x3F] << 24));
 
-        if ((SetFilePointer(file, offset, NULL, FILE_BEGIN) != INVALID_SET_FILE_POINTER) && ReadFile(file, pe, sizeof(pe), &got, NULL) &&
-            (got == sizeof(pe)) && (memcmp(pe, "PE\0\0", 4) == 0)) {
+        if (  (SetFilePointer(file, offset, NULL, FILE_BEGIN) != INVALID_SET_FILE_POINTER) && ReadFile(file, pe, sizeof(pe), &got, NULL)
+           && (got == sizeof(pe)) && (memcmp(pe, "PE\0\0", 4) == 0)) {
             machine = (WORD)(pe[4] | (pe[5] << 8));
         }
     }
@@ -810,6 +812,7 @@ static void plan_add(tPlan * plan, const wchar_t * from, const wchar_t * to, con
             return;
         }
     }
+
     wcsncpy(plan->steps[plan->count].from, from, WIDE_PATH - 1);
     wcsncpy(plan->steps[plan->count].to, to, WIDE_PATH - 1);
     plan->count++;
@@ -854,8 +857,8 @@ static void plan_file(tPlan * plan, const wchar_t * unpacked, const wchar_t * na
         wchar_t         stem[128];
 
         // The running application, unless it is a test or runs from inside the zip (Explorer unpacks that into %TEMP%)
-        if (replaceRunning && (root[0] == L'\0') && (leaf != NULL) && (_wcsicmp(leaf + 1, name) == 0) &&
-            (_wcsnicmp(running, temp, wcslen(temp)) != 0)) {
+        if (  replaceRunning && (root[0] == L'\0') && (leaf != NULL) && (_wcsicmp(leaf + 1, name) == 0)
+           && (_wcsnicmp(running, temp, wcslen(temp)) != 0)) {
             plan_same_machine(plan, unpacked, running, name, running);
         }
         _snwprintf(stem, 128, L"%.*ls", (int)(ext - name), name);
@@ -873,6 +876,7 @@ static void plan_file(tPlan * plan, const wchar_t * unpacked, const wchar_t * na
             _snwprintf(path, WIDE_PATH, L"%ls\\%ls", dir, name);
             plan_same_machine(plan, unpacked, path, name, running);
         }
+
         return;
     }
 
@@ -933,6 +937,7 @@ static void plan_all(tPlan * plan, const wchar_t * unpacked, bool replaceRunning
                 plan_file(plan, unpacked, found.cFileName, replaceRunning);
             }
         } while (FindNextFileW(search, &found));
+
         FindClose(search);
     }
 }
@@ -949,6 +954,7 @@ static void ps_quoted(FILE * out, const wchar_t * text) {
         }
         fputc(*c, out);
     }
+
     fputc('\'', out);
 }
 
@@ -980,6 +986,7 @@ static bool write_script(const tPlan * plan, const wchar_t * script, const wchar
         ps_quoted(out, plan->steps[i].to);
         fputs("\r\n", out);
     }
+
     fputs("    exit 0\r\n} catch {\r\n    [IO.File]::WriteAllText(", out);
     ps_quoted(out, errorFile);
     fputs(", $_.Exception.Message)\r\n    exit 1\r\n}\r\n", out);
@@ -1152,7 +1159,6 @@ static DWORD WINAPI install_thread(LPVOID arg) {
         result_set(&result, false, false, "The download does not match the checksum GitHub published for it, so it was not installed.");
         goto finish;
     }
-
     // notes §9 - Windows' own tar (10 1803 and later) unpacks a zip
     system_tool(L"tar.exe", tar, MAX_PATH);
     _snwprintf(commandLine, WIDE_PATH * 2 + 64, L"\"%ls\" -xf \"%ls\" -C \"%ls\"", tar, zip, unpacked);
@@ -1219,6 +1225,7 @@ void synthlib_update_relaunch(void) {
         }
         quoted[used++] = *c;
     }
+
     quoted[used] = L'\0';
     system_tool(L"WindowsPowerShell\\v1.0\\powershell.exe", powershell, MAX_PATH);
     _snwprintf(commandLine, WIDE_PATH * 2 + 256,

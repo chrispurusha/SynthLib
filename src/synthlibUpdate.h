@@ -59,8 +59,7 @@ void synthlib_open_url(const char * url);
 // running application itself was replaced, so synthlib_update_relaunch() can start the new one.
 typedef void (*tSynthLibInstallDone)(bool ok, bool relaunchable, const char * message);
 bool synthlib_update_can_install(void);
-void synthlib_update_install(const char * repo, const char * assetUrl, const char * sha256, const char * userAgent, bool replaceRunning,
-                             tSynthLibInstallDone done);
+void synthlib_update_install(const char * repo, const char * assetUrl, const char * sha256, const char * userAgent, bool replaceRunning, tSynthLibInstallDone done);
 void synthlib_update_relaunch(void);   // quits, and opens the replaced application once this process has gone
 void synthlib_update_set_test_root(const char * root);   // notes §8 - "" for the real folders
 
@@ -68,8 +67,7 @@ void synthlib_update_set_test_root(const char * root);   // notes §8 - "" for t
 // Call once, before the first tick.
 void synthlib_update_use_native_dialogs(void);
 // Platform half: up to three buttons (label0 the default), done(index of the button, or -1) on the main thread
-void synthlib_update_native_dialog(const char * title, const char * message, const char * label0, const char * label1,
-                                   const char * label2, void (*done)(int choice));
+void synthlib_update_native_dialog(const char * title, const char * message, const char * label0, const char * label1, const char * label2, void (*done)(int choice));
 
 #if defined (SYNTHLIB_RELEASE_BUILD)
 #define SYNTHLIB_IS_RELEASE_BUILD    (true)

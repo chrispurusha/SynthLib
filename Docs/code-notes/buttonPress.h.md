@@ -25,7 +25,8 @@ audition or a pad that sounds while held.
 ## 2. `synthlib_button_held_colour()`
 
 Halfway from the button's own colour to white, so every button - the grey ones and the coloured toggles alike -
-lights while held, and still reads as itself.
+lights while held, and still reads as itself. It also marks the next button drawn as pressed, which Shaded Look draws
+pushed in (utilsGraphics.c notes §38) - it is only ever asked for just before drawing a held button.
 
 ## 3. `synthlib_button_off_colour()`
 

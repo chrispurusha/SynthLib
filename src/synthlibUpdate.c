@@ -466,7 +466,6 @@ void synthlib_update_tick(const char * appName, const char * repo, const char * 
             synthlib_update_set_test_root(root);
             start_check(false);
         }
-
         long last = atol(prefs_get_string_from(sApp, KEY_LAST_CHECK, "0"));
 
         if (!sTestMode && sRelease && weekly_enabled() && ((long)time(NULL) - last >= WEEK_SECONDS)) {

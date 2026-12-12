@@ -499,24 +499,6 @@ static void internal_render_rectangle(tRectangle rectangle) {
     }
 }
 
-// A rectangle shading from one colour at its top to another at its bottom
-static void internal_render_vertical_gradient(tRectangle rectangle, tRgba top, tRgba bottom) {
-    if ((rectangle.size.w > 0.0) && (rectangle.size.h > 0.0)) {
-        float x0 = (float)rectangle.coord.x;
-        float y0 = (float)rectangle.coord.y;
-        float x1 = (float)(rectangle.coord.x + rectangle.size.w);
-        float y1 = (float)(rectangle.coord.y + rectangle.size.h);
-
-        batch_untextured();
-        batch_push(x0, y0, 0.0f, 0.0f, top);
-        batch_push(x1, y0, 0.0f, 0.0f, top);
-        batch_push(x1, y1, 0.0f, 0.0f, bottom);
-        batch_push(x0, y0, 0.0f, 0.0f, top);
-        batch_push(x1, y1, 0.0f, 0.0f, bottom);
-        batch_push(x0, y1, 0.0f, 0.0f, bottom);
-    }
-}
-
 static void internal_render_texture(tRectangle rectangle, uint32_t texture) {
     if ((rectangle.size.w > 0.0) && (rectangle.size.h > 0.0)) {
         batch_set_texture(texture);
@@ -830,6 +812,9 @@ tRectangle render_texture_region(tArea area, tRectangle rectangle, uint32_t text
 tRectangle render_rectangle_with_border(tArea area, tRectangle rectangle) {
     tRectangle retRectangle    = {0};
 
+    if (dial_style() == eDialStyleShaded) {   // notes §47
+        return render_panel_shaded(area, rectangle, (tRgb){gCurrentColour.red, gCurrentColour.green, gCurrentColour.blue});
+    }
     double     borderLineWidth = BORDER_LINE_WIDTH;
 
     if (area == moduleArea) {
@@ -1260,6 +1245,121 @@ tRectangle render_bezier_curve(tArea area, tCoord start, tCoord control, tCoord 
     return retRectangle;
 }
 
+// notes §43: a cable in the Shaded look - a round cable lit from the upper left, its shadow on the panel below, a plug
+// at each end. Uses the current colour, its alpha included, as render_bezier_curve() does.
+#define CABLE_BANDS        (8)     // across the cable
+#define CABLE_STEP_PX      (5.0)   // along it, at most this many pixels a step
+#define CABLE_MAX_STEPS    (160)
+
+static void cable_point(tCoord start, tCoord control, tCoord end, double t, double * x, double * y, double * px, double * py) {
+    double tx  = (2.0 * (1.0 - t) * (control.x - start.x)) + (2.0 * t * (end.x - control.x));
+    double ty  = (2.0 * (1.0 - t) * (control.y - start.y)) + (2.0 * t * (end.y - control.y));
+    double len = sqrt((tx * tx) + (ty * ty));
+
+    *x  = ((1.0 - t) * (1.0 - t) * start.x) + (2.0 * (1.0 - t) * t * control.x) + (t * t * end.x);
+    *y  = ((1.0 - t) * (1.0 - t) * start.y) + (2.0 * (1.0 - t) * t * control.y) + (t * t * end.y);
+    *px = (len > 0.0) ? (-ty / len) : 0.0;   // across the cable
+    *py = (len > 0.0) ? (tx / len) : 1.0;
+}
+
+// the colour of a round cable's surface at `across` (-1 .. 1 along the screen direction (px, py))
+static tRgba cable_shade(tRgba base, double px, double py, double across) {
+    const double lx = -0.35, ly = -0.60, lz = 0.72;                   // towards the light: upper left and out of the screen
+    const double hx = lx / 2.0, hy = ly / 2.0, hz = (lz + 1.0) / 2.0; // halfway between the light and the eye
+    double       hl  = sqrt((hx * hx) + (hy * hy) + (hz * hz));
+    double       nz  = sqrt(fmax(0.0, 1.0 - (across * across)));
+    double       nx = across * px, ny = across * py;
+    double       dif = fmax(0.0, (nx * lx) + (ny * ly) + (nz * lz));
+    double       spc = pow(fmax(0.0, ((nx * hx) + (ny * hy) + (nz * hz)) / hl), 28.0) * 0.55;
+    double       k   = 0.30 + (0.85 * dif);
+
+    return (tRgba){
+        fmin(1.0, (base.red * k) + spc), fmin(1.0, (base.green * k) + spc), fmin(1.0, (base.blue * k) + spc), base.alpha
+    };
+}
+
+static void cable_strip(tCoord start, tCoord control, tCoord end, int steps, double half, double dx, double dy, tRgba base, bool shadow) {
+    float xs[CABLE_MAX_STEPS + 1][CABLE_BANDS + 1], ys[CABLE_MAX_STEPS + 1][CABLE_BANDS + 1];
+    tRgba cs[CABLE_MAX_STEPS + 1][CABLE_BANDS + 1];
+
+    for (int i = 0; i <= steps; i++) {
+        double x, y, px, py;
+
+        cable_point(start, control, end, (double)i / steps, &x, &y, &px, &py);
+
+        for (int b = 0; b <= CABLE_BANDS; b++) {
+            double across = ((2.0 * b) / CABLE_BANDS) - 1.0;
+
+            xs[i][b] = (float)(x + dx + (px * across * half));
+            ys[i][b] = (float)(y + dy + (py * across * half));
+
+            if (shadow) {   // soft at its edges
+                cs[i][b]        = base;
+                cs[i][b].alpha *= 1.0 - (across * across);
+            } else {
+                cs[i][b] = cable_shade(base, px, py, across);
+            }
+        }
+    }
+
+    batch_untextured();
+
+    for (int i = 0; i < steps; i++) {
+        for (int b = 0; b < CABLE_BANDS; b++) {
+            batch_push(xs[i][b], ys[i][b], 0.0f, 0.0f, cs[i][b]);
+            batch_push(xs[i + 1][b], ys[i + 1][b], 0.0f, 0.0f, cs[i + 1][b]);
+            batch_push(xs[i + 1][b + 1], ys[i + 1][b + 1], 0.0f, 0.0f, cs[i + 1][b + 1]);
+            batch_push(xs[i][b], ys[i][b], 0.0f, 0.0f, cs[i][b]);
+            batch_push(xs[i + 1][b + 1], ys[i + 1][b + 1], 0.0f, 0.0f, cs[i + 1][b + 1]);
+            batch_push(xs[i][b + 1], ys[i][b + 1], 0.0f, 0.0f, cs[i][b + 1]);
+        }
+    }
+}
+
+static void render_disc_shaded(tCoord c, double inner, double outer, tRgba top, tRgba bottom);
+
+static void cable_plug(tCoord c, double radius, tRgba base) {
+    tRgba lit  = {fmin(1.0, (base.red * 0.9) + 0.25), fmin(1.0, (base.green * 0.9) + 0.25), fmin(1.0, (base.blue * 0.9) + 0.25), base.alpha};
+    tRgba dark = {base.red * 0.35, base.green * 0.35, base.blue * 0.35, base.alpha};
+    tRgba rim  = {base.red * 0.25, base.green * 0.25, base.blue * 0.25, base.alpha};
+
+    render_disc_shaded(c, 0.0, radius, lit, dark);
+    render_disc_shaded(c, radius * 0.82, radius, rim, rim);
+    render_disc_shaded((tCoord){c.x - (radius * 0.3), c.y - (radius * 0.35)}, 0.0, radius * 0.28,
+                       (tRgba){1.0, 1.0, 1.0, 0.45 * base.alpha}, (tRgba){1.0, 1.0, 1.0, 0.10 * base.alpha});   // the shine
+}
+
+tRectangle render_cable_shaded(tArea area, tCoord start, tCoord control, tCoord end, double thickness) {
+    tRgba  base   = gCurrentColour;
+
+    if (area == moduleArea) {
+        start     = scale_scroll_adjust_coord(start);
+        control   = scale_scroll_adjust_coord(control);
+        end       = scale_scroll_adjust_coord(end);
+        thickness = scale(thickness);
+    }
+    start     = global_scale_coord(start);
+    control   = global_scale_coord(control);
+    end       = global_scale_coord(end);
+    thickness = global_scale(thickness);
+
+    double length = hypot(control.x - start.x, control.y - start.y) + hypot(end.x - control.x, end.y - control.y);
+    int    steps  = (int)fmin(CABLE_MAX_STEPS, fmax(12.0, ceil(length / CABLE_STEP_PX)));
+    double half   = thickness / 2.0;
+    double drop   = fmax(1.0, thickness * 0.55);
+
+    cable_strip(start, control, end, steps, half * 1.25, drop * 0.6, drop, (tRgba){0.0, 0.0, 0.0, 0.30 * base.alpha}, true);
+    cable_strip(start, control, end, steps, half, 0.0, 0.0, base, false);
+    cable_plug(start, thickness * 0.85, base);
+    cable_plug(end, thickness * 0.85, base);
+    return (tRectangle){{
+                            0.0, 0.0
+                        }, {
+                            0.0, 0.0
+                        }
+    };
+}
+
 // Draw the power button symbol
 // A button's black edge, drawn AFTER global scaling so it stays one line thick at every zoom.
 static void render_button_border(tRectangle rectangle, double lineWidth) {
@@ -1269,6 +1369,9 @@ static void render_button_border(tRectangle rectangle, double lineWidth) {
     internal_render_rectangle((tRectangle){{rectangle.coord.x, rectangle.coord.y}, {rectangle.size.w, lineWidth}});                                // Top
     internal_render_rectangle((tRectangle){{rectangle.coord.x + rectangle.size.w - lineWidth, rectangle.coord.y}, {lineWidth, rectangle.size.h}}); // Right
 }
+
+static bool gButtonPressed;    // notes §38: the next button drawn is held down
+static void render_button_shaded(tRectangle rectangle, tRgb topColour, tRgb bottomColour, bool pressed);
 
 tRectangle draw_power_button(tArea area, tRectangle rectangle, bool active) {
     tRectangle retRectangle = {0};
@@ -1280,13 +1383,16 @@ tRectangle draw_power_button(tArea area, tRectangle rectangle, bool active) {
 
     rectangle     = global_scale_rectangle(rectangle);
 
-    if (active) {
-        set_rgb_colour(gTheme.greenOn);         // Green when ON
-    } else {
-        set_rgb_colour(gTheme.backgroundGrey);  // Grey when OFF
-    }
-    internal_render_rectangle(rectangle);
+    tRgb       fill         = active ? gTheme.greenOn : gTheme.backgroundGrey; // green when on, grey when off
+    bool       shaded       = (dial_style() == eDialStyleShaded);
 
+    if (shaded) {
+        render_button_shaded(rectangle, fill, fill, gButtonPressed);   // notes §41: raised, green when on; down while held
+        gButtonPressed = false;
+    } else {
+        set_rgb_colour(fill);
+        internal_render_rectangle(rectangle);
+    }
     set_rgb_colour((tRgb)RGB_BLACK);
     tCoord     circleCentre = {rectangle.coord.x + (rectangle.size.w / 2.0), rectangle.coord.y + (rectangle.size.h / 2.0)};
     double     circleRadius = (rectangle.size.h / 2.0);
@@ -1294,8 +1400,10 @@ tRectangle draw_power_button(tArea area, tRectangle rectangle, bool active) {
 
     internal_render_circle_line_part_angle(circleCentre, circleRadius, 30.0, 330.0, rectangle.size.w * 0.1, 10);
     internal_render_line((tCoord){circleCentre.x, rectangle.coord.y + (rectangle.size.h * 0.05)}, (tCoord){circleCentre.x, rectangle.coord.y + (rectangle.size.h * 0.05) + (rectangle.size.h * 0.5)}, rectangle.size.w * 0.1);
-    render_button_border(rectangle, 1.0);   // edged like the text buttons (CT)
 
+    if (!shaded) {
+        render_button_border(rectangle, 1.0);   // edged like the text buttons (CT)
+    }
     return retRectangle;
 }
 
@@ -1319,30 +1427,319 @@ static tRgba rgb_toward(tRgb colour, double target, double amount) {    // targe
     };
 }
 
-// notes §37: the Shaded button face, in framebuffer pixels
-static void render_button_shaded(tRectangle rectangle, tRgb topColour, tRgb bottomColour) {
+void draw_button_next_pressed(void) {
+    gButtonPressed = true;
+}
+
+// notes §37: a rounded rectangle's outline, inset by `inset`, as points round from the top left
+#define ROUND_STEPS    (5)
+
+static int rounded_outline(tRectangle r, double radius, double inset, float * xs, float * ys) {
+    static const double cx[4] = {1.0, 0.0, 0.0, 1.0};   // which corner: top right, top left, bottom left, bottom right
+    static const double cy[4] = {0.0, 0.0, 1.0, 1.0};
+    double              rad   = fmax(0.0, radius - inset);
+    int                 n     = 0;
+
+    for (int corner = 0; corner < 4; corner++) {
+        double centreX = r.coord.x + inset + rad + (cx[corner] * (r.size.w - (2.0 * (inset + rad))));
+        double centreY = r.coord.y + inset + rad + (cy[corner] * (r.size.h - (2.0 * (inset + rad))));
+
+        for (int step = 0; step <= ROUND_STEPS; step++) {
+            double angle = (M_PI / 2.0) * (corner + ((double)step / ROUND_STEPS));   // 0 = right, screen y down
+
+            xs[n] = (float)(centreX + (cos(angle) * rad));
+            ys[n] = (float)(centreY - (sin(angle) * rad));
+            n++;
+        }
+    }
+
+    return n;
+}
+
+static tRgba rgba_at(tRectangle r, float y, tRgba top, tRgba bottom) {
+    double t = (r.size.h > 0.0) ? fmin(1.0, fmax(0.0, (y - r.coord.y) / r.size.h)) : 0.0;
+
+    return (tRgba){
+        top.red + ((bottom.red - top.red) * t), top.green + ((bottom.green - top.green) * t),
+        top.blue + ((bottom.blue - top.blue) * t), top.alpha + ((bottom.alpha - top.alpha) * t)
+    };
+}
+
+// the part of a rounded rectangle between heights y0 and y1, shading from `top` at y0 to `bottom` at y1
+static void render_rounded_band(tRectangle r, double radius, double y0, double y1, tRgba top, tRgba bottom) {
+    float      xs[4 * (ROUND_STEPS + 1)], ys[4 * (ROUND_STEPS + 1)];
+    float      cx[(4 * (ROUND_STEPS + 1)) + 4], cy[(4 * (ROUND_STEPS + 1)) + 4];
+    int        n     = rounded_outline(r, radius, 0.0, xs, ys);
+    int        m     = 0;
+    tRectangle shade = {{r.coord.x, y0}, {r.size.w, y1 - y0}};
+
+    for (int i = 0; i < n; i++) {   // keep the outline between y0 and y1, cutting it where it crosses them
+        int   j       = (i + 1) % n;
+        float edge[2] = {(float)y0, (float)y1};   // notes §49: compared as floats, as the outline is
+
+        if ((ys[i] >= edge[0]) && (ys[i] <= edge[1])) {
+            cx[m] = xs[i];
+            cy[m] = ys[i];
+            m++;
+        }
+
+        for (int k = 0; k < 2; k++) {
+            if (((ys[i] < edge[k]) && (ys[j] > edge[k])) || ((ys[i] > edge[k]) && (ys[j] < edge[k]))) {
+                float t = (edge[k] - ys[i]) / (ys[j] - ys[i]);
+
+                cx[m] = xs[i] + (t * (xs[j] - xs[i]));
+                cy[m] = edge[k];
+                m++;
+            }
+        }
+    }
+
+    if (m < 3) {
+        return;
+    }
+    batch_untextured();
+
+    for (int i = 1; (i + 1) < m; i++) {   // the clipped outline is convex: a fan from its first point
+        batch_push(cx[0], cy[0], 0.0f, 0.0f, rgba_at(shade, cy[0], top, bottom));
+        batch_push(cx[i], cy[i], 0.0f, 0.0f, rgba_at(shade, cy[i], top, bottom));
+        batch_push(cx[i + 1], cy[i + 1], 0.0f, 0.0f, rgba_at(shade, cy[i + 1], top, bottom));
+    }
+}
+
+static void render_rounded_gradient(tRectangle r, double radius, tRgba top, tRgba bottom) {
+    render_rounded_band(r, radius, r.coord.y, r.coord.y + r.size.h, top, bottom);
+}
+
+// the band between a rounded rectangle's edge and `width` inside it, shading from `top` to `bottom`
+static void render_rounded_ring(tRectangle r, double radius, double width, tRgba top, tRgba bottom) {
+    float ox[4 * (ROUND_STEPS + 1)], oy[4 * (ROUND_STEPS + 1)], ix[4 * (ROUND_STEPS + 1)], iy[4 * (ROUND_STEPS + 1)];
+    int   n = rounded_outline(r, radius, 0.0, ox, oy);
+
+    rounded_outline(r, radius, width, ix, iy);
+    batch_untextured();
+
+    for (int i = 0; i < n; i++) {
+        int   j = (i + 1) % n;
+        tRgba oi = rgba_at(r, oy[i], top, bottom), oj = rgba_at(r, oy[j], top, bottom);
+        tRgba ii = rgba_at(r, iy[i], top, bottom), ij = rgba_at(r, iy[j], top, bottom);
+
+        batch_push(ox[i], oy[i], 0.0f, 0.0f, oi);
+        batch_push(ox[j], oy[j], 0.0f, 0.0f, oj);
+        batch_push(ix[j], iy[j], 0.0f, 0.0f, ij);
+        batch_push(ox[i], oy[i], 0.0f, 0.0f, oi);
+        batch_push(ix[j], iy[j], 0.0f, 0.0f, ij);
+        batch_push(ix[i], iy[i], 0.0f, 0.0f, ii);
+    }
+}
+
+// notes §37, §38: the Shaded button, in framebuffer pixels - rounded, raised, or pressed in while held
+static void render_button_shaded(tRectangle rectangle, tRgb topColour, tRgb bottomColour, bool pressed) {
     double     pixel  = fmax(1.0, round(global_scale(1.0)));
+    double     radius = fmin(global_scale(BUTTON_CORNER_RADIUS), fmin(rectangle.size.w, rectangle.size.h) / 4.0);
     double     half   = rectangle.size.h / 2.0;
     tRectangle top    = {rectangle.coord, {rectangle.size.w, half}};
     tRectangle bottom = {{rectangle.coord.x, rectangle.coord.y + half}, {rectangle.size.w, rectangle.size.h - half}};
+    double     lit    = pressed ? 0.0 : 0.22;   // the face lightens at the top when raised...
+    double     dark   = pressed ? 0.22 : 0.18;  // ...and darkens at the bottom, or at the top when pressed in
 
-    set_rgba_colour((tRgba){0.0, 0.0, 0.0, 0.30});    // the shadow, one pixel below
-    internal_render_rectangle((tRectangle){{rectangle.coord.x + pixel, rectangle.coord.y + rectangle.size.h}, {rectangle.size.w, pixel}});
+    if (!pressed) {   // the shadow it casts, down and right, from the knobs' light
+        tRectangle shadow = {{rectangle.coord.x + pixel, rectangle.coord.y + pixel}, rectangle.size};
+
+        render_rounded_gradient(shadow, radius, (tRgba){0.0, 0.0, 0.0, 0.25}, (tRgba){0.0, 0.0, 0.0, 0.40});
+    }
 
     if (rgb_same(topColour, bottomColour)) {
-        internal_render_vertical_gradient(rectangle, rgb_toward(topColour, 1.0, 0.16), rgb_toward(topColour, 0.0, 0.14));
-    } else {
-        internal_render_vertical_gradient(top, rgb_toward(topColour, 1.0, 0.16), rgb_toward(topColour, 0.0, 0.04));
-        internal_render_vertical_gradient(bottom, rgb_toward(bottomColour, 1.0, 0.04), rgb_toward(bottomColour, 0.0, 0.14));
-    }
-    set_rgba_colour((tRgba){1.0, 1.0, 1.0, 0.35});    // the lit top edge, inside the border
-    internal_render_rectangle((tRectangle){{rectangle.coord.x + 1.0, rectangle.coord.y + 1.0}, {rectangle.size.w - 2.0, pixel}});
+        render_rounded_gradient(rectangle, radius, pressed ? rgb_toward(topColour, 0.0, dark) : rgb_toward(topColour, 1.0, lit),
+                                pressed ? rgb_toward(topColour, 1.0, 0.06) : rgb_toward(topColour, 0.0, dark));
+    } else {   // a split button: each half shaded the same way, so the seam stays
+        double seam = top.coord.y + top.size.h;
 
-    set_rgb_colour((tRgb){0.10, 0.10, 0.10});
-    internal_render_rectangle((tRectangle){{rectangle.coord.x, rectangle.coord.y + rectangle.size.h - 1.0}, {rectangle.size.w, 1.0}});
-    internal_render_rectangle((tRectangle){{rectangle.coord.x, rectangle.coord.y}, {1.0, rectangle.size.h}});
-    internal_render_rectangle((tRectangle){{rectangle.coord.x, rectangle.coord.y}, {rectangle.size.w, 1.0}});
-    internal_render_rectangle((tRectangle){{rectangle.coord.x + rectangle.size.w - 1.0, rectangle.coord.y}, {1.0, rectangle.size.h}});
+        render_rounded_band(rectangle, radius, top.coord.y, seam, pressed ? rgb_toward(topColour, 0.0, dark) : rgb_toward(topColour, 1.0, lit),
+                            pressed ? rgb_toward(topColour, 0.0, 0.04) : rgb_toward(topColour, 0.0, 0.04));
+        render_rounded_band(rectangle, radius, seam, bottom.coord.y + bottom.size.h,
+                            pressed ? rgb_toward(bottomColour, 0.0, 0.04) : rgb_toward(bottomColour, 1.0, 0.04),
+                            pressed ? rgb_toward(bottomColour, 1.0, 0.06) : rgb_toward(bottomColour, 0.0, dark));
+    }
+
+    if (pressed) {   // in shadow under the top edge
+        render_rounded_ring(rectangle, radius, 2.0 * pixel, (tRgba){0.0, 0.0, 0.0, 0.35}, (tRgba){0.0, 0.0, 0.0, 0.0});
+    } else {         // lit along the top edge, shaded along the bottom
+        render_rounded_ring(rectangle, radius, 2.0 * pixel, (tRgba){1.0, 1.0, 1.0, 0.50}, (tRgba){0.0, 0.0, 0.0, 0.25});
+    }
+    render_rounded_ring(rectangle, radius, 1.0, (tRgba){0.10, 0.10, 0.10, 1.0}, (tRgba){0.10, 0.10, 0.10, 1.0});   // the edge
+}
+
+// notes §39: a rounded outline's edge band, lit where it faces the light (upper left) and shaded where it faces away
+static void render_rounded_ring_lit(tRectangle r, double radius, double width, tRgba lit, tRgba shaded) {
+    static const double cxs[4] = {1.0, 0.0, 0.0, 1.0};
+    static const double cys[4] = {0.0, 0.0, 1.0, 1.0};
+    const double        lx = -0.6, ly = -0.8;       // towards the light, screen y down
+    float               ox[4 * (ROUND_STEPS + 1)], oy[4 * (ROUND_STEPS + 1)], ix[4 * (ROUND_STEPS + 1)], iy[4 * (ROUND_STEPS + 1)];
+    tRgba               c[4 * (ROUND_STEPS + 1)];
+    int                 n      = 0;
+
+    for (int corner = 0; corner < 4; corner++) {
+        double rad = fmax(0.0, radius);
+        double ccx = r.coord.x + rad + (cxs[corner] * (r.size.w - (2.0 * rad)));
+        double ccy = r.coord.y + rad + (cys[corner] * (r.size.h - (2.0 * rad)));
+
+        for (int step = 0; step <= ROUND_STEPS; step++) {
+            double angle = (M_PI / 2.0) * (corner + ((double)step / ROUND_STEPS));
+            double nx = cos(angle), ny = -sin(angle);
+            double d     = (nx * lx) + (ny * ly);
+            tRgba  col   = (d >= 0.0) ? lit : shaded;
+
+            col.alpha *= fabs(d);
+            ox[n]      = (float)(ccx + (nx * rad));
+            oy[n]      = (float)(ccy + (ny * rad));
+            ix[n]      = (float)(ccx + (nx * fmax(0.0, rad - width)) - ((rad < width) ? nx * (width - rad) : 0.0));
+            iy[n]      = (float)(ccy + (ny * fmax(0.0, rad - width)) - ((rad < width) ? ny * (width - rad) : 0.0));
+            c[n++]     = col;
+        }
+    }
+
+    batch_untextured();
+
+    for (int i = 0; i < n; i++) {
+        int j = (i + 1) % n;
+
+        batch_push(ox[i], oy[i], 0.0f, 0.0f, c[i]);
+        batch_push(ox[j], oy[j], 0.0f, 0.0f, c[j]);
+        batch_push(ix[j], iy[j], 0.0f, 0.0f, c[j]);
+        batch_push(ox[i], oy[i], 0.0f, 0.0f, c[i]);
+        batch_push(ix[j], iy[j], 0.0f, 0.0f, c[j]);
+        batch_push(ix[i], iy[i], 0.0f, 0.0f, c[i]);
+    }
+}
+
+// a module face or panel in the Shaded look (notes §39); returns what render_rectangle_with_border() returns
+static tRectangle render_panel_shaded_as(tArea area, tRectangle rectangle, tRgb colour, bool rounded) {
+    double     radius       = rounded ? PANEL_CORNER_RADIUS : 0.0;
+
+    if (area == moduleArea) {
+        rectangle = scale_scroll_adjust_rectangle(rectangle);
+        radius    = scale(radius);
+    }
+    tRectangle retRectangle = rectangle;
+    double     pixel        = fmax(1.0, round(global_scale(1.0)));
+
+    rectangle = global_scale_rectangle(rectangle);
+    radius    = fmin(global_scale(radius), fmin(rectangle.size.w, rectangle.size.h) / 4.0);
+
+    if (rounded) {   // its shadow, down and right
+        render_rounded_gradient((tRectangle){{rectangle.coord.x + pixel, rectangle.coord.y + pixel}, rectangle.size}, radius,
+                                (tRgba){0.0, 0.0, 0.0, 0.20}, (tRgba){0.0, 0.0, 0.0, 0.30});
+    }
+    render_rounded_gradient(rectangle, radius, rgb_toward(colour, 1.0, 0.10), rgb_toward(colour, 0.0, 0.08));
+    render_rounded_ring_lit(rectangle, radius, 2.0 * pixel, (tRgba){1.0, 1.0, 1.0, 0.55}, (tRgba){0.0, 0.0, 0.0, 0.35});
+    tRgba      edge         = rgb_toward(colour, 0.0, 0.70);
+
+    render_rounded_ring(rectangle, radius, pixel, edge, edge);
+    return retRectangle;
+}
+
+tRectangle render_panel_shaded(tArea area, tRectangle rectangle, tRgb colour) {
+    return render_panel_shaded_as(area, rectangle, colour, true);
+}
+
+// notes §42: a bar across the window - square, casting no shadow
+tRectangle render_bar_shaded(tArea area, tRectangle rectangle, tRgb colour) {
+    return render_panel_shaded_as(area, rectangle, colour, false);
+}
+
+// a rounded fill over a Shaded panel, as render_rectangle() fills over a Classic one
+void render_panel_overlay(tArea area, tRectangle rectangle, tRgba colour) {
+    double radius = PANEL_CORNER_RADIUS;
+
+    if (area == moduleArea) {
+        rectangle = scale_scroll_adjust_rectangle(rectangle);
+        radius    = scale(radius);
+    }
+    rectangle = global_scale_rectangle(rectangle);
+    radius    = fmin(global_scale(radius), fmin(rectangle.size.w, rectangle.size.h) / 4.0);
+    render_rounded_gradient(rectangle, radius, colour, colour);
+}
+
+// notes §40: a disc, or the ring between two radii, shading from `top` to `bottom`
+#define JACK_STEPS    (28)
+
+static void render_disc_shaded(tCoord c, double inner, double outer, tRgba top, tRgba bottom) {
+    tRectangle box = {{c.x - outer, c.y - outer}, {2.0 * outer, 2.0 * outer}};
+
+    batch_untextured();
+
+    for (int i = 0; i < JACK_STEPS; i++) {
+        double a0 = (2.0 * M_PI * i) / JACK_STEPS, a1 = (2.0 * M_PI * (i + 1)) / JACK_STEPS;
+        float  ox0 = (float)(c.x + (cos(a0) * outer)), oy0 = (float)(c.y + (sin(a0) * outer));
+        float  ox1 = (float)(c.x + (cos(a1) * outer)), oy1 = (float)(c.y + (sin(a1) * outer));
+        float  ix0 = (float)(c.x + (cos(a0) * inner)), iy0 = (float)(c.y + (sin(a0) * inner));
+        float  ix1 = (float)(c.x + (cos(a1) * inner)), iy1 = (float)(c.y + (sin(a1) * inner));
+
+        batch_push(ox0, oy0, 0.0f, 0.0f, rgba_at(box, oy0, top, bottom));
+        batch_push(ox1, oy1, 0.0f, 0.0f, rgba_at(box, oy1, top, bottom));
+        batch_push(ix1, iy1, 0.0f, 0.0f, rgba_at(box, iy1, top, bottom));
+
+        if (inner > 0.0) {
+            batch_push(ox0, oy0, 0.0f, 0.0f, rgba_at(box, oy0, top, bottom));
+            batch_push(ix1, iy1, 0.0f, 0.0f, rgba_at(box, iy1, top, bottom));
+            batch_push(ix0, iy0, 0.0f, 0.0f, rgba_at(box, iy0, top, bottom));
+        }
+    }
+}
+
+// a socket in the Shaded look (notes §40): a round bezel (an input) or a rounded square (an output) with a hole in it;
+// returns the rectangle Classic's circle or square returns
+tRectangle render_jack_shaded(tArea area, tRectangle rectangle, bool isRound, tRgb colour) {
+    if (area == moduleArea) {
+        rectangle = scale_scroll_adjust_rectangle(rectangle);
+    }
+    tRectangle retRectangle = rectangle;
+    double     pixel        = fmax(1.0, round(global_scale(1.0)));
+
+    rectangle = global_scale_rectangle(rectangle);
+    tCoord     c            = {rectangle.coord.x + (rectangle.size.w / 2.0), rectangle.coord.y + (rectangle.size.h / 2.0)};
+    double     r            = rectangle.size.w / 2.0;
+    tRgba      lit = rgb_toward(colour, 1.0, 0.35), dark = rgb_toward(colour, 0.0, 0.30), edge = rgb_toward(colour, 0.0, 0.75);
+
+    if (isRound) {
+        render_disc_shaded((tCoord){c.x + pixel, c.y + pixel}, 0.0, r, (tRgba){0.0, 0.0, 0.0, 0.25}, (tRgba){0.0, 0.0, 0.0, 0.35});
+        render_disc_shaded(c, 0.0, r, lit, dark);
+        render_disc_shaded(c, fmax(0.0, r - pixel), r, edge, edge);
+    } else {
+        double radius = rectangle.size.w * 0.2;
+
+        render_rounded_gradient((tRectangle){{rectangle.coord.x + pixel, rectangle.coord.y + pixel}, rectangle.size}, radius,
+                                (tRgba){0.0, 0.0, 0.0, 0.25}, (tRgba){0.0, 0.0, 0.0, 0.35});
+        render_rounded_gradient(rectangle, radius, lit, dark);
+        render_rounded_ring_lit(rectangle, radius, pixel, (tRgba){1.0, 1.0, 1.0, 0.45}, (tRgba){0.0, 0.0, 0.0, 0.25});
+        render_rounded_ring(rectangle, radius, pixel, edge, edge);
+    }
+    double     hole         = r / 2.0;
+
+    render_disc_shaded(c, 0.0, hole, (tRgba){0.02, 0.02, 0.02, 1.0}, (tRgba){0.22, 0.22, 0.22, 1.0});      // in shadow at the top
+    render_disc_shaded(c, hole, hole + pixel, (tRgba){0.0, 0.0, 0.0, 0.55}, (tRgba){1.0, 1.0, 1.0, 0.45}); // the lip, lit below
+    return retRectangle;
+}
+
+// notes §48: a button with no label, filling `rectangle` exactly - shaded and rounded in the Shaded look, flat and
+// edged in Classic; drawn pressed when draw_button_next_pressed() was called just before
+tRectangle draw_button_face(tArea area, tRectangle rectangle, tRgb colour) {
+    if (area == moduleArea) {
+        rectangle = scale_scroll_adjust_rectangle(rectangle);
+    }
+    tRectangle retRectangle = rectangle;
+
+    rectangle      = global_scale_rectangle(rectangle);
+
+    if (dial_style() == eDialStyleShaded) {
+        render_button_shaded(rectangle, colour, colour, gButtonPressed);
+    } else {
+        set_rgb_colour(gButtonPressed ? (tRgb)RGB_GREY_7 : colour);
+        internal_render_rectangle(rectangle);
+        render_button_border(rectangle, 1.0);
+    }
+    gButtonPressed = false;
+    return retRectangle;
 }
 
 tRectangle draw_button_split(tArea area, tRectangle rectangle, const char * text, tRgb topColour, tRgb bottomColour) {
@@ -1368,8 +1765,16 @@ tRectangle draw_button_split(tArea area, tRectangle rectangle, const char * text
     //if (isPressed == true) {
     //    set_rgb_colour((tRgb)RGB_GREY_7);
     //}
+    bool       pressed         = gButtonPressed;
+
+    gButtonPressed         = false;
+
     if (gDialStyle == eDialStyleShaded) {
-        render_button_shaded(rectangle, topColour, bottomColour);
+        render_button_shaded(rectangle, topColour, bottomColour, pressed);
+
+        if (pressed) {   // notes §38: the label goes in with the face
+            textRectangle.coord.y += fmax(1.0, round(global_scale(1.0)));
+        }
         set_rgb_colour(contrasting_text_colour(topColour));
         internal_render_text(textRectangle, text);
         return retRectangle;
@@ -1406,6 +1811,111 @@ tRectangle draw_button(tArea area, tRectangle rectangle, const char * text, tRgb
     return draw_button_split(area, rectangle, text, backgroundColour, backgroundColour);
 }
 
+// a rectangle whose four corners take their own colours (top left, top right, bottom right, bottom left)
+static void render_quad_shaded(tRectangle r, tRgba tl, tRgba tr, tRgba br, tRgba bl) {
+    float x0 = (float)r.coord.x, y0 = (float)r.coord.y, x1 = (float)(r.coord.x + r.size.w), y1 = (float)(r.coord.y + r.size.h);
+
+    batch_untextured();
+    batch_push(x0, y0, 0.0f, 0.0f, tl);
+    batch_push(x1, y0, 0.0f, 0.0f, tr);
+    batch_push(x1, y1, 0.0f, 0.0f, br);
+    batch_push(x0, y0, 0.0f, 0.0f, tl);
+    batch_push(x1, y1, 0.0f, 0.0f, br);
+    batch_push(x0, y1, 0.0f, 0.0f, bl);
+}
+
+// notes §44: an LED in the Shaded look - a small domed lens, lit or dark, with a glow round it when `glow`
+tRectangle render_led_shaded(tArea area, tRectangle rectangle, tRgb colour, bool glow) {
+    if (area == moduleArea) {
+        rectangle = scale_scroll_adjust_rectangle(rectangle);
+    }
+    tRectangle retRectangle = rectangle;
+    double     pixel        = fmax(1.0, round(global_scale(1.0)));
+
+    rectangle = global_scale_rectangle(rectangle);
+    double     side         = fmin(rectangle.size.w, rectangle.size.h);
+    double     radius       = side * 0.25;
+
+    if (glow) {
+        tCoord c = {rectangle.coord.x + (rectangle.size.w / 2.0), rectangle.coord.y + (rectangle.size.h / 2.0)};
+        tRgba  g = {colour.red, colour.green, colour.blue, 0.0};
+
+        for (int k = 3; k >= 1; k--) {   // three soft discs, the widest faintest
+            g.alpha = 0.10;
+            render_disc_shaded(c, 0.0, (side * 0.5) + (k * side * 0.18), g, g);
+        }
+    }
+    render_rounded_gradient(rectangle, radius, rgb_toward(colour, 1.0, glow ? 0.45 : 0.18), rgb_toward(colour, 0.0, glow ? 0.10 : 0.35));
+    render_rounded_ring(rectangle, radius, pixel, (tRgba){0.0, 0.0, 0.0, 0.85}, (tRgba){0.0, 0.0, 0.0, 0.60});
+
+    tRectangle shine        = {{rectangle.coord.x + (rectangle.size.w * 0.2), rectangle.coord.y + (rectangle.size.h * 0.12)},
+                               {rectangle.size.w * 0.6,                       rectangle.size.h * 0.35                      }};
+
+    render_rounded_gradient(shine, shine.size.h / 2.0, (tRgba){1.0, 1.0, 1.0, glow ? 0.60 : 0.30}, (tRgba){1.0, 1.0, 1.0, 0.0});
+    return retRectangle;
+}
+
+// notes §45: the Shaded slider - a recessed track and a lit bar
+static void render_slider_shaded(tRectangle r, double fillY, double fillHeight, double morphLo, double morphHi, bool morph, tRgb colour) {
+    double pixel  = fmax(1.0, round(global_scale(1.0)));
+    double radius = fmin(r.size.w / 3.0, global_scale(3.0));
+    tRgb   bar    = morph ? gTheme.orange2 : colour;
+
+    render_rounded_gradient(r, radius, (tRgba){0.10, 0.10, 0.10, 1.0}, (tRgba){0.24, 0.24, 0.24, 1.0});   // the hollow
+    render_rounded_ring(r, radius, 2.0 * pixel, (tRgba){0.0, 0.0, 0.0, 0.55}, (tRgba){0.0, 0.0, 0.0, 0.0});
+
+    if (fillHeight > 0.0) {
+        tRectangle f = {{r.coord.x + pixel, fillY}, {r.size.w - (2.0 * pixel), fillHeight - pixel}};
+        tRgba      l = rgb_toward(bar, 1.0, 0.30), m = rgb_toward(bar, 1.0, 0.05), d = rgb_toward(bar, 0.0, 0.40);
+        tRectangle left = f, right = f;
+
+        left.size.w   = f.size.w * 0.35;
+        right.coord.x = f.coord.x + left.size.w;
+        right.size.w  = f.size.w - left.size.w;
+        render_quad_shaded(left, l, m, m, l);   // round across, lit from the left
+        render_quad_shaded(right, m, d, d, m);
+        render_quad_shaded((tRectangle){{f.coord.x, f.coord.y}, {f.size.w, pixel}},
+                           (tRgba){1.0, 1.0, 1.0, 0.6}, (tRgba){1.0, 1.0, 1.0, 0.3}, (tRgba){1.0, 1.0, 1.0, 0.3}, (tRgba){1.0, 1.0, 1.0, 0.6});
+    }
+
+    if (morph && (morphHi > morphLo)) {
+        tRgba o = {gTheme.orange1.red, gTheme.orange1.green, gTheme.orange1.blue, 0.85};
+
+        render_quad_shaded((tRectangle){{r.coord.x + pixel, morphLo}, {r.size.w - (2.0 * pixel), morphHi - morphLo}}, o, o, o, o);
+    }
+    render_rounded_ring(r, radius, pixel, (tRgba){0.05, 0.05, 0.05, 1.0}, (tRgba){0.05, 0.05, 0.05, 1.0});
+}
+
+// notes §46: a graph's screen in the Shaded look - set into the face, with a faint grid and a glassy sheen
+tRectangle render_screen_shaded(tArea area, tRectangle rectangle) {
+    if (area == moduleArea) {
+        rectangle = scale_scroll_adjust_rectangle(rectangle);
+    }
+    tRectangle retRectangle = rectangle;
+    double     pixel        = fmax(1.0, round(global_scale(1.0)));
+
+    rectangle = global_scale_rectangle(rectangle);
+    double     radius       = fmin(global_scale(3.0), fmin(rectangle.size.w, rectangle.size.h) / 6.0);
+    tRgba      grid         = {0.32, 0.32, 0.32, 0.45};
+
+    render_rounded_ring((tRectangle){{rectangle.coord.x - pixel, rectangle.coord.y - pixel}, {rectangle.size.w + (2.0 * pixel), rectangle.size.h + (2.0 * pixel)}},
+                        radius + pixel, pixel, (tRgba){0.0, 0.0, 0.0, 0.35}, (tRgba){1.0, 1.0, 1.0, 0.45});   // the face's lip round the hole
+    render_rounded_gradient(rectangle, radius, (tRgba){0.11, 0.11, 0.12, 1.0}, (tRgba){0.20, 0.20, 0.21, 1.0});
+
+    for (int k = 1; k < 4; k++) {
+        double x = rectangle.coord.x + ((rectangle.size.w * k) / 4.0), y = rectangle.coord.y + ((rectangle.size.h * k) / 4.0);
+
+        render_quad_shaded((tRectangle){{x, rectangle.coord.y + pixel}, {pixel, rectangle.size.h - (2.0 * pixel)}}, grid, grid, grid, grid);
+        render_quad_shaded((tRectangle){{rectangle.coord.x + pixel, y}, {rectangle.size.w - (2.0 * pixel), pixel}}, grid, grid, grid, grid);
+    }
+
+    render_rounded_ring(rectangle, radius, 3.0 * pixel, (tRgba){0.0, 0.0, 0.0, 0.50}, (tRgba){0.0, 0.0, 0.0, 0.0}); // in shadow under the top edge
+    render_rounded_band(rectangle, radius, rectangle.coord.y, rectangle.coord.y + (rectangle.size.h * 0.45),
+                        (tRgba){1.0, 1.0, 1.0, 0.07}, (tRgba){1.0, 1.0, 1.0, 0.0});                                 // the glass
+    render_rounded_ring(rectangle, radius, pixel, (tRgba){0.03, 0.03, 0.03, 1.0}, (tRgba){0.03, 0.03, 0.03, 1.0});
+    return retRectangle;
+}
+
 tRectangle draw_slider(tArea area, tRectangle rectangle, uint32_t value, uint32_t range, uint32_t morphRange, tRgb colour) {
     tRectangle retRectangle    = {0};
     double     borderLineWidth = 1.0;
@@ -1424,6 +1934,22 @@ tRectangle draw_slider(tArea area, tRectangle rectangle, uint32_t value, uint32_
     fillHeight   = (range > 1) ? ((double)value / (double)(range - 1)) * trackH : 0.0;
     fillY        = rectangle.coord.y + trackH - fillHeight;
 
+    if (dial_style() == eDialStyleShaded) {
+        double morphLo = 0.0, morphHi = 0.0;
+
+        if ((morphRange != 0) && (range > 1)) {
+            int32_t signedMorphRange = (morphRange < 128) ? (int32_t)morphRange : (int32_t)morphRange - 256;
+            int32_t morphPos         = (int32_t)value + signedMorphRange;
+            double  morphY;
+
+            morphPos = (morphPos < 0) ? 0 : ((morphPos > (int32_t)(range - 1)) ? (int32_t)(range - 1) : morphPos);
+            morphY   = rectangle.coord.y + trackH - (((double)morphPos / (double)(range - 1)) * trackH);
+            morphLo  = fmin(fillY, morphY);
+            morphHi  = fmax(fillY, morphY);
+        }
+        render_slider_shaded(rectangle, fillY, fillHeight, morphLo, morphHi, morphRange != 0, colour);
+        return retRectangle;
+    }
     set_rgb_colour(gTheme.backgroundGrey);
     internal_render_rectangle(rectangle);
 

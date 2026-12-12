@@ -192,8 +192,14 @@ std::vector<std::string> wrap_text(const std::string &text, double maxWidth) {
 
 // notes §10
 std::string bank_text(uint32_t bank1Indexed) {
-    if (sState.lettered && (bank1Indexed >= 1) && (bank1Indexed <= 26)) {
-        return std::string(1, (char)('A' + (bank1Indexed - 1)));
+    if (sState.lettered && (bank1Indexed >= 1)) {
+        std::string letters;
+
+        for (uint32_t b = bank1Indexed; b > 0; b = (b - 1) / 26) {
+            letters.insert(letters.begin(), (char)('A' + ((b - 1) % 26)));
+        }
+
+        return letters;
     }
     return std::to_string(bank1Indexed);
 }
@@ -391,6 +397,7 @@ void remember_scroll(void) {
             return;
         }
     }
+
     sScrolls.push_back({sState.title, sState.sortMode, sState.rows.size(), sState.scrollOffset});
 }
 
