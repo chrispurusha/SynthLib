@@ -60,7 +60,13 @@ void synthlib_tap_write(tSynthLibTap * tap, const float * left, const float * ri
     uint32_t at = atomic_load_explicit(&tap->written, memory_order_relaxed);
     float    peakL = 0.0f, peakR = 0.0f;
 
-    if (tap_unwatched(tap, at)) {
+    if (tap_unwatched(tap, at)) {   // notes §5: the peaks still run, so a panel knows there is sound to show
+        for (uint32_t i = 0; i < frames; i++) {
+            peakL = fmaxf(peakL, fabsf(left[i]));
+            peakR = fmaxf(peakR, fabsf((right != NULL) ? right[i] : left[i]));
+        }
+        raise_peak(&tap->peakL, peakL);
+        raise_peak(&tap->peakR, peakR);
         return;
     }
 
@@ -82,7 +88,7 @@ void synthlib_tap_write_interleaved(tSynthLibTap * tap, const float * frames, ui
     float    l[256], r[256];
     uint32_t done = 0;
 
-    if ((frames == NULL) || (channels == 0) || tap_unwatched(tap, atomic_load_explicit(&tap->written, memory_order_relaxed))) {
+    if ((frames == NULL) || (channels == 0)) {
         return;
     }
     left  = (left < channels) ? left : 0;
@@ -112,6 +118,12 @@ void synthlib_tap_take_peaks(tSynthLibTap * tap, float * left, float * right) {
     tap_mark_read(tap);
     *left  = atomic_exchange(&tap->peakL, 0.0f);
     *right = atomic_exchange(&tap->peakR, 0.0f);
+}
+
+bool synthlib_tap_sounding(const tSynthLibTap * tap) {
+    tSynthLibTap * t = (tSynthLibTap *)tap;
+
+    return (atomic_load(&t->peakL) > 1e-4f) || (atomic_load(&t->peakR) > 1e-4f);
 }
 
 uint32_t synthlib_tap_read(const tSynthLibTap * tap, float * out, uint32_t count) {

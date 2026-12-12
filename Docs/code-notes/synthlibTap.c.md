@@ -32,5 +32,9 @@ count falls back to the first.
 A panel reads its taps only while it draws, and a panel draws only while its window is open and on screen
 (synthlibPanelView stops its timer when the view is hidden, closed or covered). Every read stamps `readAt` with the
 count written so far. When a quarter of a second of samples has been written with no read, the writers return at
-once: no copying into the ring, no peaks. The next read stamps `readAt` again, and writing starts on the
-following block - the first frame after a panel reopens may show the scope from when it closed, the next is live.
+once: no copying into the ring. The peaks still run (one compare a sample), because a panel that draws only when
+something changes needs them to know there is sound worth a frame: `synthlib_tap_sounding()` peeks at them. Without
+that, G2Alike's top bar, which draws on events and meter changes only, let its scope go unread for a quarter of a
+second under a steady sound, the ring stopped, and the scope vanished until something else asked for a frame. The
+next read stamps `readAt` again, and writing starts on the following block - the first frame after a panel reopens
+may show the scope from when it closed, the next is live.

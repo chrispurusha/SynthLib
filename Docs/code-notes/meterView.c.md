@@ -33,3 +33,8 @@ over, or one cycle of about 3000 samples.
 `tSynthLibLevels` is one output as a panel owns it: the tap and the left and right meters that read it.
 `synthlib_levels_draw()` takes the peaks, moves the meters and draws the oscilloscope with the two meters at its
 right, in the rectangle given. G2Alike's top bar uses it; the Alikes, which have a voices meter too, draw the parts.
+
+## 5. Worth another frame (2026-12-12)
+`synthlib_levels_moving()` is true while the tap has had sound since its peaks were last taken, or either meter or
+held peak still stands above the floor. A panel that draws only on demand asks for a frame while it is true, so the
+scope keeps moving and the meters fall back to the floor after the sound stops, then the frames stop.

@@ -47,6 +47,7 @@ void synthlib_meter_update(tSynthLibMeter * meter, float peak, double now);
 void synthlib_meter_draw(tRectangle rectangle, const tSynthLibMeter * meter);           // notes §2: upright, LED segments
 void synthlib_scope_draw(tRectangle rectangle, const tSynthLibTap * tap, tRgb colour);  // notes §3: one cycle, steady
 void synthlib_levels_draw(tRectangle rectangle, tSynthLibLevels * levels, tRgb colour); // notes §4: the scope, then left and right meters
+bool synthlib_levels_moving(const tSynthLibLevels * levels);                           // notes §5: worth another frame
 
 #ifdef __cplusplus
 }

@@ -267,3 +267,9 @@ void synthlib_levels_draw(tRectangle r, tSynthLibLevels * levels, tRgb colour) {
     synthlib_meter_draw((tRectangle){{x, r.coord.y}, {LEVELS_METER_W, r.size.h}}, &levels->left);
     synthlib_meter_draw((tRectangle){{x + LEVELS_METER_W + LEVELS_GAP, r.coord.y}, {LEVELS_METER_W, r.size.h}}, &levels->right);
 }
+
+// notes §5
+bool synthlib_levels_moving(const tSynthLibLevels * levels) {
+    return synthlib_tap_sounding(&levels->tap) || (levels->left.level > FLOOR_DB) || (levels->right.level > FLOOR_DB)
+           || (levels->left.hold > FLOOR_DB) || (levels->right.hold > FLOOR_DB);
+}
