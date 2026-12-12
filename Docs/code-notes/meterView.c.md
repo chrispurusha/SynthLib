@@ -23,7 +23,10 @@ correlation over the newest 512 samples, every second lag from 16 to 3000, and t
 0.8 after the correlation has once gone negative, refined to the sample at full width. The check for a peak comes
 before the dip is noted, or a high note whose first lag is already past its dip takes the starting value for a peak
 (found 2026-12-12: 1 kHz read as 12 samples). Checked on sines, detuned saws, a pulse with a third and two partials
-from 55 Hz to 1 kHz. With silence, or no cycle found, only the centre line is drawn.
+from 55 Hz to 1 kHz. With silence only the centre line is drawn. With sound but no cycle found - a chord on a
+poly pad, noise, a sweep, a note's first moments - it draws a free-running window of the newest 1024 samples,
+started on a rising zero crossing, rather than nothing: before 2026-12-12 it blanked, and on a pad (CT's Chris Pad,
+held chords) the scope came and went with every frame where the correlation missed.
 
 The tap read is 4096 samples, so the lowest cycle found is about 800 samples (below 60 Hz at 48 kHz) four times
 over, or one cycle of about 3000 samples.

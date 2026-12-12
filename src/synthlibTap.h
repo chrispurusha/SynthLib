@@ -46,7 +46,7 @@ void synthlib_tap_write(tSynthLibTap * tap, const float * left, const float * ri
 void synthlib_tap_write_interleaved(tSynthLibTap * tap, const float * frames, uint32_t count, uint32_t channels, uint32_t left, uint32_t right); // notes §4
 void synthlib_tap_note(tSynthLibTap * tap, double hz);                                                                                           // notes §2
 void synthlib_tap_take_peaks(tSynthLibTap * tap, float * left, float * right);
-bool synthlib_tap_sounding(const tSynthLibTap * tap);   // notes §5: sound since the peaks were last taken
+bool synthlib_tap_sounding(const tSynthLibTap * tap);                                                                                            // notes §5: sound since the peaks were last taken
 uint32_t synthlib_tap_read(const tSynthLibTap * tap, float * out, uint32_t count);                                                               // the newest `count`, oldest first
 
 // notes §3: lowest held note, for synthlib_tap_note() - a plug-in passes every note on and off

@@ -39,6 +39,7 @@
 #define FREE_MIN_LAG      (16)
 #define FREE_MAX_LAG      (3000)
 #define FREE_STEP         (2)
+#define NO_CYCLE_LENGTH   (1024.0) // notes §3: what is shown when no cycle repeats - a free-running window
 #define LEVELS_METER_W    (6.0)
 #define LEVELS_GAP        (2.0)
 
@@ -204,8 +205,8 @@ void synthlib_scope_draw(tRectangle r, const tSynthLibTap * tap, tRgb colour) {
     }
     length = (period >= 2.0) ? cycle_length(x, n, period) : cycle_free(x, n);
 
-    if (length < 2.0) {
-        return;
+    if (length < 2.0) {   // chords, noise, a sweep, a note's first moments: still a trace, never a blank
+        length = NO_CYCLE_LENGTH;
     }
 
     for (uint32_t i = (uint32_t)(n - length - 1); i > (uint32_t)(n - (2.0 * length) - 2); i--) {   // the newest rising zero crossing a cycle back

@@ -65,6 +65,7 @@ void synthlib_tap_write(tSynthLibTap * tap, const float * left, const float * ri
             peakL = fmaxf(peakL, fabsf(left[i]));
             peakR = fmaxf(peakR, fabsf((right != NULL) ? right[i] : left[i]));
         }
+
         raise_peak(&tap->peakL, peakL);
         raise_peak(&tap->peakR, peakR);
         return;
