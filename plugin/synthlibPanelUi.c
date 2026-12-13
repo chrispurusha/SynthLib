@@ -1,0 +1,993 @@
+/*
+ * SynthLib - a drawn plug-in panel: sections of dials and list buttons, laid out from tables.
+ *
+ * Copyright (C) 2026 Chris Turner <chris_purusha@icloud.com>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+// Notes: Docs/code-notes/synthlibPanelUi.md - "// notes §k" refers there.
+
+#include <math.h>
+#include <time.h>
+#include <stdio.h>
+#include <string.h>
+#include <strings.h>
+
+#include "synthlibPanelUi.h"
+#include "synthlibPlugin.h"
+
+#include "synthlibDefs.h"
+#include "synthlibGlobals.h"
+#include "geometry.h"
+#include "synthlibHost.h"
+#include "renderBackend.h"
+#include "contextMenu.h"
+#include "buttonPress.h"
+#include "inputState.h"
+#include "synthlibPopups.h"
+#include "prefs.h"
+
+#include <GLFW/glfw3.h>           // the key constants SynthLib's popups speak
+
+#define PREF_DIAL_MODE          "dialMode"
+#define PREF_KNOB_STYLE         "knobStyle"
+#define FONT_PRELOAD_SIZE       (16.0)
+#define DOUBLE_CLICK_S          (0.4)    // notes §1
+#define DRAG_FINE               (0.25)   // notes §2
+#define DRAG_PIXELS             (200.0)  // a dial from end to end
+#define MAX_PLACED              (128)
+#define MARGIN_X                (16.0)
+#define TITLE_Y                 (30.0)   // below the menu bar
+#define SECTIONS_TOP            (70.0)
+#define ROW_H                   (112.0)
+#define SECTION_GAP             (16.0)
+#define CONTROL_W               (58.0)   // unless the product sets its own
+#define DIAL_SIZE               (40.0)
+#define LABEL_H                 (11.0)
+#define LABEL_CLEAR             (4.0)    // between one control's text and the next's
+#define LABEL_MIN_H             (7.0)
+#define HEADING_TO_DIAL         (34.0)
+#define BUTTON_H                (12.0)
+#define MENU_BG                 {0.22, 0.22, 0.25}
+#define MENU_ITEM               (tRgb)RGB_GREY_3
+#define MENU_MAX                (128)
+#define MENU_LONG               (32)     // notes §13: a list longer than this is numbers, in narrow cells
+#define MENU_NARROW_W           (40.0)
+#define MENU_LONG_COLUMNS       (16)
+#define MENU_ROWS_LONG          (22)     // notes §13: a long list of long names
+#define MENU_CELL_W_LONG        (118.0)
+#define MENU_TEXT_PAD           (5.0)    // either side of an entry, as contextMenu.c pads its own
+#define MAX_PAGES               (16)
+#define TAB_H                   (14.0)
+#define TAB_GAP                 (6.0)
+#define TAB_PAD                 (4.0)    // either side of a tab's title
+#define ENV_COLUMNS             (3)      // notes §10: an envelope's drawing, in control columns
+#define UNITY_COLOUR            {1.0, 0.78, 0.25} // notes §12
+#define WARNING_COLOUR          {0.85, 0.6, 0.15} // notes §11
+#define MENU_CELL_W             (96.0)
+#define MENU_ROWS_PER_COLUMN    (8)
+#define OPENING_RELEASE_SLOP    (4.0)    // how far the pointer may move and still be the opening click
+
+typedef struct {
+    const tSynthLibControl * control;
+    const tSynthLibSection * section;
+    tRectangle               dial;   // the dial's square; a choice's button sits across its middle
+    double                   x;      // the control's column
+    double                   w;      // notes §14: its width
+} tPlaced;
+
+typedef struct {
+    const tSynthLibSection * section;
+    double                   x, y, w;
+    tRectangle               envelope; // notes §10: its drawing, when the section has one
+} tPlacedSection;
+
+// notes §5: one panel per process, filled from the host before every frame and click
+static const tSynthLibPanelUi * gUi;
+static const tSynthLibSection * gSections;   // notes §9: the page shown; the descriptor's until a product switches
+static uint32_t                 gSectionCount;
+static tDialMode                gDialMode   = eDialModeVertical;
+static double                   gValue[SYNTHLIB_PANEL_UI_MAX_PARAMS]; // normalized, as the host holds them
+static uint32_t                 gBase;                                // notes §8
+static void *                   gUser;                                // the instance last synced, for the hooks
+static double                   gDefault[SYNTHLIB_PANEL_UI_MAX_PARAMS];
+static bool                     gHasDefault[SYNTHLIB_PANEL_UI_MAX_PARAMS];
+static int32_t                  gSteps[SYNTHLIB_PANEL_UI_MAX_PARAMS];     // 0: the control's own
+static int32_t                  gUnityStep[SYNTHLIB_PANEL_UI_MAX_PARAMS]; // notes §12: 0 for none
+static uint32_t                 gPage;                                    // notes §9
+static tRectangle               gTabs[MAX_PAGES];
+static tEnvValues               gEnvValues;                               // notes §10
+static const tPlacedSection *   gEnvGrabbed;                              // the envelope whose point is held, and which
+static int                      gEnvPoint   = -1;
+static tCoord                   gEnvGrabAt;
+static const void *             gLastPressed;                         // notes §1: the dial pressed last, and when
+static double                   gLastPressAt;
+static bool                     gFontReady;
+static tCoord                   gMouse;
+
+static tPlaced                  gPlaced[MAX_PLACED];
+static uint32_t                 gPlacedCount;
+static tPlacedSection           gPlacedSections[MAX_PLACED];
+static uint32_t                 gPlacedSectionCount;
+
+// the dial being dragged; its value runs unrounded while it moves
+static const tSynthLibControl * gGrabbed;
+static double                   gGrabValue;
+static tRectangle               gGrabDial;
+
+// the open value menu - which control it sets, and what was chosen
+static const tSynthLibControl * gMenuFor;
+static int                      gMenuChoice = -1;
+static tMenuItem                gMenuItems[MENU_MAX + 1];
+static void                     (*gMenuChosen)(void * user, int index); // notes §14: a product's own list
+
+static bool                     gOpeningClick;                          // the press that opened a menu, until its release
+static tCoord                   gOpeningAt;
+
+// ---- Preferences and the Controls menu - notes §6 ------------------------------------------------------------
+
+void synthlib_panel_ui_prefs_init(const char * product) {
+    static bool done = false;
+
+    if (done) {
+        return;
+    }
+    done = true;
+    prefs_init(product);
+    long        mode = prefs_get_int(PREF_DIAL_MODE, (long)eDialModeVertical);
+
+    if ((mode == (long)eDialModeRotary) || (mode == (long)eDialModeVertical) || (mode == (long)eDialModeHorizontal)) {
+        gDialMode = (tDialMode)mode;
+    }
+    set_dial_style((prefs_get_int(PREF_KNOB_STYLE, (long)eDialStyleShaded) == (long)eDialStyleClassic) ? eDialStyleClassic : eDialStyleShaded);
+}
+
+tDialMode synthlib_panel_ui_dial_mode(void) {
+    return gDialMode;
+}
+
+void synthlib_panel_ui_set_dial_mode(tDialMode mode) {
+    gDialMode = mode;
+    prefs_set_int(PREF_DIAL_MODE, (long)mode);
+}
+
+void synthlib_panel_ui_set_knob_style(tDialStyle style) {
+    set_dial_style(style);
+    prefs_set_int(PREF_KNOB_STYLE, (long)style);
+}
+
+static void action_controls(int index) {
+    switch ((int)gContextMenu.items[index].param) {
+        case 0: synthlib_panel_ui_set_dial_mode(eDialModeRotary);
+            break;
+        case 1: synthlib_panel_ui_set_dial_mode(eDialModeVertical);
+            break;
+        case 2: synthlib_panel_ui_set_dial_mode(eDialModeHorizontal);
+            break;
+        case 3: synthlib_panel_ui_set_knob_style(eDialStyleClassic);
+            break;
+        case 4: synthlib_panel_ui_set_knob_style(eDialStyleShaded);
+            break;
+        default: break;
+    }
+}
+
+#define CONTROLS_EXTRA_MAX    (8)
+
+// "* " marks the one in force
+void synthlib_panel_ui_open_controls_menu_with(tCoord anchor, const tMenuItem * extra, uint32_t extraCount) {
+    static tMenuItem         items[5 + CONTROLS_EXTRA_MAX + 1];
+    const bool               on[5]       = {
+        gDialMode == eDialModeRotary,      gDialMode == eDialModeVertical, gDialMode == eDialModeHorizontal,
+        dial_style() == eDialStyleClassic, dial_style() == eDialStyleShaded
+    };
+    static const char *const names[5][2] = {
+        {"Rotary",       "* Rotary"      },
+        {"Vertical",     "* Vertical"    },
+        {"Horizontal",   "* Horizontal"  },
+        {"Classic Look", "* Classic Look"},
+        {"Shaded Look",  "* Shaded Look" },
+    };
+    uint32_t                 n           = 0;
+
+    for (int i = 0; i < 5; i++) {
+        items[n++] = (tMenuItem){
+            .label = names[i][on[i] ? 1 : 0], .colour = MENU_ITEM, .action = action_controls, .param = (uint32_t)i
+        };
+    }
+
+    for (uint32_t i = 0; (extra != NULL) && (i < extraCount) && (i < CONTROLS_EXTRA_MAX); i++) {
+        items[n++] = extra[i];
+    }
+
+    items[n] = (tMenuItem){
+        .label = NULL, .colour = (tRgb)RGB_BLACK, .action = NULL
+    };
+    open_context_menu(anchor, items, 0, 0.0);
+}
+
+void synthlib_panel_ui_open_controls_menu(tCoord anchor) {
+    synthlib_panel_ui_open_controls_menu_with(anchor, NULL, 0);
+}
+
+tRectangle synthlib_panel_ui_menu_bar_rect(void) {
+    return (tRectangle){{
+                            0.0, 0.0
+                        }, {
+                            (gUi != NULL) ? gUi->canvasWidth : 0.0, SYNTHLIB_PANEL_UI_MENU_BAR_H
+                        }
+    };
+}
+
+static const tMenuBarItem * menu_bar(void) {
+    return gUi->menuBar;
+}
+
+// ---- State --------------------------------------------------------------------------------------------------
+
+static void menu_action(int index) {
+    gMenuChoice = index;
+}
+
+static void mouse_coord(tCoord * coord) {
+    if (coord != NULL) {
+        *coord = gMouse;
+    }
+}
+
+static bool pointer_captured(void) {
+    return gGrabbed != NULL;
+}
+
+void synthlib_panel_ui_set_sections(const tSynthLibSection * sections, uint32_t count) {
+    gSections     = sections;
+    gSectionCount = count;
+}
+
+static double env_value(uint32_t paramId, void * user);
+static int32_t env_steps(uint32_t paramId, void * user);
+
+static void show_page(uint32_t page) {
+    if ((gUi->pages != NULL) && (page < gUi->pageCount) && (page < MAX_PAGES)) {
+        gPage = page;
+        synthlib_panel_ui_set_sections(gUi->pages[page].sections, gUi->pages[page].count);
+    }
+}
+
+void synthlib_panel_ui_init(const tSynthLibPanelUi * ui, const char * fontPath) {
+    gUi        = ui;
+    gEnvValues = (tEnvValues){
+        env_value, ui->envSeconds, ui->envLevel, env_steps, NULL
+    };
+    synthlib_panel_ui_set_sections(ui->sections, ui->sectionCount);
+    show_page(gPage);
+    synthlib_host_init((tSynthLibHost){.mouseCoord = mouse_coord, .pointerCaptured = pointer_captured});
+    synthlib_popups_set_menu_bar(menu_bar(), synthlib_panel_ui_menu_bar_rect);
+    gFontReady = preload_glyph_textures(fontPath, FONT_PRELOAD_SIZE);
+}
+
+// a control's paramId is relative to the base (notes §8); the array holds host ids
+static double value_of(uint32_t paramId) {
+    uint32_t id = gBase + paramId;
+
+    return (id < SYNTHLIB_PANEL_UI_MAX_PARAMS) ? gValue[id] : 0.0;
+}
+
+void synthlib_panel_ui_set_value(uint32_t hostId, double normalized) {
+    if (hostId < SYNTHLIB_PANEL_UI_MAX_PARAMS) {
+        gValue[hostId] = normalized;
+    }
+}
+
+const double * synthlib_panel_ui_values(void) {
+    return gValue;
+}
+
+void synthlib_panel_ui_set_param_base(uint32_t base) {
+    gBase = (base < SYNTHLIB_PANEL_UI_MAX_PARAMS) ? base : 0;
+}
+
+void synthlib_panel_ui_set_steps(uint32_t paramId, int32_t steps) {
+    if (paramId < SYNTHLIB_PANEL_UI_MAX_PARAMS) {
+        gSteps[paramId] = steps;
+    }
+}
+
+// notes §12: a keyboard-tracking dial's one-to-one step: marked, and what a double-click goes back to
+void synthlib_panel_ui_set_unity(uint32_t paramId, int32_t step, int32_t steps) {
+    if (paramId < SYNTHLIB_PANEL_UI_MAX_PARAMS) {
+        gUnityStep[paramId] = step;
+        synthlib_panel_ui_set_default(paramId, (double)step / (double)steps);
+    }
+}
+
+static int32_t steps_of(const tSynthLibControl * c) {
+    return ((c->paramId < SYNTHLIB_PANEL_UI_MAX_PARAMS) && (gSteps[c->paramId] > 0)) ? gSteps[c->paramId] : c->steps;
+}
+
+static double control_w(void) {
+    return (gUi->controlWidth > 0.0) ? gUi->controlWidth : CONTROL_W;
+}
+
+uint32_t synthlib_panel_ui_page(void) {
+    return gPage;
+}
+
+tRectangle synthlib_panel_ui_tab_rect(uint32_t page) {
+    return (page < MAX_PAGES) ? gTabs[page] : (tRectangle){{
+                                                               0.0, 0.0
+                                                           }, {
+                                                               0.0, 0.0
+                                                           }
+    };
+}
+
+// notes §1: a parameter's default, from the plug-in's table
+void synthlib_panel_ui_set_default(uint32_t paramId, double normalized) {
+    if (paramId < SYNTHLIB_PANEL_UI_MAX_PARAMS) {
+        gDefault[paramId]    = normalized;
+        gHasDefault[paramId] = true;
+    }
+}
+
+void synthlib_panel_ui_sync(void * user) {
+    gUser = user;
+
+    uint32_t count = (gUi->paramCount < SYNTHLIB_PANEL_UI_MAX_PARAMS) ? gUi->paramCount : SYNTHLIB_PANEL_UI_MAX_PARAMS;
+
+    for (uint32_t id = 0; id < count; id++) {
+        gValue[id] = synthlib_plugin_param_value(user, id);
+    }
+}
+
+void synthlib_panel_ui_edit(void * user, uint32_t hostId, double normalized) {
+    synthlib_panel_ui_set_value(hostId, normalized);
+    synthlib_plugin_param_edited(user, hostId, normalized);
+}
+
+// a control's edit, to the host id it stands for
+static void edited(void * user, uint32_t paramId, double normalized) {
+    synthlib_panel_ui_edit(user, gBase + paramId, normalized);
+}
+
+// notes §1: a second press on the same dial within DOUBLE_CLICK_S
+static bool double_clicked(const void * control) {
+    struct timespec now;
+
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    double          seconds = (double)now.tv_sec + ((double)now.tv_nsec * 1e-9);
+    bool            again   = (control == gLastPressed) && ((seconds - gLastPressAt) < DOUBLE_CLICK_S);
+
+    gLastPressed = again ? NULL : control;
+    gLastPressAt = seconds;
+    return again;
+}
+
+void synthlib_panel_ui_pointer(double x, double y) {
+    gMouse.x = x;
+    gMouse.y = y;
+}
+
+bool synthlib_panel_ui_menu_active(void) {
+    return gContextMenu.active || synthlib_popups_modal_active();
+}
+
+// ---- Controls - notes §4 ---------------------------------------------------------------------------------------
+
+static bool is_toggle(const tSynthLibControl * c) {
+    return (c->kind == eSynthLibControlToggle) || ((c->kind == eSynthLibControlChoice) && (steps_of(c) == 1) && (c->names != NULL));
+}
+
+// a name that says the thing is not happening
+static bool off_name(const char * name) {
+    return (strcasecmp(name, "OFF") == 0) || (strcasecmp(name, "REST") == 0) || (strcasecmp(name, "BYPASS") == 0);
+}
+
+static bool is_off_on(const tSynthLibControl * c) {
+    return (c->kind == eSynthLibControlToggle) || (is_toggle(c) && (off_name(c->names[0]) || off_name(c->names[1])));
+}
+
+void synthlib_panel_ui_fitted_button(tRectangle r, const char * text, tRgb colour, tRgb textColour) {
+    double h = r.size.h;
+
+    while ((h > LABEL_MIN_H) && (get_text_width(text, h, eNoCache) > r.size.w)) {
+        h -= 0.5;
+    }
+    // where draw_button puts its own label: the box grows by its margin all round, the text starts a margin in
+    draw_button(mainArea, r, "", colour);
+    set_rgb_colour(textColour);
+    render_text(mainArea, (tRectangle){{r.coord.x + DRAW_BUTTON_MARGIN, r.coord.y + DRAW_BUTTON_MARGIN + ((r.size.h - h) / 2.0)}, {0.0, h}}, text);
+}
+
+static int32_t step_of(const tSynthLibControl * c) {
+    int32_t steps = steps_of(c);
+    long    step  = lround(value_of(c->paramId) * steps);
+
+    return (int32_t)((step < 0) ? 0 : ((step > steps) ? steps : step));
+}
+
+// notes §3
+static bool lit_when(tSynthLibLitWhen lit) {
+    return (lit.steps == 0) || (lround(value_of(lit.param) * lit.steps) == lit.step);
+}
+
+static bool control_lit(const tPlaced * pc) {
+    return lit_when(pc->section->lit) && lit_when(pc->control->lit)
+           && ((gUi->hooks.lit == NULL) || gUi->hooks.lit(gUser, pc->control->paramId, gValue + gBase));
+}
+
+// notes §10: what SynthLib's envelope view reads the dials through
+static double env_value(uint32_t paramId, void * user) {
+    (void)user;
+    return value_of(paramId);
+}
+
+static int32_t env_steps(uint32_t paramId, void * user) {
+    (void)user;
+    return ((paramId < SYNTHLIB_PANEL_UI_MAX_PARAMS) && (gSteps[paramId] > 0)) ? gSteps[paramId] : 127;
+}
+
+static const tPlacedSection * envelope_at(tCoord at, int * point) {
+    for (uint32_t s = 0; s < gPlacedSectionCount; s++) {
+        const tPlacedSection * ps = &gPlacedSections[s];
+
+        if (ps->section->envelope != NULL) {
+            int p = synthlib_envelope_hit(ps->envelope, ps->section->envelope, &gEnvValues, at);
+
+            if (p >= 0) {
+                *point = p;
+                return ps;
+            }
+        }
+    }
+
+    return NULL;
+}
+
+// notes §14: a list's entries as they stand now
+static const char * const * names_of(const tSynthLibControl * c) {
+    const char *const * names = (gUi->hooks.names != NULL) ? gUi->hooks.names(gUser, c->paramId, gValue + gBase) : NULL;
+
+    return (names != NULL) ? names : c->names;
+}
+
+// notes §14: a list button as wide as its longest entry needs, from one column to two; worked out once per control
+static double width_of(const tSynthLibControl * c) {
+    static double width[SYNTHLIB_PANEL_UI_MAX_PARAMS];
+
+    if (!gUi->fitChoices || (c->kind != eSynthLibControlChoice) || is_toggle(c) || (c->names == NULL) || (c->paramId >= SYNTHLIB_PANEL_UI_MAX_PARAMS)) {
+        return control_w();
+    }
+
+    if (width[c->paramId] <= 0.0) {
+        double need = 0.0;
+
+        for (int32_t i = 0; i <= c->steps; i++) {
+            if (c->names[i] != NULL) {
+                need = fmax(need, get_text_width(c->names[i], BUTTON_H, eNoCache));
+            }
+        }
+
+        width[c->paramId] = fmin(fmax(ceil(need + 6.0 + (2.0 * DRAW_BUTTON_MARGIN)), control_w()), 2.0 * control_w());
+    }
+    return width[c->paramId];
+}
+
+// Sections flow left to right; one marked newRow, or one that would not fit, starts the next row
+static void layout(void) {
+    double x = MARGIN_X;
+    double y = (gUi->sectionsTop > 0.0) ? gUi->sectionsTop : SECTIONS_TOP;
+
+    gPlacedCount        = 0;
+    gPlacedSectionCount = 0;
+
+    for (uint32_t s = 0; (s < gSectionCount) && (gPlacedSectionCount < MAX_PLACED); s++) {
+        const tSynthLibSection * section = &gSections[s];
+        uint32_t                 columns = (section->envelope != NULL) ? ENV_COLUMNS : 0;
+        double                   w       = columns * control_w();
+
+        for (uint32_t i = 0; i < section->count; i++) {
+            w += width_of(&section->controls[i]);
+        }
+
+        if ((x > MARGIN_X) && (section->newRow || ((x + w) > (gUi->canvasWidth - MARGIN_X)))) {
+            x  = MARGIN_X;
+            y += ROW_H;
+        }
+        gPlacedSections[gPlacedSectionCount++] = (tPlacedSection){
+            section, x, y, w, {{
+                                   x, y + 22.0
+                               }, {
+                                   (columns * control_w()) - 10.0, HEADING_TO_DIAL + DIAL_SIZE + 12.0 - 22.0
+                               }
+            }
+        };
+
+        double                   cx      = x + (columns * control_w());
+
+        for (uint32_t i = 0; (i < section->count) && (gPlacedCount < MAX_PLACED); i++) {
+            double cw = width_of(&section->controls[i]);
+
+            if (section->controls[i].kind == eSynthLibControlGap) {
+                cx += cw;
+                continue;
+            }
+            gPlaced[gPlacedCount++] = (tPlaced){
+                &section->controls[i], section,
+                {{
+                     cx + ((cw - DIAL_SIZE) / 2.0), y + HEADING_TO_DIAL
+                 }, {
+                     DIAL_SIZE, DIAL_SIZE
+                 }
+                },
+                cx, cw
+            };
+            cx                     += cw;
+        }
+
+        x += w + SECTION_GAP;
+    }
+}
+
+static void value_text(const tSynthLibControl * c, char * out, size_t len) {
+    int32_t             step  = step_of(c);
+
+    if ((gUi->hooks.text != NULL) && gUi->hooks.text(gUser, c->paramId, gValue + gBase, out, len)) {
+        return;
+    }
+    const char *const * names = names_of(c);
+
+    if ((names != NULL) && (names[step] != NULL)) {
+        snprintf(out, len, "%s", names[step]);
+    } else {
+        snprintf(out, len, (c->format != NULL) ? c->format : "%.0f", c->plainMin + (step * c->plainStep));
+    }
+}
+
+// notes §9: each title at the height draw_button draws it, centred with TAB_PAD each side; the padding shrinks
+// so the tabs fit the panel
+static void draw_tabs(void) {
+    double   x     = MARGIN_X;
+    double   textW[MAX_PAGES];
+    double   total = 0.0;
+    double   pad   = TAB_PAD;
+    double   width = gUi->canvasWidth - (2.0 * MARGIN_X);
+    uint32_t count = (gUi->pageCount < MAX_PAGES) ? gUi->pageCount : MAX_PAGES;
+
+    for (uint32_t p = 0; p < count; p++) {
+        textW[p] = get_text_width(gUi->pages[p].title, TAB_H, eNoCache);
+        total   += textW[p] + (2.0 * DRAW_BUTTON_MARGIN) + ((p > 0) ? TAB_GAP : 0.0);
+    }
+
+    if ((count > 0) && ((total + (2.0 * pad * count)) > width)) {
+        pad = fmax(0.0, (width - total) / (2.0 * count));
+    }
+
+    for (uint32_t p = 0; p < count; p++) {
+        double w      = textW[p] + (2.0 * pad);
+        tRgb   colour = (p == gPage) ? (tRgb)RGB_GREEN_ON : (tRgb)RGB_GREY_7;
+
+        gTabs[p] = (tRectangle){{
+                                    x, gUi->tabsTop
+                                }, {
+                                    w, TAB_H
+                                }
+        };
+        draw_button(mainArea, gTabs[p], "", synthlib_button_held(&gTabs[p]) ? synthlib_button_held_colour(colour) : colour);
+        set_rgb_colour(contrasting_text_colour(colour));
+        render_text(mainArea, (tRectangle){{x + DRAW_BUTTON_MARGIN + pad, gUi->tabsTop + DRAW_BUTTON_MARGIN}, {0.0, TAB_H}}, gUi->pages[p].title);
+        x       += w + TAB_GAP;
+    }
+}
+
+// A label or a value, drawn smaller where it would run into the next control's
+static void fitted_text(double x, double y, const char * text) {
+    double h = LABEL_H;
+
+    while ((h > LABEL_MIN_H) && (get_text_width(text, h, eNoCache) > (control_w() - LABEL_CLEAR))) {
+        h -= 0.5;
+    }
+    render_text(mainArea, (tRectangle){{x, y + (LABEL_H - h)}, {0.0, h}}, text);
+}
+
+void synthlib_panel_ui_frame(void * user, int pixelWidth, int pixelHeight) {
+    char text[64];
+
+    gUser           = user;
+
+    if ((pixelWidth <= 0) || (pixelHeight <= 0)) {
+        return;
+    }
+    render_backend_set_surface(pixelWidth, pixelHeight);
+    set_render_width(pixelWidth);
+    set_render_height(pixelHeight);
+    gGlobalGuiScale = (double)pixelWidth / gUi->canvasWidth;
+    render_backend_clear((tRgb)RGB_BACKGROUND_GREY);
+
+    if (!gFontReady) {
+        render_backend_flush();
+        return;
+    }
+    set_rgb_colour((tRgb){0.95, 0.95, 0.97});
+    render_text(mainArea, (tRectangle){{MARGIN_X, TITLE_Y}, {0.0, 18.0}}, gUi->product);
+
+    if (gUi->pages != NULL) {
+        draw_tabs();
+    }
+
+    if (gUi->hooks.drawBefore != NULL) {
+        gUi->hooks.drawBefore(user);   // after the tabs, which a patch bar may line up with
+    }
+    layout();
+
+    for (uint32_t s = 0; s < gPlacedSectionCount; s++) {
+        tPlacedSection * ps  = &gPlacedSections[s];
+        bool             lit = lit_when(ps->section->lit);
+
+        set_rgb_colour(lit ? (tRgb)RGB_WHITE : (tRgb)RGB_GREY_5);
+        render_text(mainArea, (tRectangle){{ps->x, ps->y}, {0.0, 12.0}}, ps->section->title);
+
+        if (gUi->hooks.drawHeading != NULL) {
+            gUi->hooks.drawHeading(user, ps->section, ps->x, ps->y);
+        }
+        set_rgb_colour((tRgb)RGB_GREY_5);
+        render_line(mainArea, (tCoord){ps->x, ps->y + 15.0}, (tCoord){ps->x + ps->w - 6.0, ps->y + 15.0}, 1.0);
+
+        if (ps->section->envelope != NULL) {   // notes §10
+            int  hover = -1;
+            bool held  = (gEnvGrabbed != NULL) && (gEnvGrabbed->section == ps->section);
+
+            if (!held && (gEnvGrabbed == NULL) && (envelope_at(gMouse, &hover) != ps)) {
+                hover = -1;
+            }
+            synthlib_envelope_draw(ps->envelope, ps->section->envelope, &gEnvValues,
+                                   (tRgb){ps->section->colour[0], ps->section->colour[1], ps->section->colour[2]}, hover, held ? gEnvPoint : -1);
+        }
+    }
+
+    for (uint32_t i = 0; i < gPlacedCount; i++) {
+        tPlaced *                pc     = &gPlaced[i];
+        const tSynthLibControl * c      = pc->control;
+        bool                     lit    = control_lit(pc);
+        tRgb                     colour = {pc->section->colour[0], pc->section->colour[1], pc->section->colour[2]};
+        tRectangle               button = {{pc->x, pc->dial.coord.y + ((DIAL_SIZE - BUTTON_H) / 2.0)}, {pc->w - 6.0, BUTTON_H}};
+
+        colour = lit ? colour : (tRgb)RGB_PANEL_UNAVAILABLE;   // notes §4: grey means only this
+        set_rgb_colour(lit ? (tRgb)RGB_GREY_7 : (tRgb)RGB_GREY_5);
+        fitted_text(pc->x, pc->dial.coord.y - 14.0, c->label);
+        value_text(c, text, sizeof(text));
+        int32_t                  shown  = step_of(c);
+
+        if ((c->kind == eSynthLibControlDial) && (gUi->hooks.units != NULL)) {
+            (void)gUi->hooks.units(c->paramId, gValue + gBase, text, sizeof(text));
+        }
+
+        if ((gUi->hooks.display != NULL) && gUi->hooks.display(c->paramId, gValue + gBase, &shown, text, sizeof(text))) {   // notes §11
+            shown = (shown < 0) ? 0 : ((shown > steps_of(c)) ? steps_of(c) : shown);
+        }
+
+        if (c->kind == eSynthLibControlCustom) {   // notes §14
+            if (gUi->hooks.drawControl != NULL) {
+                gUi->hooks.drawControl(user, c, pc->x, pc->w, pc->dial, colour);
+            }
+        } else if (is_off_on(c)) {   // lit when on, its colour dimmed when off
+            bool         on   = (c->kind == eSynthLibControlToggle) ? (step_of(c) > 0) : !off_name(c->names[(step_of(c) > 0) ? 1 : 0]);
+            tRgb         face = on ? colour : synthlib_button_off_colour(colour);
+            const char * warn = (on && (gUi->hooks.warning != NULL)) ? gUi->hooks.warning(gUser, c->paramId) : NULL;
+
+            if (warn != NULL) {   // notes §11
+                face = (tRgb)WARNING_COLOUR;
+                snprintf(text, sizeof(text), "%s", warn);
+            }
+            face = synthlib_button_held(pc) ? synthlib_button_held_colour(face) : face;
+            synthlib_panel_ui_fitted_button(button, text, face, (on && lit) ? (tRgb)RGB_BLACK : (tRgb)RGB_PANEL_OFF_TEXT);
+        } else if (c->kind == eSynthLibControlChoice) {
+            synthlib_panel_ui_fitted_button(button, text, synthlib_button_held(pc) ? synthlib_button_held_colour(colour) : colour, (tRgb)RGB_BLACK);
+        } else {
+            if ((c->paramId < SYNTHLIB_PANEL_UI_MAX_PARAMS) && (gUnityStep[c->paramId] > 0) && (shown == gUnityStep[c->paramId])) {
+                colour = (tRgb)UNITY_COLOUR;   // notes §12
+            }
+            render_dial(mainArea, pc->dial, (uint32_t)shown, (uint32_t)steps_of(c) + 1u, 0, colour);
+
+            if (gUi->hooks.drawDial != NULL) {
+                gUi->hooks.drawDial(user, c->paramId, pc->dial, shown, (uint32_t)steps_of(c) + 1u, colour);
+            }
+            set_rgb_colour(lit ? (tRgb)RGB_WHITE : (tRgb)RGB_GREY_5);
+            fitted_text(pc->x, pc->dial.coord.y + DIAL_SIZE + 6.0, text);
+        }
+    }
+
+    if (gUi->hooks.drawAfter != NULL) {
+        gUi->hooks.drawAfter(user);
+    }
+    render_menu_bar(menu_bar(), synthlib_panel_ui_menu_bar_rect());
+
+    if (gUi->tick != NULL) {
+        gUi->tick();
+    }
+    synthlib_popups_tick();
+    synthlib_popups_render();  // menus and dialogues, front-most last
+    render_backend_flush();
+}
+
+// ---- Input --------------------------------------------------------------------------------------------------
+
+static const tPlaced * hit(double x, double y) {
+    for (uint32_t i = 0; i < gPlacedCount; i++) {
+        tPlaced * pc = &gPlaced[i];
+
+        if ((x >= pc->x) && (x < pc->x + pc->w) && (y >= pc->dial.coord.y - 16.0) && (y < pc->dial.coord.y + DIAL_SIZE + 20.0)) {
+            return pc;
+        }
+    }
+
+    return NULL;
+}
+
+// notes §13: a list of up to 32 in columns of 8; a longer one of short entries in 16 narrow columns, of long
+// ones in columns of 22
+static void open_list(tRectangle under, const char *const * names, int steps, uint32_t fixedColumns, double fixedCellW, tCoord pressAt) {
+    int      count   = 0;
+    double   widest  = 0.0;
+
+    while ((count <= steps) && (count < MENU_MAX) && (names[count] != NULL)) {
+        widest = fmax(widest, get_text_width(names[count], STANDARD_TEXT_HEIGHT, eNoCache) + (2.0 * MENU_TEXT_PAD));
+        count++;
+    }
+
+    for (int i = 0; i < count; i++) {
+        gMenuItems[i] = (tMenuItem){
+            .label = names[i], .colour = (tRgb)MENU_BG, .action = menu_action, .param = (uint32_t)i
+        };
+    }
+
+    gMenuItems[count] = (tMenuItem){
+        .label = NULL, .action = NULL
+    };
+    gMenuChoice       = -1;
+    uint32_t columns = (uint32_t)((count + MENU_ROWS_PER_COLUMN - 1) / MENU_ROWS_PER_COLUMN);
+    double   cellW   = MENU_CELL_W;
+
+    if ((count > MENU_LONG) && (widest <= MENU_NARROW_W)) {
+        columns = MENU_LONG_COLUMNS;
+        cellW   = MENU_NARROW_W;
+    } else if (count > MENU_LONG) {
+        columns = (uint32_t)((count + MENU_ROWS_LONG - 1) / MENU_ROWS_LONG);
+        cellW   = fmax(MENU_CELL_W_LONG, widest);
+    }
+
+    if (fixedColumns > 0) {
+        columns = fixedColumns;
+        cellW   = fixedCellW;
+    }
+    open_context_menu(below_rect(under), gMenuItems, columns, cellW);
+    gOpeningClick     = true;
+    gOpeningAt        = pressAt;
+}
+
+static void open_value_menu(const tPlaced * pc, tCoord pressAt) {
+    gMenuChosen = NULL;
+    gMenuFor    = pc->control;
+    open_list(pc->dial, names_of(pc->control), steps_of(pc->control), 0, 0.0, pressAt);
+}
+
+void synthlib_panel_ui_open_menu(tRectangle under, const char *const * names, int count, uint32_t columns, double cellWidth,
+                                 void (*chosen)(void * user, int index), tCoord pressAt) {
+    gMenuFor    = NULL;
+    gMenuChosen = chosen;
+    open_list(under, names, count - 1, columns, cellWidth, pressAt);
+}
+
+// A press opens a list's menu, flips nothing yet (an Off/On flips on its release), resets a double-clicked dial,
+// or grabs a dial; true when it grabbed one, so the view holds the pointer
+bool synthlib_panel_ui_press(void * user, double x, double y) {
+    // the popups first: a dialogue takes every press, a menu the presses on it, the menu bar its own; a press
+    // anywhere else while a menu is open only closes it
+    if (synthlib_popups_dispatch_click((tCoord){x, y}, mouseButtonLeftDown)) {
+        return false;
+    }
+
+    if (gContextMenu.active) {
+        close_context_menu();
+        gMenuFor = NULL;
+        return false;
+    }
+    gUser = user;
+
+    if ((gUi->hooks.press != NULL) && gUi->hooks.press(user, (tCoord){x, y})) {
+        return false;
+    }
+
+    for (uint32_t p = 0; (gUi->pages != NULL) && (p < gUi->pageCount) && (p < MAX_PAGES); p++) {
+        if (within_rectangle((tCoord){x, y}, draw_button_bounds(gTabs[p]))) {
+            synthlib_button_press(&gTabs[p]);
+            return false;
+        }
+    }
+
+    layout();
+    int                    point = -1;
+    const tPlacedSection * env   = envelope_at((tCoord){x, y}, &point);
+
+    if (env != NULL) {   // notes §10: the point follows the pointer, which stays in view
+        gEnvGrabbed = env;
+        gEnvPoint   = point;
+        gEnvGrabAt  = (tCoord){
+            x, y
+        };
+        return true;
+    }
+    const tPlaced *        pc    = hit(x, y);
+
+    if (pc == NULL) {
+        return false;
+    }
+
+    if (gUi->dimmedRefusesEdits && !control_lit(pc)) {
+        return false;   // notes §3: greyed, it does nothing in this mode
+    }
+
+    if (pc->control->kind == eSynthLibControlCustom) {   // notes §14
+        if (gUi->hooks.pressControl != NULL) {
+            (void)gUi->hooks.pressControl(user, pc->control, pc->x, pc->w, pc->dial, (tCoord){x, y});
+        }
+        return false;
+    }
+
+    if (is_toggle(pc->control)) {   // flips on the release
+        synthlib_button_press(pc);
+        return false;
+    }
+
+    if (pc->control->kind == eSynthLibControlChoice) {
+        open_value_menu(pc, (tCoord){x, y});
+        return false;
+    }
+    uint32_t id = pc->control->paramId;
+
+    if (double_clicked(pc->control) && (id < SYNTHLIB_PANEL_UI_MAX_PARAMS) && gHasDefault[id]) {   // notes §1
+        edited(user, id, gDefault[id]);
+        return false;
+    }
+    gGrabbed   = pc->control;
+    gGrabValue = value_of(id);
+    gGrabDial  = pc->dial;
+    return true;
+}
+
+void synthlib_panel_ui_drag_by(void * user, double dx, double dy) {
+    double move = (gDialMode == eDialModeHorizontal) ? dx : -dy;   // up or right raises it
+
+    if (shift_modifier_held()) {
+        move *= DRAG_FINE;   // notes §2
+    }
+
+    if (gGrabbed == NULL) {
+        return;
+    }
+    gGrabValue = fmin(1.0, fmax(0.0, gGrabValue + (move / DRAG_PIXELS)));
+    edited(user, gGrabbed->paramId, gGrabValue);
+}
+
+bool synthlib_panel_ui_keeps_pointer(void * user) {
+    (void)user;
+    return (gDialMode == eDialModeRotary) || (gEnvGrabbed != NULL);
+}
+
+// Rotary: the pointer stays, and the dial takes its angle
+void synthlib_panel_ui_drag_to(void * user, double x, double y) {
+    if (gEnvGrabbed != NULL) {   // notes §10
+        tEnvEdit edits[2];
+        int      n = synthlib_envelope_drag(gEnvGrabbed->envelope, gEnvGrabbed->section->envelope, &gEnvValues, gEnvPoint, gEnvGrabAt,
+                                            (tCoord){x, y}, shift_modifier_held(), edits);
+
+        for (int i = 0; i < n; i++) {
+            edited(user, edits[i].paramId, edits[i].normalized);
+        }
+
+        return;
+    }
+
+    if ((gGrabbed == NULL) || (steps_of(gGrabbed) <= 0)) {
+        return;
+    }
+    uint32_t range = (uint32_t)steps_of(gGrabbed) + 1;
+
+    gGrabValue = (double)angle_to_value(calculate_mouse_angle((tCoord){x, y}, gGrabDial), range) / (double)steps_of(gGrabbed);
+    edited(user, gGrabbed->paramId, gGrabValue);
+}
+
+// A release ends a drag, and is where a menu's choice is taken (the press opened it, the release on an item picks)
+void synthlib_panel_ui_release(void * user, double x, double y) {
+    gGrabbed    = NULL;
+    gMenuChoice = -1;
+    gEnvGrabbed = NULL;
+    gEnvPoint   = -1;
+
+    // an Off/On button flips if the release lands on it (buttonPress.h §1)
+    const void * held = synthlib_button_release();
+
+    if (held != NULL) {
+        for (uint32_t p = 0; (gUi->pages != NULL) && (p < gUi->pageCount) && (p < MAX_PAGES); p++) {
+            if (synthlib_button_clicked(held, &gTabs[p], draw_button_bounds(gTabs[p]), (tCoord){x, y})) {
+                show_page(p);
+                return;
+            }
+        }
+
+        if ((gUi->hooks.release != NULL) && gUi->hooks.release(user, held, (tCoord){x, y})) {
+            return;
+        }
+
+        for (uint32_t i = 0; i < gPlacedCount; i++) {
+            const tPlaced * pc = &gPlaced[i];
+
+            if ((held == pc) && (hit(x, y) == pc)) {
+                edited(user, pc->control->paramId, (value_of(pc->control->paramId) >= 0.5) ? 0.0 : 1.0);
+            }
+        }
+
+        return;
+    }
+
+    // the release of the click that opened a menu is not a choice, even where the menu opened under the pointer
+    if (gOpeningClick) {
+        gOpeningClick = false;
+
+        if (gContextMenu.active && (fabs(x - gOpeningAt.x) <= OPENING_RELEASE_SLOP) && (fabs(y - gOpeningAt.y) <= OPENING_RELEASE_SLOP)) {
+            return;
+        }
+    }
+
+    if (synthlib_popups_dispatch_click((tCoord){x, y}, mouseButtonLeftUp) && (gMenuChoice >= 0) && (gMenuFor != NULL)) {
+        edited(user, gMenuFor->paramId, (double)gMenuChoice / steps_of(gMenuFor));
+    } else if ((gMenuChoice >= 0) && (gMenuChosen != NULL)) {   // notes §14: chosen in a product's own list
+        gMenuChosen(user, gMenuChoice);
+        gMenuChosen = NULL;
+    }
+
+    if (!gContextMenu.active) {
+        gMenuFor    = NULL;
+        gMenuChosen = NULL;
+    }
+}
+
+void synthlib_panel_ui_scroll(void * user, double x, double y, double dy) {
+    (void)user;
+    (void)x;
+    (void)y;
+
+    if (!synthlib_popups_dispatch_scroll(-dy / 20.0) && gContextMenu.active) {
+        context_menu_scroll(dy / 20.0);
+    }
+}
+
+bool synthlib_panel_ui_key(void * user, int glfwKey, unsigned int codepoint, bool isRepeat) {
+    int action = isRepeat ? GLFW_REPEAT : GLFW_PRESS;
+
+    if ((glfwKey == GLFW_KEY_ESCAPE) && gContextMenu.active && !synthlib_popups_modal_active()) {
+        close_context_menu();
+        gMenuFor = NULL;
+        return true;
+    }
+
+    if (!synthlib_popups_modal_active() && !gContextMenu.active && (gUi->hooks.key != NULL) && gUi->hooks.key(user, glfwKey, codepoint)) {
+        return true;
+    }
+
+    if (glfwKey != GLFW_KEY_UNKNOWN) {
+        return synthlib_popups_dispatch_key(glfwKey, 0, action);
+    }
+    return (codepoint >= 0x20u) && (codepoint != 0x7Fu) && synthlib_popups_dispatch_char(codepoint);
+}

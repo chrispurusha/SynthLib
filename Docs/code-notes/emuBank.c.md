@@ -109,3 +109,11 @@ opcode's value runs to the end of its line or to the next opcode or header, so a
 
 Checked (2026-11-21) on a library of 547 instruments (50,398 regions, 25,198 24-bit stereo WAVs): every instrument
 loads with every region; velocity layers, one-shot and per-region volume heard right through UltraAlike's voices.
+
+## 10. An EOS voice's filter, filter envelope and patch cords (2026-12-13)
+Each EOS voice header holds its filter at 0x38 (E-mu's filter id, a spare byte, the frequency 0..255, the Q 0..127),
+its filter envelope at 0x7a laid out as the amplifier envelope at 0x6c but with signed levels (-127..127, shown as
+-100..100 %), and 18 patch cords at 0xbc, four bytes each: source, destination, a signed amount (-127..127, shown as
+-100..100 %) and a spare byte. They are handed on as the bank stores them, E-mu's own numbers; what a filter id, a
+source or a destination means is the player's business. Emulator X banks and SFZ instruments carry none yet
+(`filter.present` false, cords empty).

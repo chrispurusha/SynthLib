@@ -51,19 +51,39 @@ typedef struct {
     bool  seconds;                 // notes §9: an SFZ's - time[0] attack, [1] hold, [2] decay, [4] release in seconds, level[2] the sustain
 } tEmuEnvelope;
 
+#define EMU_CORDS    (18)        // notes §10
+
+// notes §10: a voice's filter as the bank stores it - E-mu's own numbers, interpreted by the player
+typedef struct {
+    bool    present;   // false for a bank format that holds none (Emulator X, SFZ for now)
+    uint8_t type;      // E-mu's filter id (0x00 4-pole, 0x01 2-pole, 0x02 6-pole lowpass ...)
+    uint8_t freq;      // 0..255
+    uint8_t q;         // 0..127
+} tEmuFilter;
+
+// notes §10: a patch cord - a modulation source to a destination by an amount, E-mu's numbering
+typedef struct {
+    uint8_t source;
+    uint8_t destination;
+    int8_t  amount;    // -127..127, shown as -100..100 %
+} tEmuCord;
+
 // notes §2: a sample mapped to keys and velocities
 typedef struct {
     const tEmuSample * sample;   // owned by the bank
     int32_t            rootNote;
     int32_t            keyLow, keyHigh;
     int32_t            velLow, velHigh;
-    uint32_t           voice;    // the preset's voice it belongs to, from 0
-    double             tune;     // notes §8: semitones added on top of the root key (an E4B zone's and voice's tuning)
-    double             volume;   // notes §9: dB, the zone's level (0 = as recorded)
-    double             pan;      // -1..1
-    bool               oneShot;  // notes §9: plays to its end whatever the key does
-    bool               release;  // notes §9: an SFZ's trigger=release - sounds when the key is let go, not when struck
-    tEmuEnvelope       amp;      // notes §5: its voice's amplifier envelope
+    uint32_t           voice;           // the preset's voice it belongs to, from 0
+    double             tune;            // notes §8: semitones added on top of the root key (an E4B zone's and voice's tuning)
+    double             volume;          // notes §9: dB, the zone's level (0 = as recorded)
+    double             pan;             // -1..1
+    bool               oneShot;         // notes §9: plays to its end whatever the key does
+    bool               release;         // notes §9: an SFZ's trigger=release - sounds when the key is let go, not when struck
+    tEmuEnvelope       amp;             // notes §5: its voice's amplifier envelope
+    tEmuFilter         filter;          // notes §10: its voice's filter
+    tEmuEnvelope       filterEnv;       // notes §10: levels -100..100 percent
+    tEmuCord           cord[EMU_CORDS]; // notes §10
 } tEmuZone;
 
 typedef struct {
