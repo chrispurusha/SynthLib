@@ -36,8 +36,11 @@ the bank, shared by every preset and zone that uses them, and freed with the ban
 A voice holds three `E5Ev` chunks before its zones - the amplifier's first, then the filter's and the auxiliary
 envelope's, as on the E4. Each is 64 bytes: a 10-byte header (version 2), then six stages of 9 bytes, a big-endian
 float time in seconds, a float level in percent and a byte - Attack 1 and 2, Decay 1 and 2, Release 1 and 2. All
-1,549 distinct envelopes in one 11-bank set read this way. Only the amplifier's is kept so far, on each zone; the
-header's other bytes and each stage's byte are not known.
+1,549 distinct envelopes in one 11-bank set read this way. All three are kept on each zone (since 2026-12-13; the
+amplifier's alone before). The second differs from the first where a filter's would - a piano's closing faster than
+it fades - which is why it is taken as the filter's; that, and whether its levels can go below zero (none seen in
+115 presets across 40 banks), are not confirmed against Emulator X. The header's other bytes and each stage's byte
+are not known.
 
 ## 6. A bank folder
 Emulator X keeps each bank as a folder with the bank's own name - `Name.exb/` holding `Name.exb` and `SamplePool/` -
@@ -114,6 +117,10 @@ loads with every region; velocity layers, one-shot and per-region volume heard r
 Each EOS voice header holds its filter at 0x38 (E-mu's filter id, a spare byte, the frequency 0..255, the Q 0..127),
 its filter envelope at 0x7a laid out as the amplifier envelope at 0x6c but with signed levels (-127..127, shown as
 -100..100 %), and 18 patch cords at 0xbc, four bytes each: source, destination, a signed amount (-127..127, shown as
--100..100 %) and a spare byte. They are handed on as the bank stores them, E-mu's own numbers; what a filter id, a
+-100..100 %) and a spare byte; and two LFOs at 0x96 and 0x9e, five bytes each: rate 0..127, shape (-1 random),
+delay 0..127, variation 0..100 % and free-run (0 restarts with each note). They are handed on as the bank stores them, E-mu's own numbers; what a filter id, a
 source or a destination means is the player's business. Emulator X banks and SFZ instruments carry none yet
 (`filter.present` false, cords empty).
+
+The auxiliary envelope sits at 0x88, laid out as the filter envelope (signed levels), and the two lag processors'
+amounts at 0xa5 and 0xa7 (0 none); `tEmuZone.auxEnv` and `.lag[]` carry them (2026-12-13).

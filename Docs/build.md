@@ -137,5 +137,5 @@ host with audio, MIDI in, the computer keyboard and both DPI modes (`Docs/code-n
 else). It is not in `libSynthLib.a`: it needs the MPC plug-in SDK's `framework/mpc_vst2_abi.h` on the include
 path and compiles to nothing without it. A product builds for the MPC with its own script, compiling the few
 SynthLib files it needs from source with the SDK's zig, for `arm-linux-gnueabihf.2.31` (Cortex-A17) and
-`aarch64-linux-gnu.2.31` (Cortex-A55), with `SYNTHLIB_NO_EDITOR` defined. AllAlike's `tools/do-mpc` does this for
+`aarch64-linux-gnu.2.31` (Cortex-A55), with `SYNTHLIB_NO_EDITOR` defined. AllAlike's `do-mpc` does this for
 any of its products (TiAlike and Pulse2Alike so far), reading the sources from each product's `do-plugin`.

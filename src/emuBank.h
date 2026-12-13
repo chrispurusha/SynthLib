@@ -61,6 +61,16 @@ typedef struct {
     uint8_t q;         // 0..127
 } tEmuFilter;
 
+// notes §10: one of a voice's two LFOs as the bank stores it, E-mu's own numbers
+typedef struct {
+    bool    present;
+    uint8_t rate;        // 0..127
+    int8_t  shape;       // E-mu's shape number, -1 random
+    uint8_t delay;       // 0..127
+    uint8_t variation;   // 0..100 %
+    bool    freeRun;     // false: each note starts it again
+} tEmuLfo;
+
 // notes §10: a patch cord - a modulation source to a destination by an amount, E-mu's numbering
 typedef struct {
     uint8_t source;
@@ -83,7 +93,10 @@ typedef struct {
     tEmuEnvelope       amp;             // notes §5: its voice's amplifier envelope
     tEmuFilter         filter;          // notes §10: its voice's filter
     tEmuEnvelope       filterEnv;       // notes §10: levels -100..100 percent
+    tEmuEnvelope       auxEnv;          // notes §10: the auxiliary envelope, as the filter's
+    uint8_t            lag[2];          // notes §10: the two lag processors' amounts, 0 none
     tEmuCord           cord[EMU_CORDS]; // notes §10
+    tEmuLfo            lfo[2];          // notes §10
 } tEmuZone;
 
 typedef struct {

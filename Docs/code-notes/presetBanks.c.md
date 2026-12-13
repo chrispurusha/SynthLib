@@ -44,5 +44,5 @@ Move Later, Move to First, Move to Last and Remove Bank; the moves a bank cannot
 confirms, naming the bank and its first sound. The flyout is rebuilt each time it opens, so it follows the file.
 
 The menus and confirms are `presetBanksMenu.c`, apart from the store, so a build with no editor (the MPC's,
-AllAlike's `tools/do-mpc`) links `presetBanks.c` alone. `presetBanksPrivate.h` is the store's insides, for those two
+AllAlike's `do-mpc`) links `presetBanks.c` alone. `presetBanksPrivate.h` is the store's insides, for those two
 files only.

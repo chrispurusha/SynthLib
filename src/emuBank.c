@@ -217,7 +217,7 @@ typedef struct {
     uint32_t     voice;
     uint32_t     windows;       // ETW chunks seen since the voice or zone began
     uint32_t     envelopes;     // E5Ev chunks seen in the voice
-    tEmuEnvelope amp;           // notes §5: the voice's first
+    tEmuEnvelope env[3];        // notes §5: the amplifier's, the filter's and the auxiliary envelope, in that order
 
     bool         inZones;
     bool         started;       // a voice seen yet
@@ -242,23 +242,25 @@ static void walk_zone(tWalk * w, const uint8_t * z, uint32_t length) {
     uint32_t           number = (length > ZHDR_ROOT) ? (((uint32_t)z[ZHDR_SAMPLE] << 8) | z[ZHDR_SAMPLE + 1]) : 0u;
     const tEmuSample * sample = ((number > 0u) && (number <= MAX_SAMPLES)) ? pool_sample(w->bank, number) : NULL;
 
-    w->zone        = -1;
+    w->zone         = -1;
 
     if ((sample == NULL) || (preset->zoneCount >= EMU_BANK_MAX_ZONES)) {
         return;
     }
     tEmuZone *         zone   = &preset->zone[preset->zoneCount++];
 
-    zone->sample   = sample;
-    zone->rootNote = z[ZHDR_ROOT];
-    zone->keyLow   = w->voiceKey[0];
-    zone->keyHigh  = w->voiceKey[1];
-    zone->velLow   = w->voiceVel[0];
-    zone->velHigh  = w->voiceVel[1];
-    zone->voice    = w->voice;
-    zone->amp      = w->amp;
-    w->zone        = (int32_t)(preset->zoneCount - 1u);
-    w->windows     = 0;
+    zone->sample    = sample;
+    zone->rootNote  = z[ZHDR_ROOT];
+    zone->keyLow    = w->voiceKey[0];
+    zone->keyHigh   = w->voiceKey[1];
+    zone->velLow    = w->voiceVel[0];
+    zone->velHigh   = w->voiceVel[1];
+    zone->voice     = w->voice;
+    zone->amp       = w->env[0];
+    zone->filterEnv = w->env[1];
+    zone->auxEnv    = w->env[2];
+    w->zone         = (int32_t)(preset->zoneCount - 1u);
+    w->windows      = 0;
 }
 
 // notes §2: a voice's first two windows are its keys and velocities; a zone's narrow them
@@ -287,17 +289,20 @@ static void walk(tWalk * w, const uint8_t * d, uint32_t from, uint32_t to) {
             w->windows     = 0;
             w->zone        = -1;
             w->envelopes   = 0;
-            memset(&w->amp, 0, sizeof(w->amp));
+            memset(w->env, 0, sizeof(w->env));
             walk(w, d, p + 8u, p + 8u + n);
         } else if ((memcmp(d + p, "E5Ev", 4) == 0) && (n >= (E5EV_STAGES_AT + (EMU_ENV_STAGES * E5EV_STAGE_BYTES)))) {
-            if (w->envelopes++ == 0u) {   // notes §5: the amplifier's comes first
-                w->amp.present = true;
+            if (w->envelopes < 3u) {   // notes §5: the amplifier's first, then the filter's and the auxiliary
+                tEmuEnvelope * e = &w->env[w->envelopes];
+
+                e->present = true;
 
                 for (uint32_t s = 0; s < EMU_ENV_STAGES; s++) {
-                    w->amp.time[s]  = read_f32_be(body + E5EV_STAGES_AT + (s * E5EV_STAGE_BYTES));
-                    w->amp.level[s] = read_f32_be(body + E5EV_STAGES_AT + (s * E5EV_STAGE_BYTES) + 4u);
+                    e->time[s]  = read_f32_be(body + E5EV_STAGES_AT + (s * E5EV_STAGE_BYTES));
+                    e->level[s] = read_f32_be(body + E5EV_STAGES_AT + (s * E5EV_STAGE_BYTES) + 4u);
                 }
             }
+            w->envelopes++;
         } else if (memcmp(d + p, "Zhdr", 4) == 0) {
             walk_zone(w, body, n);
         } else if ((memcmp(d + p, "ETW ", 4) == 0) && (n > ETW_HIGH)) {
@@ -372,6 +377,10 @@ static void preset_name(const uint8_t * body, uint32_t length, uint32_t number, 
 #define E4_VOICE_AMP_ENV       (0x6c)  // six stages of a rate and a level, bytes
 #define E4_VOICE_FILTER        (0x38)  // notes §10: type, then a spare byte, frequency, Q
 #define E4_VOICE_FILTER_ENV    (0x7a)  // notes §10: as the amplifier's, the levels signed
+#define E4_VOICE_AUX_ENV       (0x88)  // notes §10: as the filter envelope
+#define E4_VOICE_LAGS          (0xa5)  // notes §10: lag 0, a spare byte, lag 1
+#define E4_VOICE_LFO1          (0x96)  // notes §10: rate, shape, delay, variation, free-run; LFO 2 at 0x9e
+#define E4_VOICE_LFO2          (0x9e)
 #define E4_VOICE_CORDS         (0xbc)  // notes §10: 18 of source, destination, amount and a spare byte
 #define E4_ZONE_SAMPLE         (0x08)
 #define E4_ZONE_FINE           (0x0a)  // 1/64 semitone, big-endian signed
@@ -483,7 +492,7 @@ static void e4_preset(tEmuBank * bank, const uint8_t * body, uint32_t length, tE
         const uint8_t * vh     = body + pos;
         uint32_t        size   = read_u16_be(vh);
         uint32_t        zones  = vh[2];
-        tEmuEnvelope    amp = {.present = true}, filterEnv = {.present = true};
+        tEmuEnvelope    amp = {.present = true}, filterEnv = {.present = true}, auxEnv = {.present = true};
         tEmuFilter      filter = {true, vh[E4_VOICE_FILTER], vh[E4_VOICE_FILTER + 2], vh[E4_VOICE_FILTER + 3]};
         tEmuCord        cord[EMU_CORDS];
 
@@ -502,6 +511,9 @@ static void e4_preset(tEmuBank * bank, const uint8_t * body, uint32_t length, tE
             filterEnv.time[k]  = (float)(vh[E4_VOICE_FILTER_ENV + (2 * k)] / E4_RATE_SCALE);
             filterEnv.level[k] = (float)(round(fabs((double)(int8_t)vh[E4_VOICE_FILTER_ENV + (2 * k) + 1]) * 100.0 / 127.0)
                                          * (((int8_t)vh[E4_VOICE_FILTER_ENV + (2 * k) + 1] < 0) ? -1.0 : 1.0));
+            auxEnv.time[k]     = (float)(vh[E4_VOICE_AUX_ENV + (2 * k)] / E4_RATE_SCALE);
+            auxEnv.level[k]    = (float)(round(fabs((double)(int8_t)vh[E4_VOICE_AUX_ENV + (2 * k) + 1]) * 100.0 / 127.0)
+                                         * (((int8_t)vh[E4_VOICE_AUX_ENV + (2 * k) + 1] < 0) ? -1.0 : 1.0));
         }
 
         for (uint32_t z = 0; (z < zones) && (out->zoneCount < EMU_BANK_MAX_ZONES); z++) {
@@ -530,6 +542,18 @@ static void e4_preset(tEmuBank * bank, const uint8_t * body, uint32_t length, tE
             zone->amp       = amp;
             zone->filter    = filter;
             zone->filterEnv = filterEnv;
+            zone->auxEnv    = auxEnv;
+            zone->lag[0]    = vh[E4_VOICE_LAGS];
+            zone->lag[1]    = vh[E4_VOICE_LAGS + 2];
+
+            for (int l = 0; l < 2; l++) {
+                const uint8_t * lb = vh + ((l == 0) ? E4_VOICE_LFO1 : E4_VOICE_LFO2);
+
+                zone->lfo[l] = (tEmuLfo){
+                    true, lb[0], (int8_t)lb[1], lb[2], lb[3], lb[4] != 0
+                };
+            }
+
             memcpy(zone->cord, cord, sizeof(cord));
         }
 
