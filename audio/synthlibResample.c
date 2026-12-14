@@ -108,6 +108,9 @@ void synthlib_resample_reset(tSynthLibResampler * r) {
 }
 
 uint32_t synthlib_resample_needed(const tSynthLibResampler * r, uint32_t outFrames) {
+    if (r->passes) {   // notes §3: one in for one out
+        return outFrames;
+    }
     double   phase = r->phase;
     uint32_t total = 0;
 
