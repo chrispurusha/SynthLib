@@ -15,8 +15,8 @@ before its zone list, the first two `ETW` windows are its key and velocity range
 Its `LIST E5ZL` holds zones: a `Zhdr` - the sample number (u16 at 4, 1-based, the `SLnnn` of its file) and the root
 key (byte 10) - and windows of its own that narrow the voice's. Only presets holding zones are counted; a bank also
 carries empty ones that play nothing. A preset's name is the UTF-16 string 12 bytes into its `Phdr`, kept as ASCII
-(non-ASCII becomes "?"), trailing spaces cut. A voice's tuning, level, pan, envelopes, filter, LFOs and cords are
-not read yet.
+(non-ASCII becomes "?"), trailing spaces cut. A voice's envelopes (§5), filter and tuning (§11) are read;
+its level, pan, LFOs and cords are not.
 
 ## 3. Samples
 A sample (`E5S1`): offsets in its header count from 2 bytes into the chunk - eight little-endian u32 at 0x48: start
@@ -124,3 +124,21 @@ source or a destination means is the player's business. Emulator X banks and SFZ
 
 The auxiliary envelope sits at 0x88, laid out as the filter envelope (signed levels), and the two lag processors'
 amounts at 0xa5 and 0xa7 (0 none); `tEmuZone.auxEnv` and `.lag[]` carry them (2026-12-13).
+
+## 11. An Emulator X voice's filter and tuning (2026-12-14)
+Found by comparing 3,355 Emulator X banks with the E4B banks holding the same presets. Every chunk of a voice starts
+with a 4-byte version. A voice (`E5V1`) holds `Vhdr`, `E5Vs`, `E5MP`, its windows, `E5Oc` (tuning), `E5Am`, `E5Fl`
+(filter), its three envelopes (§5), two `E5LF` (LFOs) and a list of 36 `E5Cd` (cords), then its zones.
+- `E5Fl`: byte 4 the type, 0x7F for none; then the cutoff as a float 0..1. The banks converted from E4 keep only
+  whether a filter is on and its cutoff: every type became 1, and the float after the cutoff (Q, presumably) is 0. An
+  "on" filter is read as the E4's 2-pole lowpass (type 1 came mostly from E4 2-pole voices), and the cutoff turned
+  into an E4 frequency through the values that pair exactly (0.0905 = 0, 0.2505 = 50, 0.4072 = 100, 0.5843 = 150,
+  0.7523 = 200), straight between them and beyond. Approximate: Emulator X's own filters are not E4 ones.
+- `E5Oc`: the coarse tuning, signed semitones, at byte 14; the fine, cents as a float, at 16 (an E4 tuning of
+  +0.422 semitones is 42 cents here). Read into the zone's tune.
+- `E5Cd`: source, destination (EOS numbering), amount in percent as a float. Not read: in every converted bank they
+  are the same default set, whose velocity-to-level cord at 100% would take 47 dB off a velocity-64 note under the
+  E4's law - Emulator X evidently scales it otherwise, and that law is not known.
+- `E5Am` (8 bytes: a float, then a signed byte) and `E5LF` (a rate in Hz as a float, a shape) are not read: neither
+  agrees reliably with the E4B voices it was converted from.
+

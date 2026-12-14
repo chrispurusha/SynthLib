@@ -40,6 +40,13 @@
 #define PHDR_NAME           (12)       // UTF-16, from the Phdr tag
 #define E5EV_STAGES_AT      (10)       // notes §5: then six stages of a time and a level, big-endian floats
 #define E5EV_STAGE_BYTES    (9)
+#define E5_VERSION_BYTES    (4)        // notes §11: every chunk of a voice starts with its version
+#define E5FL_TYPE           (4)        // notes §11: 0x7F none, else on; then the cutoff, a float 0..1
+#define E5FL_CUTOFF         (5)
+#define E5FL_NONE           (0x7F)
+#define E4_FILTER_2_POLE    (0x01)     // notes §11: what an .exb "on" plays as
+#define E5OC_COARSE         (14)       // notes §11: semitones, signed
+#define E5OC_FINE           (16)       // cents, a float
 
 struct tEmuBank {
     char                path[2048];
@@ -218,6 +225,9 @@ typedef struct {
     uint32_t     windows;       // ETW chunks seen since the voice or zone began
     uint32_t     envelopes;     // E5Ev chunks seen in the voice
     tEmuEnvelope env[3];        // notes §5: the amplifier's, the filter's and the auxiliary envelope, in that order
+    tEmuFilter   filter;        // notes §11: the voice's
+    double       tune;          // semitones
+    bool         inVoice;
 
     bool         inZones;
     bool         started;       // a voice seen yet
@@ -259,11 +269,27 @@ static void walk_zone(tWalk * w, const uint8_t * z, uint32_t length) {
     zone->amp       = w->env[0];
     zone->filterEnv = w->env[1];
     zone->auxEnv    = w->env[2];
+    zone->filter    = w->filter;
+    zone->tune      = w->tune;
     w->zone         = (int32_t)(preset->zoneCount - 1u);
     w->windows      = 0;
 }
 
 // notes §2: a voice's first two windows are its keys and velocities; a zone's narrow them
+// notes §11: an .exb cutoff (0..1) as an E4 frequency (0..255), through the pairs that match exactly
+static uint8_t exb_cutoff(float cutoff) {
+    static const double kAt[]   = {0.0905, 0.2505, 0.4072, 0.5843, 0.7523};
+    static const double kFreq[] = {0.0, 50.0, 100.0, 150.0, 200.0};
+    int                 k       = 0;
+
+    while ((k < 3) && (cutoff > kAt[k + 1])) {
+        k++;
+    }
+    double              freq    = kFreq[k] + ((cutoff - kAt[k]) * (kFreq[k + 1] - kFreq[k]) / (kAt[k + 1] - kAt[k]));
+
+    return (uint8_t)lround(fmax(0.0, fmin(255.0, freq)));
+}
+
 static void walk(tWalk * w, const uint8_t * d, uint32_t from, uint32_t to) {
     for (uint32_t p = from; (p + 8u) <= to;) {
         uint32_t        n    = read_u32_be(d + p + 4);
@@ -290,7 +316,22 @@ static void walk(tWalk * w, const uint8_t * d, uint32_t from, uint32_t to) {
             w->zone        = -1;
             w->envelopes   = 0;
             memset(w->env, 0, sizeof(w->env));
+            memset(&w->filter, 0, sizeof(w->filter));
+            w->tune        = 0.0;
+            w->inVoice     = true;
             walk(w, d, p + 8u, p + 8u + n);
+            w->inVoice     = false;
+        } else if (w->inVoice && (memcmp(d + p, "E5Fl", 4) == 0) && (n >= (E5FL_CUTOFF + 4u))) {
+            bool none = body[E5FL_TYPE] == E5FL_NONE;
+
+            w->filter = (tEmuFilter){   // notes §11: what the bank holds of it - on or off, and the cutoff
+                .present = true,
+                .type    = none ? E5FL_NONE : E4_FILTER_2_POLE,
+                .freq    = none ? 255u : exb_cutoff(read_f32_be(body + E5FL_CUTOFF)),
+                .q       = 0,
+            };
+        } else if (w->inVoice && (memcmp(d + p, "E5Oc", 4) == 0) && (n >= (E5OC_FINE + 4u))) {
+            w->tune = (double)(int8_t)body[E5OC_COARSE] + (read_f32_be(body + E5OC_FINE) / 100.0);
         } else if ((memcmp(d + p, "E5Ev", 4) == 0) && (n >= (E5EV_STAGES_AT + (EMU_ENV_STAGES * E5EV_STAGE_BYTES)))) {
             if (w->envelopes < 3u) {   // notes §5: the amplifier's first, then the filter's and the auxiliary
                 tEmuEnvelope * e = &w->env[w->envelopes];
