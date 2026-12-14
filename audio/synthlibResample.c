@@ -24,10 +24,13 @@
 
 #include "synthlibResample.h"
 
-#define PHASES        (512u)        // notes §1
-#define HALF_WIDTH    (48u)         // notes §1
-#define PASSBAND      (0.952)       // notes §1
-#define KAISER_BETA   (9.0)
+#define PHASES                          (512u) // notes §1
+#ifndef SYNTHLIB_RESAMPLE_HALF_WIDTH   // notes §2: a build may trade quality for time
+#define SYNTHLIB_RESAMPLE_HALF_WIDTH    (48u)
+#endif
+#define HALF_WIDTH                      (SYNTHLIB_RESAMPLE_HALF_WIDTH) // notes §1
+#define PASSBAND                        (0.952)                        // notes §1
+#define KAISER_BETA                     (9.0)
 
 static double bessel_i0(double x) {
     double sum = 1.0, term = 1.0;
@@ -36,6 +39,7 @@ static double bessel_i0(double x) {
         term *= (x / (2.0 * k)) * (x / (2.0 * k));
         sum  += term;
     }
+
     return sum;
 }
 
@@ -52,13 +56,16 @@ static double kernel(double x, double cutoff, double half) {
 }
 
 bool synthlib_resample_init(tSynthLibResampler * r, double inRate, double outRate) {
-    double down   = (outRate < inRate) ? (outRate / inRate) : 1.0;
+    double down = (outRate < inRate) ? (outRate / inRate) : 1.0;
 
     synthlib_resample_free(r);
     r->step    = inRate / outRate;
+#ifdef SYNTHLIB_RESAMPLE_EQUAL_PASSES   // notes §2
+    r->passes  = (inRate == outRate);
+#endif
     r->half    = (uint32_t)ceil(HALF_WIDTH / down);
     r->width   = r->half * 2u;
-    r->latency = (uint32_t)lround(r->half / r->step);
+    r->latency = r->passes ? 0u : (uint32_t)lround(r->half / r->step);
     r->table   = malloc(sizeof(float) * (PHASES + 1u) * r->width);
     r->ring    = malloc(sizeof(float) * r->width * 2u);
 
@@ -68,9 +75,9 @@ bool synthlib_resample_init(tSynthLibResampler * r, double inRate, double outRat
     }
 
     for (uint32_t p = 0; p <= PHASES; p++) {
-        float  * row  = &r->table[p * r->width];
-        double   sum  = 0.0;
-        double   frac = (double)p / PHASES;
+        float * row  = &r->table[p * r->width];
+        double  sum  = 0.0;
+        double  frac = (double)p / PHASES;
 
         for (uint32_t j = 0; j < r->width; j++) {
             double h = kernel((double)j - (double)r->half + 1.0 - frac, PASSBAND * down, (double)r->half);
@@ -83,6 +90,7 @@ bool synthlib_resample_init(tSynthLibResampler * r, double inRate, double outRat
             row[j] = (float)(row[j] / sum);
         }
     }
+
     synthlib_resample_reset(r);
     return true;
 }
@@ -111,10 +119,16 @@ uint32_t synthlib_resample_needed(const tSynthLibResampler * r, uint32_t outFram
         total += n;
         phase -= n;
     }
+
     return total;
 }
 
 void synthlib_resample_process(tSynthLibResampler * r, const float * in, float * out, uint32_t outFrames) {
+    if (r->passes) {   // notes §2
+        memmove(out, in, outFrames * sizeof(float));
+        return;
+    }
+
     for (uint32_t i = 0; i < outFrames; i++) {
         double        place  = r->phase * PHASES;
         uint32_t      index  = (uint32_t)place;
@@ -127,9 +141,10 @@ void synthlib_resample_process(tSynthLibResampler * r, const float * in, float *
         for (uint32_t j = 0; j < r->width; j++) {
             sum += window[j] * (a[j] + (blend * (b[j] - a[j])));
         }
+
         out[i]    = sum;
         r->phase += r->step;
-        uint32_t n = (uint32_t)r->phase;
+        uint32_t      n      = (uint32_t)r->phase;
 
         r->phase -= n;
 

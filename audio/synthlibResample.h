@@ -36,8 +36,9 @@ typedef struct {
     uint32_t width;     // half * 2
     uint32_t write;     // the ring's next slot
     uint32_t latency;   // in output samples
-    float  * table;     // one row of width per phase
-    float  * ring;      // width doubled, so a window is always contiguous
+    float *  table;     // one row of width per phase
+    float *  ring;      // width doubled, so a window is always contiguous
+    bool     passes;    // notes §2: equal rates, copied, where the build asks for it
 } tSynthLibResampler;
 
 bool synthlib_resample_init(tSynthLibResampler * r, double inRate, double outRate);
