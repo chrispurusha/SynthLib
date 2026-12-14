@@ -3,6 +3,16 @@
 Older sections below describe the per-project submodule and hand-kept source lists, both gone since 2026-10-30:
 one checkout, one build - see `Docs/build.md`.
 
+## Undo and redo, everywhere (owner 2026-12-14)
+
+Every application and plug-in needs undo and redo; only G2Alike has them (`src/undo.c`: patch edits, 32 deep, with
+redo). Build one shared stack here, used by all: entries of before/after values with a label ("Cutoff", "Load
+Preset"), grouped so a drag is one step, Cmd-Z / Shift-Cmd-Z and Edit menu items in `synthlibPanelUi` and the menu
+bar. A plug-in's undo must not fight the host's: a control's edit already goes to the host as begin/perform/end edit
+(the host undoes those), so a plug-in's own stack covers what the host cannot see - samples and banks loaded,
+presets, the plug-in's own state, panel-only settings - and an undo of a control goes back through
+`synthlib_plugin_param_edited()` so the host sees it too. Then move G2Alike's stack onto it.
+
 ## The plug-in contract, second version (2026-09-11), and the sibling ports
 
 `plugin/synthlibPlugin.h` was reworked before GenBridge or MidiSyncTool could
