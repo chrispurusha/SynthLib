@@ -6,6 +6,9 @@ Peak, in dBFS from -48 to 0. It rises at once to any peak and falls at 24 dB a s
 seconds, then follows the reading down. The plug-in's clip lamp stays as it was: the meter shows level, the lamp
 what crossed full scale.
 
+A meter is usually zeroed memory, and zero is 0 dBFS: before 2026-12-15 a panel opened with every meter at full scale,
+falling for a second or so. The first update now starts it from the floor.
+
 ## 2. The drawing
 
 Upright LED segments of 2.5 points in a sunk frame, as the envelope drawing's: green, amber from -12 dB, red from

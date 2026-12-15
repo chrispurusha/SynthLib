@@ -17,3 +17,10 @@ A press that hit nothing leaves no capture, so the matching release falls throug
 coordinate lookup above exactly as it always did — apps that route releases here for widgets
 whose press was consumed elsewhere (before dispatch_click_region was ever reached) keep their
 existing behaviour.
+
+## 3. `tClickRegion.ownsCtx`
+
+Set by register_click_region_copy(): the context lives in the region (ctx.bytes) and userData is
+unused. region_user_data() is the one place that picks between the two, so the query, the press
+and the captured release all hand out the same thing. The union with max_align_t keeps the copy
+aligned for whatever struct the caller casts it back to. See clickRegion.h notes §7.

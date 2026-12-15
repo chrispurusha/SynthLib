@@ -99,7 +99,10 @@ typedef struct {
     tEmuLfo            lfo[2];          // notes §10
 } tEmuZone;
 
+#define EMU_CONTROLLERS    (16)   // notes §13: MIDI A..P
+
 typedef struct {
+    int16_t  controller[EMU_CONTROLLERS];   // notes §13: the preset's initial MIDI A..P, 0..127, -1 none
     uint32_t zoneCount;
     tEmuZone zone[EMU_BANK_MAX_ZONES];
 } tEmuPreset;

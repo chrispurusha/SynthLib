@@ -58,3 +58,8 @@ on the sidebar's thumb drags it; anywhere else the list's thumb is tried. `list_
 so `sidebarDragging` says which of the two it belongs to.
 While either scrollbar is dragged no row lights up under the pointer: a drag wanders sideways over the rows, and lit
 rows read as if they were being chosen (CT, 2026-11-12).
+
+## 7. A filter
+`set_file_browser_filter()` names a function that decides, by file name, which files are listed. Folders are
+always listed, so the user can still move about. The filter stays set until it is changed, so a product that opens
+the browser for different kinds of file sets it each time it opens one. NULL lists everything, which is the default.

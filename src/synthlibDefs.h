@@ -95,6 +95,8 @@ SYNTHLIB_LOG_STATE tSynthLibLogSink gSynthLibLogSink  = NULL;
 // Clickable-rectangle registry (see clickRegion.h) — upper bound on how many
 // regions a single frame can register across every render function combined.
 #define MAX_CLICK_REGIONS           (4096)
+// Largest context register_click_region_copy() will hold inside a region (clickRegion.h notes §7).
+#define CLICK_REGION_CTX_SIZE       (96)
 
 #define RGB_WHITE                   {1.0, 1.0, 1.0}
 #define RGB_BLACK                   {0.0, 0.0, 0.0}

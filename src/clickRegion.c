@@ -22,7 +22,9 @@
 extern "C" {
 #endif
 
+#include <stddef.h>
 #include <stdio.h>
+#include <string.h>
 
 #include "synthlibDefs.h"
 #include "geometry.h"
@@ -33,6 +35,11 @@ typedef struct {
     eClickLayer   layer;
     tClickHandler handler;
     void *        userData;
+    bool          ownsCtx;     // notes §3: userData is ctx below, the region's own copy
+    union {
+        max_align_t   align;
+        unsigned char bytes[CLICK_REGION_CTX_SIZE];
+    } ctx;
 } tClickRegion;
 
 static tClickRegion sRegions[MAX_CLICK_REGIONS];
@@ -96,28 +103,56 @@ static bool clip_rect(tRectangle * rect) {
     return true;
 }
 
-void register_click_region(tRectangle rect, eClickLayer layer, tClickHandler handler, void * userData) {
+static void * region_user_data(tClickRegion * region) {
+    return region->ownsCtx ? (void *)region->ctx.bytes : region->userData;
+}
+
+static tClickRegion * add_region(tRectangle rect, eClickLayer layer, tClickHandler handler) {
     if (sRegionCount >= MAX_CLICK_REGIONS) {
         LOG_WARNING("MAX_CLICK_REGIONS exceeded, dropping region\n");
-        return;
+        return NULL;
     }
 
     // Clipped to the viewport that is currently drawing, if any — see set_click_region_clip(). A
     // widget scrolled out of its pane is not registered at all, which is what stops it being clicked
     // through whatever is drawn over that part of the screen.
     if (!clip_rect(&rect)) {
+        return NULL;
+    }
+    tClickRegion * region = &sRegions[sRegionCount++];
+
+    region->rect     = rect;
+    region->layer    = layer;
+    region->handler  = handler;
+    region->userData = NULL;
+    region->ownsCtx  = false;
+    return region;
+}
+
+void register_click_region(tRectangle rect, eClickLayer layer, tClickHandler handler, void * userData) {
+    tClickRegion * region = add_region(rect, layer, handler);
+
+    if (region != NULL) {
+        region->userData = userData;
+    }
+}
+
+void register_click_region_copy(tRectangle rect, eClickLayer layer, tClickHandler handler, const void * ctx, size_t ctxSize) {
+    if ((ctx == NULL) || (ctxSize > CLICK_REGION_CTX_SIZE)) {
+        LOG_ERROR("click region context of %zu bytes over CLICK_REGION_CTX_SIZE, dropping region\n", ctxSize);
         return;
     }
-    sRegions[sRegionCount].rect     = rect;
-    sRegions[sRegionCount].layer    = layer;
-    sRegions[sRegionCount].handler  = handler;
-    sRegions[sRegionCount].userData = userData;
-    sRegionCount++;
+    tClickRegion * region = add_region(rect, layer, handler);
+
+    if (region != NULL) {
+        region->ownsCtx = true;
+        memcpy(region->ctx.bytes, ctx, ctxSize);
+    }
 }
 
 // The one walk both the query and the dispatch use. Front to back: modal layer first, and within a
 // layer the most recently registered wins, which is registration order = paint order = topmost.
-static const tClickRegion * region_at(tCoord coord, eClickLayer onlyLayer, bool anyLayer) {
+static tClickRegion * region_at(tCoord coord, eClickLayer onlyLayer, bool anyLayer) {
     for (eClickLayer layer = eClickLayerModal; ; layer--) {
         if (anyLayer || (layer == onlyLayer)) {
             for (int32_t i = (int32_t)sRegionCount - 1; i >= 0; i--) {
@@ -144,29 +179,29 @@ bool click_region_capture_rect(tRectangle * rect) {
 }
 
 void * click_region_at(tCoord coord) {
-    const tClickRegion * region = region_at(coord, eClickLayerCanvas, true);
+    tClickRegion * region = region_at(coord, eClickLayerCanvas, true);
 
-    return (region != NULL) ? region->userData : NULL;
+    return (region != NULL) ? region_user_data(region) : NULL;
 }
 
 void * click_region_at_layer(tCoord coord, eClickLayer layer) {
-    const tClickRegion * region = region_at(coord, layer, false);
+    tClickRegion * region = region_at(coord, layer, false);
 
-    return (region != NULL) ? region->userData : NULL;
+    return (region != NULL) ? region_user_data(region) : NULL;
 }
 
 bool dispatch_click_region(tCoord coord, eClickPhase phase) {
     // A captured press owns its release outright — no coordinate lookup, so dragging off the widget
     // (or onto a different one) still delivers to whoever started the gesture.
     if ((phase == eClickRelease) && sCaptureActive) {
-        bool          inside   = within_rectangle(coord, sCapture.rect);
-        tClickHandler handler  = sCapture.handler;
-        void *        userData = sCapture.userData;
+        // A local copy, context included: the handler may re-enter dispatch and re-arm sCapture.
+        tClickRegion  captured = sCapture;
+        bool          inside   = within_rectangle(coord, captured.rect);
 
         // Cleared BEFORE the call: a handler is free to open a modal, trigger a rescan, or otherwise
         // re-enter dispatch, and must not find a stale capture still armed when it does.
         sCaptureActive = false;
-        handler(coord, inside ? eClickRelease : eClickReleaseOutside, userData);
+        captured.handler(coord, inside ? eClickRelease : eClickReleaseOutside, region_user_data(&captured));
         return true;
     }
 
@@ -177,7 +212,7 @@ bool dispatch_click_region(tCoord coord, eClickPhase phase) {
                     sCapture       = sRegions[i];
                     sCaptureActive = true;
                 }
-                sRegions[i].handler(coord, phase, sRegions[i].userData);
+                sRegions[i].handler(coord, phase, region_user_data(&sRegions[i]));
                 return true;
             }
         }

@@ -129,7 +129,7 @@ amounts at 0xa5 and 0xa7 (0 none); `tEmuZone.auxEnv` and `.lag[]` carry them (20
 Found by comparing 3,355 Emulator X banks with the E4B banks holding the same presets. Every chunk of a voice starts
 with a 4-byte version. A voice (`E5V1`) holds `Vhdr`, `E5Vs`, `E5MP`, its windows, `E5Oc` (tuning), `E5Am`, `E5Fl`
 (filter), its three envelopes (§5), two `E5LF` (LFOs) and a list of 36 `E5Cd` (cords), then its zones.
-- `E5Fl`: byte 4 the type, 0x7F for none; then the cutoff as a float 0..1. The banks converted from E4 keep only
+- `E5Fl`: byte 4 the type, 0x7F for none; then the cutoff as a float 0..1 (superseded by §13). The banks converted from E4 keep only
   whether a filter is on and its cutoff: every type became 1, and the float after the cutoff (Q, presumably) is 0. An
   "on" filter is read as the E4's 2-pole lowpass (type 1 came mostly from E4 2-pole voices), and the cutoff turned
   into an E4 frequency through the values that pair exactly (0.0905 = 0, 0.2505 = 50, 0.4072 = 100, 0.5843 = 150,
@@ -142,3 +142,40 @@ with a 4-byte version. A voice (`E5V1`) holds `Vhdr`, `E5Vs`, `E5MP`, its window
 - `E5Am` (8 bytes: a float, then a signed byte) and `E5LF` (a rate in Hz as a float, a shape) are not read: neither
   agrees reliably with the E4B voices it was converted from.
 
+
+## 12. Odd-length chunks without their pad byte (2026-12-15)
+
+IFF pads a chunk of odd length with one byte so the next starts on an even offset, and most banks do. Some do not:
+the large E-mu library bank Mo'Phatt (512 presets) writes most of its odd chunks unpadded and a few padded, so a walk
+that always skipped the pad landed one byte into the next tag after the first preset, and the bank opened with
+"no presets with samples". `next_chunk()` steps over the pad byte unless the next tag starts straight after the
+chunk and not one byte later. A pad byte is zero, never a tag character, so a padded bank walks as before. Over
+5,709 .exb banks only Mo'Phatt was affected.
+
+In Mo'Phatt some multisample voices are windowed to keys their zones lie outside of (a voice at keys 96-127 holding
+zones on 35-61, keys that single-key voices already play): the zone's range becomes empty and it never sounds, which
+is right - without the window every key there would sound twice.
+
+## 13. An Emulator X voice's filter, cords and knobs (2026-12-15)
+Banks programmed in Emulator X itself (E-mu's own libraries of that era, about 1,150 of the owner's .exb banks) carry
+what the converted ones (§11) lost:
+- `E5Fl`: the type byte is E-mu's own filter id (0x00 4-pole, 0x02 6-pole, 0x08 high-pass, 0x10 band-pass, 0x21 swept
+  EQ, 0x41 phaser, 0x83-0xA3 the Z-plane filters ...) and is handed on as it is; the float after the cutoff is the
+  Q over 127.
+- The cutoff float is the filter's frequency in hertz on Emulator X's own scale, so one E4 frequency became a
+  different float for each E4 type. The tables here are the pairs the 3,354 converted banks give (63,281 voices;
+  each frequency of a type became one float, no spread), modal value per frequency, the few mispaired points left
+  out: the 4-pole's (also used for the 6-pole) and the 2-pole's (used for every other type). A float is turned into
+  a frequency by going straight between the table's points, and on past its ends. A converted voice says type 1
+  and plays as the 2-pole it mostly came from; its cutoff now follows the 2-pole's table rather than §11's five
+  points, which were a blend of the two types.
+- `E5Cd`: a voice's cords, source and destination in E-mu's numbering and the amount in percent (x 1.27 for E-mu's
+  -127..127: a converted 6.0 % is an E4B's 8). Every converted voice carries the same seven-cord template at its
+  defaults, replacing the cords of the E4 voice it came from, so those are left unread (`template_cord()`) and the
+  voice keeps the plain path; a voice with any cord outside the template has its first 18 non-empty cords read.
+- `E5IC` (preset level): the preset's initial MIDI A..P values, a byte each, 0xFF none (`tEmuPreset.controller`).
+  The native banks route the front-panel knobs through cords - MIDI A to the filter's frequency at 100 %, B to its
+  Q, and so on - and many leave the cutoff at 0 and open it through A's initial 127, so without these the filter
+  stays shut. E4B and SFZ presets have none yet.
+- `E5LF` holds a rate in hertz and a shape from Emulator X's own list (numbers up to 25, past the E4's); not read,
+  as no reference maps the shapes.

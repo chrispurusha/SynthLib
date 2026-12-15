@@ -98,3 +98,21 @@ stale or disagree, where the press already knew the answer exactly.
 
 Valid only from inside a press handler, which is the only time a capture is armed. Returns false
 otherwise and leaves rect untouched.
+
+## 7. `register_click_region_copy()`
+
+THE REGISTRY HOLDS THE CONTEXT, not the caller (2026-12-15). register_click_region() keeps only the
+userData pointer, so whatever it points at has to outlive the frame - and outlive a press, whose
+capture is handed that pointer again at the release, frames later. G2Alike met that with static
+arrays of contexts indexed [slot][location][module][param] (about 5 MB between seven of them),
+written each frame only to have a stable address to register.
+
+register_click_region_copy() copies up to CLICK_REGION_CTX_SIZE bytes into the region itself, and
+the handler, click_region_at() and click_region_at_layer() are given a pointer to that copy. The
+press capture copies the region whole, context included, so the release gets the bytes the press
+saw even after the regions have been rebuilt. Larger contexts are refused (logged) rather than cut.
+
+What changes for the caller: the pointer is valid until the next clear_click_regions() (or, for a
+captured press, until its release) and NOT across frames, and two registrations of the same
+context give two different pointers - compare a context's contents, never its address. Handlers
+must copy out what they want to keep, as G2Alike's already did.

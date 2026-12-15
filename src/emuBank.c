@@ -44,9 +44,12 @@
 #define E5FL_TYPE           (4)        // notes §11: 0x7F none, else on; then the cutoff, a float 0..1
 #define E5FL_CUTOFF         (5)
 #define E5FL_NONE           (0x7F)
-#define E4_FILTER_2_POLE    (0x01)     // notes §11: what an .exb "on" plays as
 #define E5OC_COARSE         (14)       // notes §11: semitones, signed
 #define E5OC_FINE           (16)       // cents, a float
+#define E5FL_Q              (9)        // notes §13: a float 0..1, Q / 127
+#define E5CD_SOURCE         (4)        // notes §13: then the destination, then the amount in percent as a float
+#define E5CD_AMOUNT         (6)
+#define E5CD_SCALE          (1.27)     // notes §13: percent to E-mu's -127..127
 
 struct tEmuBank {
     char                path[2048];
@@ -222,11 +225,14 @@ typedef struct {
     int32_t      voiceKey[2];
     int32_t      voiceVel[2];
     uint32_t     voice;
-    uint32_t     windows;       // ETW chunks seen since the voice or zone began
-    uint32_t     envelopes;     // E5Ev chunks seen in the voice
-    tEmuEnvelope env[3];        // notes §5: the amplifier's, the filter's and the auxiliary envelope, in that order
-    tEmuFilter   filter;        // notes §11: the voice's
-    double       tune;          // semitones
+    uint32_t     windows;         // ETW chunks seen since the voice or zone began
+    uint32_t     envelopes;       // E5Ev chunks seen in the voice
+    tEmuEnvelope env[3];          // notes §5: the amplifier's, the filter's and the auxiliary envelope, in that order
+    tEmuFilter   filter;          // notes §11: the voice's
+    double       tune;            // semitones
+    tEmuCord     cord[EMU_CORDS]; // notes §13: the voice's own cords, when they are not the converter's template
+    uint32_t     cords;
+    bool         ownCords;
     bool         inVoice;
 
     bool         inZones;
@@ -271,23 +277,74 @@ static void walk_zone(tWalk * w, const uint8_t * z, uint32_t length) {
     zone->auxEnv    = w->env[2];
     zone->filter    = w->filter;
     zone->tune      = w->tune;
+
+    if (w->ownCords) {
+        memcpy(zone->cord, w->cord, sizeof(zone->cord));
+    }
     w->zone         = (int32_t)(preset->zoneCount - 1u);
     w->windows      = 0;
 }
 
 // notes §2: a voice's first two windows are its keys and velocities; a zone's narrow them
-// notes §11: an .exb cutoff (0..1) as an E4 frequency (0..255), through the pairs that match exactly
-static uint8_t exb_cutoff(float cutoff) {
-    static const double kAt[]   = {0.0905, 0.2505, 0.4072, 0.5843, 0.7523};
-    static const double kFreq[] = {0.0, 50.0, 100.0, 150.0, 200.0};
-    int                 k       = 0;
+// notes §13: an .exb cutoff (0..1) as an E4 frequency (0..255) for its filter type, from the banks Emulator X was
+// given converted from E4 ones: each type's frequencies and the floats they became
+static const float   k4PoleCutoffFloat[] = {0.0905f, 0.0996f, 0.1038f, 0.1124f, 0.1241f, 0.1521f, 0.1557f, 0.1594f, 0.1735f, 0.1834f, 0.1952f, 0.2008f, 0.2036f, 0.2109f, 0.2189f, 0.2334f, 0.2415f, 0.2505f, 0.2550f, 0.2595f, 0.2775f, 0.2856f, 0.2888f, 0.2920f, 0.2952f, 0.3047f, 0.3111f, 0.3207f, 0.3239f, 0.3320f, 0.3360f, 0.3398f, 0.3437f, 0.3476f, 0.3514f, 0.3644f, 0.3696f, 0.3740f, 0.3826f, 0.3869f, 0.3912f, 0.3954f, 0.3998f, 0.4037f, 0.4073f, 0.4146f, 0.4183f, 0.4219f, 0.4290f, 0.4353f, 0.4384f, 0.4416f, 0.4447f, 0.4478f, 0.4509f, 0.4589f, 0.4669f, 0.4709f, 0.4816f, 0.4870f, 0.4966f, 0.5013f, 0.5059f, 0.5106f, 0.5153f, 0.5238f, 0.5314f, 0.5390f, 0.5467f, 0.5505f, 0.5543f, 0.5613f, 0.5675f, 0.5738f, 0.5769f, 0.5807f, 0.5882f, 0.5916f, 0.5949f, 0.5982f, 0.6015f, 0.6094f, 0.6136f, 0.6179f, 0.6221f, 0.6263f, 0.6306f, 0.6348f, 0.6391f, 0.6471f, 0.6506f, 0.6541f, 0.6575f, 0.6610f, 0.6645f, 0.6679f, 0.6714f, 0.6781f, 0.6810f, 0.6840f, 0.6869f, 0.6899f, 0.6928f, 0.6986f, 0.7092f, 0.7142f, 0.7193f, 0.7243f, 0.7289f, 0.7333f, 0.7523f, 0.7695f, 0.7850f, 0.7993f, 0.8125f, 0.8247f, 0.8361f, 0.8468f, 0.8568f, 0.8663f, 0.8753f, 0.8837f, 0.8918f, 0.8996f, 0.9070f, 0.9142f, 0.9276f, 0.9400f, 0.9516f, 0.9625f, 0.9727f, 0.9823f, 0.9914f};
+static const uint8_t k4PoleCutoffFreq[]  = {0, 2, 3, 5, 9, 17, 18, 20, 24, 28, 33, 35, 36, 39, 41, 46, 48, 50, 52, 53, 57, 60, 61, 62, 63, 67, 69, 73, 74, 76, 78, 79, 80, 81, 82, 86, 87, 88, 91, 92, 93, 94, 95, 97, 98, 100, 101, 102, 105, 107, 108, 110, 111, 112, 113, 115, 118, 119, 123, 124, 126, 127, 129, 130, 131, 133, 136, 138, 140, 142, 143, 145, 147, 150, 151, 152, 155, 156, 157, 158, 159, 162, 163, 164, 165, 166, 168, 169, 170, 172, 173, 175, 176, 177, 178, 179, 181, 183, 184, 185, 187, 188, 189, 190, 192, 194, 195, 196, 197, 198, 200, 201, 202, 203, 204, 205, 207, 208, 209, 210, 211, 213, 214, 215, 216, 217, 218, 220, 221, 222, 223, 224, 226};
 
-    while ((k < 3) && (cutoff > kAt[k + 1])) {
+static const float   k2PoleCutoffFloat[] = {0.0905f, 0.1325f, 0.1483f, 0.2211f, 0.2488f, 0.2557f, 0.2627f, 0.2640f, 0.2696f, 0.2765f, 0.2834f, 0.2933f, 0.2984f, 0.3080f, 0.3143f, 0.3239f, 0.3325f, 0.3382f, 0.3439f, 0.3516f, 0.3611f, 0.3644f, 0.3706f, 0.3799f, 0.3923f, 0.4017f, 0.4095f, 0.4188f, 0.4280f, 0.4290f, 0.4353f, 0.4394f, 0.4548f, 0.4629f, 0.4709f, 0.4781f, 0.4852f, 0.5013f, 0.5153f, 0.5200f, 0.5238f, 0.5327f, 0.5454f, 0.5467f, 0.5543f, 0.5601f, 0.5644f, 0.5757f, 0.5769f, 0.5892f, 0.5982f, 0.6109f, 0.6136f, 0.6179f, 0.6223f, 0.6306f, 0.6338f, 0.6452f, 0.6471f, 0.6533f, 0.6575f, 0.6639f, 0.6719f, 0.6749f, 0.6816f, 0.6921f, 0.6986f, 0.7026f, 0.7092f, 0.7141f, 0.7193f, 0.7254f, 0.7333f, 0.7335f, 0.7435f, 0.7527f, 0.7635f, 0.7700f, 0.7798f, 0.7872f, 0.7946f, 0.8028f, 0.8108f, 0.8125f, 0.8171f, 0.8233f, 0.8303f, 0.8371f, 0.8437f, 0.8499f, 0.8580f, 0.8638f, 0.8702f, 0.8765f, 0.8818f, 0.8837f, 0.8874f, 0.8932f, 0.8987f, 0.9039f, 0.9070f, 0.9099f, 0.9142f, 0.9211f, 0.9265f, 0.9322f, 0.9392f, 0.9510f, 0.9564f, 0.9619f, 0.9743f, 0.9801f, 0.9867f, 0.9914f, 0.9930f, 0.9966f};
+static const uint8_t k2PoleCutoffFreq[]  = {23, 32, 36, 55, 62, 64, 65, 66, 67, 69, 71, 73, 76, 77, 79, 81, 83, 85, 86, 87, 91, 92, 93, 95, 99, 101, 103, 105, 108, 109, 110, 111, 114, 117, 119, 121, 122, 126, 130, 131, 133, 134, 138, 139, 140, 141, 143, 145, 146, 149, 151, 154, 155, 156, 157, 159, 160, 163, 164, 165, 166, 168, 170, 171, 172, 175, 177, 178, 179, 181, 182, 183, 185, 186, 188, 190, 193, 195, 197, 199, 201, 203, 205, 206, 207, 208, 210, 212, 214, 215, 217, 219, 220, 222, 223, 224, 225, 226, 228, 229, 230, 231, 232, 233, 235, 236, 238, 241, 242, 244, 247, 248, 250, 251, 252, 253};
+
+static double exb_cutoff(uint8_t type, float cutoff) {
+    bool            four  = (type == 0x00) || (type == 0x02);   // the 4- and 6-pole lowpasses share a table
+    const float *   at    = four ? k4PoleCutoffFloat : k2PoleCutoffFloat;
+    const uint8_t * freq  = four ? k4PoleCutoffFreq : k2PoleCutoffFreq;
+    int             count = four ? (int)(sizeof(k4PoleCutoffFreq)) : (int)(sizeof(k2PoleCutoffFreq));
+    int             k     = 0;
+
+    while ((k < (count - 2)) && (cutoff > at[k + 1])) {
         k++;
     }
-    double              freq    = kFreq[k] + ((cutoff - kAt[k]) * (kFreq[k + 1] - kFreq[k]) / (kAt[k + 1] - kAt[k]));
+    double          f     = freq[k] + ((cutoff - at[k]) * (freq[k + 1] - freq[k]) / (at[k + 1] - at[k]));   // straight on past the ends
 
-    return (uint8_t)lround(fmax(0.0, fmin(255.0, freq)));
+    return fmax(0.0, fmin(255.0, f));
+}
+
+static bool template_cord(uint8_t source, uint8_t destination, float amount) {   // notes §13
+    static const struct {
+        uint8_t source, destination;
+        float   amount;
+    } kTemplate[] = {{22, 8, 100.0f}, {12, 56, 0.0f}, {96, 48, 0.0f}, {12, 64, 100.0f}, {17, 170, 6.0f}, {104, 48, 0.0f}, {81, 56, 0.0f}};
+
+    for (size_t i = 0; i < (sizeof(kTemplate) / sizeof(kTemplate[0])); i++) {
+        if ((kTemplate[i].source == source) && (kTemplate[i].destination == destination) && (fabsf(kTemplate[i].amount - amount) < 0.01f)) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+// notes §12: the chunk after one of `n` bytes at `p` - past its pad byte when it has one, as some banks write it
+static bool chunk_tag(const uint8_t * d, uint32_t at, uint32_t to) {
+    if ((at + 4u) > to) {
+        return false;
+    }
+
+    for (uint32_t i = 0; i < 4u; i++) {
+        uint8_t c = d[at + i];
+
+        if (!(((c >= 'A') && (c <= 'Z')) || ((c >= 'a') && (c <= 'z')) || ((c >= '0') && (c <= '9')) || (c == ' '))) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+static uint32_t next_chunk(const uint8_t * d, uint32_t p, uint32_t n, uint32_t to) {
+    uint32_t next = p + 8u + n;
+
+    return ((n & 1u) && !(chunk_tag(d, next, to) && !chunk_tag(d, next + 1u, to))) ? (next + 1u) : next;
 }
 
 static void walk(tWalk * w, const uint8_t * d, uint32_t from, uint32_t to) {
@@ -318,18 +375,38 @@ static void walk(tWalk * w, const uint8_t * d, uint32_t from, uint32_t to) {
             memset(w->env, 0, sizeof(w->env));
             memset(&w->filter, 0, sizeof(w->filter));
             w->tune        = 0.0;
+            w->cords       = 0;
+            w->ownCords    = false;
+            memset(w->cord, 0, sizeof(w->cord));
             w->inVoice     = true;
             walk(w, d, p + 8u, p + 8u + n);
             w->inVoice     = false;
         } else if (w->inVoice && (memcmp(d + p, "E5Fl", 4) == 0) && (n >= (E5FL_CUTOFF + 4u))) {
-            bool none = body[E5FL_TYPE] == E5FL_NONE;
+            bool    none = body[E5FL_TYPE] == E5FL_NONE;
+            uint8_t type = body[E5FL_TYPE];
+            double  q    = (n >= (E5FL_Q + 4u)) ? (read_f32_be(body + E5FL_Q) * 127.0) : 0.0;
 
-            w->filter = (tEmuFilter){   // notes §11: what the bank holds of it - on or off, and the cutoff
+            w->filter = (tEmuFilter){   // notes §11, §13: E-mu's filter id, the cutoff and Q
                 .present = true,
-                .type    = none ? E5FL_NONE : E4_FILTER_2_POLE,
-                .freq    = none ? 255u : exb_cutoff(read_f32_be(body + E5FL_CUTOFF)),
-                .q       = 0,
+                .type    = type,
+                .freq    = none ? 255u : (uint8_t)lround(exb_cutoff(type, read_f32_be(body + E5FL_CUTOFF))),
+                .q       = (uint8_t)lround(fmax(0.0, fmin(127.0, q))),
             };
+        } else if (!w->inVoice && (memcmp(d + p, "E5IC", 4) == 0) && (n >= (E5_VERSION_BYTES + EMU_CONTROLLERS))) {
+            for (int c = 0; c < EMU_CONTROLLERS; c++) {   // notes §13: 0xFF none
+                w->preset->controller[c] = (body[E5_VERSION_BYTES + c] == 0xFFu) ? -1 : (int16_t)(body[E5_VERSION_BYTES + c] & 0x7Fu);
+            }
+        } else if (w->inVoice && (memcmp(d + p, "E5Cd", 4) == 0) && (n >= (E5CD_AMOUNT + 4u))) {
+            uint8_t source      = body[E5CD_SOURCE];
+            uint8_t destination = body[E5CD_SOURCE + 1];
+            float   amount      = read_f32_be(body + E5CD_AMOUNT);
+
+            if (((source != 0u) || (destination != 0u)) && (w->cords < EMU_CORDS)) {
+                w->ownCords        |= !template_cord(source, destination, amount);
+                w->cord[w->cords++] = (tEmuCord){
+                    source, destination, (int8_t)lround(fmax(-127.0, fmin(127.0, amount * E5CD_SCALE)))
+                };
+            }
         } else if (w->inVoice && (memcmp(d + p, "E5Oc", 4) == 0) && (n >= (E5OC_FINE + 4u))) {
             w->tune = (double)(int8_t)body[E5OC_COARSE] + (read_f32_be(body + E5OC_FINE) / 100.0);
         } else if ((memcmp(d + p, "E5Ev", 4) == 0) && (n >= (E5EV_STAGES_AT + (EMU_ENV_STAGES * E5EV_STAGE_BYTES)))) {
@@ -365,7 +442,7 @@ static void walk(tWalk * w, const uint8_t * d, uint32_t from, uint32_t to) {
             }
             w->windows++;
         }
-        p += 8u + n + (n & 1u);
+        p = next_chunk(d, p, n, to);
     }
 }
 
@@ -1256,7 +1333,7 @@ tEmuBank * emu_bank_open(const char * given, char * error, size_t errorLength) {
             bank->presetLength[i] = n;
             preset_name(d + p + 8u, n, i, bank->presetName[i], sizeof(bank->presetName[i]));
         }
-        p += 8u + n + (n & 1u);
+        p = next_chunk(d, p, n, size);
     }
 
     bank->data = d;
@@ -1301,6 +1378,10 @@ bool emu_bank_preset(tEmuBank * bank, uint32_t preset, tEmuPreset * out) {
     tWalk w;
 
     memset(out, 0, sizeof(*out));
+
+    for (int c = 0; c < EMU_CONTROLLERS; c++) {
+        out->controller[c] = -1;
+    }
 
     if ((bank == NULL) || (preset >= bank->presetCount)) {
         return false;

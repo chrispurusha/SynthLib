@@ -47,6 +47,9 @@ void synthlib_meter_update(tSynthLibMeter * m, float peak, double now) {
     double db = (peak > 0.0f) ? fmax(FLOOR_DB, 20.0 * log10(peak)) : FLOOR_DB;
     double dt = (m->at > 0.0) ? fmax(0.0, now - m->at) : 0.0;
 
+    if (m->at <= 0.0) {   // notes §1: a zeroed meter reads 0 dB - full scale; its first reading starts from silence
+        m->level = m->hold = FLOOR_DB;
+    }
     m->at    = now;
     m->level = fmax(db, fmax(FLOOR_DB, m->level - (FALL_DB_S * dt)));
 

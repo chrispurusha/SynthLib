@@ -86,6 +86,7 @@ tFileBrowserState                    sState;
 std::string                          sLastDirectory;
 tFileBrowserDirectoryChangedCallback sDirectoryChangedCallback = nullptr;
 tFileBrowserStartDirectoryProvider   sStartDirectoryProvider   = nullptr;
+tFileBrowserFilter                   sFilter                   = nullptr;
 
 const double                         kRowHeight                = STANDARD_TEXT_HEIGHT + 8.0;
 const int                            kMaxVisibleRows           = 12;
@@ -216,6 +217,10 @@ void refresh_directory_listing(void) {
             std::string     name  = entry.path().filename().string();
 
             if (isDirEc || name.empty() || name[0] == '.') {
+                continue;
+            }
+
+            if (!isDir && (sFilter != nullptr) && !sFilter(name.c_str())) {   // notes §7
                 continue;
             }
             sState.entries.push_back({name, isDir});
@@ -497,6 +502,10 @@ void set_file_browser_directory_changed_callback(tFileBrowserDirectoryChangedCal
 
 void set_file_browser_start_directory_provider(tFileBrowserStartDirectoryProvider provider) {
     sStartDirectoryProvider = provider;
+}
+
+void set_file_browser_filter(tFileBrowserFilter filter) {
+    sFilter = filter;
 }
 
 bool file_browser_active(void) {

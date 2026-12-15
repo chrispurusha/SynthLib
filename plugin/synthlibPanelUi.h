@@ -102,6 +102,7 @@ typedef struct {
     void (*drawControl)(void * user, const tSynthLibControl * control, double x, double w, tRectangle dial, tRgb colour);
     bool (*pressControl)(void * user, const tSynthLibControl * control, double x, double w, tRectangle dial, tCoord at);
     void (*drawDial)(void * user, uint32_t paramId, tRectangle dial, int32_t shown, uint32_t range, tRgb colour); // over a dial
+    bool (*shown)(void * user, const tSynthLibSection * section, const double * values);                          // notes §15: false leaves it out of the page
 } tSynthLibPanelUiHooks;
 
 typedef struct {

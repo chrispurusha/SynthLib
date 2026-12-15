@@ -50,6 +50,8 @@ void cancel_click_region_capture(void);
 
 void clear_click_regions(void);
 void register_click_region(tRectangle rect, eClickLayer layer, tClickHandler handler, void * userData);
+// notes §7
+void register_click_region_copy(tRectangle rect, eClickLayer layer, tClickHandler handler, const void * ctx, size_t ctxSize);
 // notes §4
 void set_click_region_clip(const tRectangle * clip);
 

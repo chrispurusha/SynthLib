@@ -108,3 +108,11 @@ be chosen from the menu. A list stops at its first NULL entry.
   choice handed to the product's callback.
 - **page() / tab_rect()**: the page shown, and where a tab was drawn - the tabs are drawn before `drawBefore`, so a
   patch bar can line up with one (Pulse2Alike's starts above AMP).
+
+## 15. Sections a product hides
+
+`hooks.shown` is asked for every section each time the page is laid out (every frame); false leaves the section out
+and the ones after it close up. It is for a page whose controls depend on a mode - a synthesizer whose oscillator
+slot holds one of several models, each with its own parameters - where dimming (§3) would leave most of the page
+dark. The parameters of a hidden section keep their values and still take automation; only the panel stops showing
+them. With no hook every section is shown.

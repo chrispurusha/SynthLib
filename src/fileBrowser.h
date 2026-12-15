@@ -49,6 +49,9 @@ void set_file_browser_directory_changed_callback(tFileBrowserDirectoryChangedCal
 // Asked each time the browser opens; a non-NULL existing folder becomes where it starts.
 typedef const char * (*tFileBrowserStartDirectoryProvider)(void);
 void set_file_browser_start_directory_provider(tFileBrowserStartDirectoryProvider provider);
+// notes §7: which files the browser lists; folders always show. NULL lists every file
+typedef bool (*tFileBrowserFilter)(const char * name);
+void set_file_browser_filter(tFileBrowserFilter filter);
 
 bool file_browser_active(void);
 void handle_file_browser_mouse_down(tCoord coord);

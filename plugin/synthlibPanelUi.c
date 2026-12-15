@@ -494,6 +494,10 @@ static void layout(void) {
 
     for (uint32_t s = 0; (s < gSectionCount) && (gPlacedSectionCount < MAX_PLACED); s++) {
         const tSynthLibSection * section = &gSections[s];
+
+        if ((gUi->hooks.shown != NULL) && !gUi->hooks.shown(gUser, section, gValue + gBase)) {
+            continue;   // notes §15
+        }
         uint32_t                 columns = (section->envelope != NULL) ? ENV_COLUMNS : 0;
         double                   w       = columns * control_w();
 
@@ -661,6 +665,7 @@ void synthlib_panel_ui_frame(void * user, int pixelWidth, int pixelHeight) {
         const tSynthLibControl * c      = pc->control;
         bool                     lit    = control_lit(pc);
         tRgb                     colour = {pc->section->colour[0], pc->section->colour[1], pc->section->colour[2]};
+
         tRectangle               button = {{pc->x, pc->dial.coord.y + ((DIAL_SIZE - BUTTON_H) / 2.0)}, {pc->w - 6.0, BUTTON_H}};
 
         colour = lit ? colour : (tRgb)RGB_PANEL_UNAVAILABLE;   // notes §4: grey means only this
