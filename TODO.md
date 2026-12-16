@@ -5,13 +5,10 @@ one checkout, one build - see `Docs/build.md`.
 
 ## Undo and redo, everywhere (owner 2026-12-14)
 
-Every application and plug-in needs undo and redo; only G2Alike has them (`src/undo.c`: patch edits, 32 deep, with
-redo). Build one shared stack here, used by all: entries of before/after values with a label ("Cutoff", "Load
-Preset"), grouped so a drag is one step, Cmd-Z / Shift-Cmd-Z and Edit menu items in `synthlibPanelUi` and the menu
-bar. A plug-in's undo must not fight the host's: a control's edit already goes to the host as begin/perform/end edit
-(the host undoes those), so a plug-in's own stack covers what the host cannot see - samples and banks loaded,
-presets, the plug-in's own state, panel-only settings - and an undo of a control goes back through
-`synthlib_plugin_param_edited()` so the host sees it too. Then move G2Alike's stack onto it.
+BUILT 2026-12-16 (`plugin/synthlibUndo.c`; notes in `Docs/code-notes/synthlibUndo.md`): every AllAlike plug-in undoes
+parameters and its own state (samples, banks, names, presets) with an Edit menu and the menu bar's circular-arrow
+buttons (`menuBar.c` notes §2), which G2Alike's application uses too. Still to do: the applications SynthPatchLibEdit
+and EmuUtility; G2Alike's stack (`src/undo.c`, patch edits, 32 deep) onto this one; a file dropped on a panel.
 
 ## The plug-in contract, second version (2026-09-11), and the sibling ports
 

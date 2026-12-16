@@ -18,14 +18,50 @@
  */
 // Notes: Docs/code-notes/buttonPress.c.md - "// notes §k" refers there.
 
+#include <time.h>
 #include "buttonPress.h"
 #include "geometry.h"
 #include "utilsGraphics.h"
 
 static const void * sHeld;   // notes §1 - one pointer, so one button held at a time
+static bool         sRepeating, sRepeated;
+static double       sNextRepeat;
+
+#define REPEAT_DELAY       (0.5)    // notes §4: seconds held before the first repeat
+#define REPEAT_INTERVAL    (0.125)  //   and between repeats
+
+static double now_seconds(void) {
+    struct timespec t;
+
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (double)t.tv_sec + (t.tv_nsec * 1e-9);
+}
 
 void synthlib_button_press(const void * id) {
-    sHeld = id;
+    sHeld      = id;
+    sRepeating = false;
+    sRepeated  = false;
+}
+
+void synthlib_button_press_repeating(const void * id) {
+    synthlib_button_press(id);
+    sRepeating  = (id != NULL);
+    sNextRepeat = now_seconds() + REPEAT_DELAY;
+}
+
+const void * synthlib_button_repeat_due(void) {
+    double now = now_seconds();
+
+    if ((sHeld == NULL) || !sRepeating || (now < sNextRepeat)) {
+        return NULL;
+    }
+    sNextRepeat = now + REPEAT_INTERVAL;
+    sRepeated   = true;
+    return sHeld;
+}
+
+bool synthlib_button_repeated(void) {
+    return (sHeld != NULL) && sRepeated;
 }
 
 bool synthlib_button_held(const void * id) {
@@ -44,7 +80,8 @@ bool synthlib_button_clicked(const void * held, const void * id, tRectangle boun
 }
 
 void synthlib_button_cancel(void) {
-    sHeld = NULL;
+    sHeld      = NULL;
+    sRepeating = false;
 }
 
 // notes §2

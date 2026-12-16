@@ -42,6 +42,7 @@
 
 #include "synthlibFpu.h"
 #include "synthlibPlugin.h"
+#include "synthlibUndo.h"
 #include "synthlibPluginState.h"
 #include "synthlibPluginVst3View.h"
 
@@ -245,6 +246,7 @@ public:
     explicit SynthLibProcessor(const tSynthLibPluginDesc * descriptor)
         : refCount(1), desc(descriptor), sampleRate(44100.0) {
         inst = (desc->cb.create != nullptr) ? desc->cb.create(desc) : nullptr;
+        synthlib_undo_attach(inst, desc->cb.getState, desc->cb.setState);   // synthlibUndo notes §6
 
         // notes §3
         synthlib_params_init(&params, desc, inst);
@@ -259,6 +261,8 @@ public:
         if (serial != 0) {
             unregister_instance(serial);
         }
+
+        synthlib_undo_forget(inst);
 
         if ((inst != nullptr) && (desc->cb.destroy != nullptr)) {
             desc->cb.destroy(inst);

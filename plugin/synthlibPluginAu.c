@@ -33,6 +33,7 @@
 
 #include "synthlibFpu.h"
 #include "synthlibPlugin.h"
+#include "synthlibUndo.h"
 #include "synthlibPluginAu.h"
 #include "synthlibPluginState.h"
 
@@ -2020,6 +2021,7 @@ static OSStatus au_open(void * self, AudioComponentInstance ci) {
 
     if (d->cb.create != NULL) {
         au->inst = d->cb.create(d);
+        synthlib_undo_attach(au->inst, d->cb.getState, d->cb.setState);   // synthlibUndo notes §6
     }
 
     if (au->inst == NULL) {
@@ -2052,6 +2054,8 @@ static OSStatus au_close(void * self) {
         if (d->cb.terminate != NULL) {
             d->cb.terminate(au->inst);
         }
+
+        synthlib_undo_forget(au->inst);
 
         if (d->cb.destroy != NULL) {
             d->cb.destroy(au->inst);

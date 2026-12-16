@@ -153,6 +153,10 @@ static void menu_bar_tick(void) {
 
 // notes §5
 static bool menu_bar_mouse(tCoord coord, tMouseButton mouseButton) {
+    if (mouseButton == mouseButtonLeftUp) {
+        return handle_menu_bar_release(gMenuBarRect(), coord);   // menuBar notes §2
+    }
+
     if (mouseButton != mouseButtonLeftDown) {
         return false;
     }

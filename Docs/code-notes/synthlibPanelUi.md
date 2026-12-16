@@ -118,3 +118,14 @@ and the ones after it close up. It is for a page whose controls depend on a mode
 slot holds one of several models, each with its own parameters - where dimming (§3) would leave most of the page
 dark. The parameters of a hidden section keep their values and still take automation; only the panel stops showing
 them. With no hook every section is shown.
+
+## 16. Undo and redo
+Every panel has an Edit menu, put in after File (first, where a product has no File menu), so every Alike gets it in
+the same place with no change of its own: "Undo Cutoff" and "Redo Cutoff", or "Can't Undo" greyed out of use. Cmd-Z
+undoes and Shift-Cmd-Z redoes (Ctrl-Z, Ctrl-Shift-Z and Ctrl-Y on Windows) where the host lets the keys reach the
+panel; Live keeps Cmd-Z for its own undo. The stack is `synthlibUndo.c`'s: each press opens a step and its release
+commits it, and each key does both around its handling, so a drag, a double-click back to the default, a list's
+choice or a preset loaded from a menu is one step. A step is named for the control shown for the parameter it changed.
+Undoing sends the old values through `synthlib_panel_ui_edit()`, so the host sees an undo as an edit like any other. The
+same two actions are the circular-arrow buttons at the right end of the menu bar (`menuBar.c` notes §2), which the
+panel hands its stack to.

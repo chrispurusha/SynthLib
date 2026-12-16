@@ -26,6 +26,7 @@
 
 #include "synthlibPanelUi.h"
 #include "synthlibPlugin.h"
+#include "synthlibUndo.h"
 
 #include "synthlibDefs.h"
 #include "synthlibGlobals.h"
@@ -232,8 +233,50 @@ tRectangle synthlib_panel_ui_menu_bar_rect(void) {
     };
 }
 
+// synthlibUndo notes §5: a step's name, the label of the control shown for that host id
+static const char * control_title(uint32_t hostId) {
+    for (uint32_t i = 0; i < gPlacedCount; i++) {
+        if ((gBase + gPlaced[i].control->paramId) == hostId) {
+            return gPlaced[i].control->label;
+        }
+    }
+
+    return NULL;
+}
+
+// notes §16: the product's menu bar with Edit after File, or first where there is no File
+#define MENU_BAR_MAX    (16)
+
+static tMenuBarItem gMenuBarWithEdit[MENU_BAR_MAX + 2];
+
+static void open_edit_menu(tCoord anchor);
+static const tMenuBarUndo gMenuBarUndo;
+
+static void build_menu_bar(void) {
+    uint32_t n    = 0;
+    bool     done = false;
+
+    for (uint32_t i = 0; (gUi->menuBar != NULL) && (gUi->menuBar[i].label != NULL) && (i < MENU_BAR_MAX); i++) {
+        if (!done && (strcmp(gUi->menuBar[i].label, "File") != 0)) {
+            gMenuBarWithEdit[n++] = (tMenuBarItem){"Edit", open_edit_menu};
+            done                  = true;
+        }
+        gMenuBarWithEdit[n++] = gUi->menuBar[i];
+
+        if (!done && (strcmp(gUi->menuBar[i].label, "File") == 0)) {
+            gMenuBarWithEdit[n++] = (tMenuBarItem){"Edit", open_edit_menu};
+            done                  = true;
+        }
+    }
+
+    if (!done) {
+        gMenuBarWithEdit[n++] = (tMenuBarItem){"Edit", open_edit_menu};
+    }
+    gMenuBarWithEdit[n] = (tMenuBarItem){NULL, NULL};
+}
+
 static const tMenuBarItem * menu_bar(void) {
-    return gUi->menuBar;
+    return gMenuBarWithEdit;
 }
 
 // ---- State --------------------------------------------------------------------------------------------------
@@ -274,6 +317,9 @@ void synthlib_panel_ui_init(const tSynthLibPanelUi * ui, const char * fontPath) 
     };
     synthlib_panel_ui_set_sections(ui->sections, ui->sectionCount);
     show_page(gPage);
+    build_menu_bar();
+    menu_bar_set_undo(&gMenuBarUndo);
+    synthlib_undo_set_titler(control_title);
     synthlib_host_init((tSynthLibHost){.mouseCoord = mouse_coord, .pointerCaptured = pointer_captured});
     synthlib_popups_set_menu_bar(menu_bar(), synthlib_panel_ui_menu_bar_rect);
     gFontReady = preload_glyph_textures(fontPath, FONT_PRELOAD_SIZE);
@@ -361,6 +407,53 @@ void synthlib_panel_ui_edit(void * user, uint32_t hostId, double normalized) {
 // a control's edit, to the host id it stands for
 static void edited(void * user, uint32_t paramId, double normalized) {
     synthlib_panel_ui_edit(user, gBase + paramId, normalized);
+}
+
+// ---- Undo (notes §16) ---------------------------------------------------------------------------------------------
+
+static void undo_or_redo(bool redo) {
+    if (gUser != NULL) {
+        (void)synthlib_undo_step(gUser, redo, synthlib_panel_ui_edit);
+    }
+}
+
+static bool undo_can(bool redo) {
+    return (gUser != NULL) && (synthlib_undo_next_label(gUser, redo) != NULL);
+}
+
+static const tMenuBarUndo gMenuBarUndo = {
+    undo_can, undo_or_redo
+};
+
+static void action_edit(int index) {
+    undo_or_redo(index == 1);
+}
+
+static void action_none(int index) {
+    (void)index;
+}
+
+static void open_edit_menu(tCoord anchor) {
+    static char      labels[2][SYNTHLIB_UNDO_LABEL_MAX + 8];
+    static tMenuItem items[3];
+
+    for (int i = 0; i < 2; i++) {
+        const char * next = (gUser != NULL) ? synthlib_undo_next_label(gUser, i == 1) : NULL;
+
+        if (next != NULL) {
+            snprintf(labels[i], sizeof(labels[i]), "%s %s", (i == 1) ? "Redo" : "Undo", next);
+        } else {
+            snprintf(labels[i], sizeof(labels[i]), "%s", (i == 1) ? "Can't Redo" : "Can't Undo");
+        }
+        items[i] = (tMenuItem){
+            .label = labels[i], .colour = MENU_ITEM, .action = (next != NULL) ? action_edit : action_none, .param = (uint32_t)i
+        };
+    }
+
+    items[2] = (tMenuItem){
+        .label = NULL, .colour = (tRgb)RGB_BLACK, .action = NULL
+    };
+    open_context_menu(anchor, items, 0, 0.0);
 }
 
 // notes §1: a second press on the same dial within DOUBLE_CLICK_S
@@ -649,6 +742,11 @@ void synthlib_panel_ui_frame(void * user, int pixelWidth, int pixelHeight) {
     if ((pixelWidth <= 0) || (pixelHeight <= 0)) {
         return;
     }
+    const void * due = synthlib_button_repeat_due();   // buttonPress.h §4: a held Prev or Next steps again, while over it
+
+    if ((due != NULL) && (gUi->hooks.release != NULL)) {
+        gUi->hooks.release(user, due, gMouse);
+    }
     render_backend_set_surface(pixelWidth, pixelHeight);
     set_render_width(pixelWidth);
     set_render_height(pixelHeight);
@@ -832,7 +930,7 @@ void synthlib_panel_ui_open_menu(tRectangle under, const char *const * names, in
 
 // A press opens a list's menu, flips nothing yet (an Off/On flips on its release), resets a double-clicked dial,
 // or grabs a dial; true when it grabbed one, so the view holds the pointer
-bool synthlib_panel_ui_press(void * user, double x, double y) {
+static bool press_gesture(void * user, double x, double y) {
     // the popups first: a dialogue takes every press, a menu the presses on it, the menu bar its own; a press
     // anywhere else while a menu is open only closes it
     if (synthlib_popups_dispatch_click((tCoord){x, y}, mouseButtonLeftDown)) {
@@ -928,6 +1026,8 @@ bool synthlib_panel_ui_keeps_pointer(void * user) {
 
 // Rotary: the pointer stays, and the dial takes its angle
 void synthlib_panel_ui_drag_to(void * user, double x, double y) {
+    gMouse = (tCoord){x, y};   // where a held Prev or Next is, for its repeats
+
     if (gEnvGrabbed != NULL) {   // notes §10
         tEnvEdit edits[2];
         int      n = synthlib_envelope_drag(gEnvGrabbed->envelope, gEnvGrabbed->section->envelope, &gEnvValues, gEnvPoint, gEnvGrabAt,
@@ -950,14 +1050,19 @@ void synthlib_panel_ui_drag_to(void * user, double x, double y) {
 }
 
 // A release ends a drag, and is where a menu's choice is taken (the press opened it, the release on an item picks)
-void synthlib_panel_ui_release(void * user, double x, double y) {
+static void release_gesture(void * user, double x, double y) {
     gGrabbed    = NULL;
     gMenuChoice = -1;
     gEnvGrabbed = NULL;
     gEnvPoint   = -1;
 
-    // an Off/On button flips if the release lands on it (buttonPress.h §1)
-    const void * held = synthlib_button_release();
+    // an Off/On button flips if the release lands on it (buttonPress.h §1); one that repeated has stepped already (§4)
+    bool         repeated = synthlib_button_repeated();
+    const void * held     = synthlib_button_release();
+
+    if (repeated) {
+        return;
+    }
 
     if (held != NULL) {
         for (uint32_t p = 0; (gUi->pages != NULL) && (p < gUi->pageCount) && (p < MAX_PAGES); p++) {
@@ -1014,7 +1119,7 @@ void synthlib_panel_ui_scroll(void * user, double x, double y, double dy) {
     }
 }
 
-bool synthlib_panel_ui_key(void * user, int glfwKey, unsigned int codepoint, bool isRepeat) {
+static bool key_gesture(void * user, int glfwKey, unsigned int codepoint, bool isRepeat) {
     int action = isRepeat ? GLFW_REPEAT : GLFW_PRESS;
 
     if ((glfwKey == GLFW_KEY_ESCAPE) && gContextMenu.active && !synthlib_popups_modal_active()) {
@@ -1031,4 +1136,37 @@ bool synthlib_panel_ui_key(void * user, int glfwKey, unsigned int codepoint, boo
         return synthlib_popups_dispatch_key(glfwKey, 0, action);
     }
     return (codepoint >= 0x20u) && (codepoint != 0x7Fu) && synthlib_popups_dispatch_char(codepoint);
+}
+
+// notes §16: a press opens a step, its release closes it, so a drag, a menu's choice or a preset loaded is one
+bool synthlib_panel_ui_press(void * user, double x, double y) {
+    synthlib_undo_open(user);
+    return press_gesture(user, x, y);
+}
+
+void synthlib_panel_ui_release(void * user, double x, double y) {
+    release_gesture(user, x, y);
+    synthlib_undo_commit(user);
+}
+
+bool synthlib_panel_ui_key(void * user, int glfwKey, unsigned int codepoint, bool isRepeat) {
+    gUser = user;
+
+    // Cmd-Z, Shift-Cmd-Z (Ctrl on Windows, and Ctrl-Y), where the host lets the keys through
+#if defined(_WIN32)
+    bool command = ctrl_modifier_held();
+#else
+    bool command = cmd_modifier_held();
+#endif
+
+    if (command && !synthlib_popups_modal_active() && ((glfwKey == GLFW_KEY_Z) || (glfwKey == GLFW_KEY_Y))) {
+        undo_or_redo((glfwKey == GLFW_KEY_Y) || shift_modifier_held());
+        return true;
+    }
+    synthlib_undo_open(user);
+
+    bool taken = key_gesture(user, glfwKey, codepoint, isRepeat);
+
+    synthlib_undo_commit(user);
+    return taken;
 }

@@ -28,6 +28,7 @@
 #include "synthlibDefs.h"
 #include "geometry.h"
 #include "synthlibNameField.h"
+#include "synthlibUndo.h"
 
 static uint32_t limit(const tSynthLibNameField * f) {
     return ((f->maxLength > 0) && (f->maxLength < SYNTHLIB_NAME_FIELD_MAX)) ? f->maxLength : SYNTHLIB_NAME_FIELD_MAX;
@@ -66,6 +67,7 @@ static void commit(tSynthLibNameField * f) {
     f->active = false;
 
     if (f->commit != NULL) {
+        synthlib_undo_label_current("Rename");   // synthlibUndo notes §5
         f->commit(f->context, f->buffer);
     }
 }

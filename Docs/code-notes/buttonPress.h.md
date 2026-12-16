@@ -34,3 +34,13 @@ An Off button's colour: its section's colour times `PANEL_OFF_DIM` (synthlibDefs
 section's, unlit, and never reads as the grey of a control that is unavailable. Inline in the header, not in the
 library, so a plug-in that overrides `PANEL_OFF_DIM` gets its own value. Draw its label in `RGB_PANEL_OFF_TEXT`: black
 is lost on the dimmed colour.
+
+## 4. Repeating buttons (2026-12-16)
+
+Prev and Next step again while held, like a held key: the first repeat half a second after the press, then eight a
+second, each only while the pointer is over the button (owner, 2026-12-16). A panel arms such a button with
+`synthlib_button_press_repeating()` in place of `synthlib_button_press()`. SynthLib's panel asks
+`synthlib_button_repeat_due()` once a frame and, when it answers, calls the product's own release hook with that
+button and the pointer, which is the same call a click makes, so the product needs nothing else. Once it has
+repeated, `synthlib_button_repeated()` is true and the release does nothing more; a press let go before the first
+repeat is an ordinary click. The steps go through the product's own stepping, faded as a click is.

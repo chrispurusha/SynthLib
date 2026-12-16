@@ -26,6 +26,7 @@
 
 #include "synthlibLog.h"
 #include "synthlibPlugin.h"
+#include "synthlibUndo.h"
 
 static tSynthLibPluginVariantsFn     gVariantsFn = NULL;
 static const tSynthLibPluginFormat * gFormat     = NULL;
@@ -126,6 +127,9 @@ void synthlib_plugin_param_edited(void * inst, uint32_t id, double normalized) {
         return;
     }
 #endif
+    if (synthlib_undo_wants(inst)) {   // synthlibUndo notes §3: the main thread's, in a gesture
+        synthlib_undo_record(inst, id, gFormat->paramValue(inst, id), normalized);
+    }
     gFormat->paramEdited(inst, id, normalized);
 }
 

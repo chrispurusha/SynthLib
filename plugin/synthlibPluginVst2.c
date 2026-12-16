@@ -34,6 +34,7 @@
 #include "mpc_vst2_abi.h"
 #include "synthlibFpu.h"
 #include "synthlibPlugin.h"
+#include "synthlibUndo.h"
 #include "synthlibPluginState.h"
 
 #define MAX_EVENTS     (512u)
@@ -468,6 +469,8 @@ static void destroy(tVst2 * v) {
             d->cb.terminate(v->inst);
         }
 
+        synthlib_undo_forget(v->inst);
+
         if (d->cb.destroy != NULL) {
             d->cb.destroy(v->inst);
         }
@@ -824,6 +827,7 @@ struct AEffect * VSTPluginMain(audioMasterCallback master) {
     v->numIn      = bus_channels(d->inputs, d->numInputs);
     v->numOut     = bus_channels(d->outputs, d->numOutputs);
     v->inst       = (d->cb.create != NULL) ? d->cb.create(d) : NULL;
+    synthlib_undo_attach(v->inst, d->cb.getState, d->cb.setState);   // synthlibUndo notes §6
 
     if (v->inst == NULL) {
         free(v);

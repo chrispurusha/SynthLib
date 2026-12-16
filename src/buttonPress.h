@@ -36,6 +36,11 @@ const void * synthlib_button_release(void);
 bool synthlib_button_clicked(const void * held, const void * id, tRectangle bounds, tCoord at);
 void synthlib_button_cancel(void);
 
+// notes §4 - Prev and Next: held, it acts again and again; the release then does nothing more
+void synthlib_button_press_repeating(const void * id);
+const void * synthlib_button_repeat_due(void);   // the held button when it is time for its next step, else NULL
+bool synthlib_button_repeated(void);             // the held button has stepped by repeating
+
 // notes §2
 tRgb synthlib_button_held_colour(tRgb colour);
 
