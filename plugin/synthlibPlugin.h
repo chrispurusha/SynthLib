@@ -62,6 +62,10 @@ typedef enum {
 // notes §2: SAVED AND RESTORED, then picked up - after a restore a controller's values are not taken until it reaches
 // the restored position. For the mod wheel.
 #define SYNTHLIB_PARAM_PICKUP       (1u << 4)
+// THE HOST'S BYPASS (one per plug-in, two steps, 1 = bypassed): VST3 kIsBypass, so a host's own bypass button
+// drives it and the plug-in, not the host, decides what bypassed sounds like. The plug-in acts on it in process().
+// An Audio Unit host bypasses through kAudioUnitProperty_BypassEffect instead, which the wrapper handles itself.
+#define SYNTHLIB_PARAM_BYPASS       (1u << 5)
 
 // notes §3
 #define SYNTHLIB_MIDI_NONE          (-1)
@@ -400,6 +404,7 @@ typedef struct {
     bool (*requestResize)(void * inst, double width, double height);
     bool (*sendMessage)(void * inst, const char * id, int64_t value);
     bool (*midiOut)(void * inst, uint8_t status, uint8_t data1, uint8_t data2, uint32_t sampleOffset);
+    void (*paramTitlesChanged)(void * inst);     // LAST, and may be NULL: a format with no way to say it
 } tSynthLibPluginFormat;
 
 void synthlib_plugin_set_format(const tSynthLibPluginFormat * format);
@@ -418,6 +423,11 @@ double synthlib_plugin_param_value(void * inst, uint32_t id);
 // activation, so without this a plug-in whose latency depends on a device it opened later reports the
 // wrong one for the rest of the session. Any thread, as synthlib_plugin_param_edited().
 void synthlib_plugin_latency_changed(void * inst);
+
+// A PARAMETER'S NAMES CHANGED - a list's entries (a device list after a hot-plug), titles or flags -
+// and the host should read them again. Without it a host's own panel keeps the names it read at
+// load. VST3 restartComponent(kParamTitlesChanged); an Audio Unit's ParameterList listeners. Any thread.
+void synthlib_plugin_param_titles_changed(void * inst);
 
 // notes §30
 bool synthlib_plugin_request_resize(void * inst, double width, double height);

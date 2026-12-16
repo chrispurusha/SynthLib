@@ -2083,8 +2083,14 @@ typedef struct {
     void *   inst;
     uint32_t id;
     double   value;
-    bool     latency;
+    int      kind;         // what to tell the host - see deliver_to_host()
 } tHostPost;
+
+enum {
+    eHostPostEdit,
+    eHostPostLatency,
+    eHostPostTitles
+};
 
 // ON THE MAIN THREAD, and possibly some time after the plug-in asked - so the unit is found again
 // here, from scratch. If it has been closed in the meantime there is nobody left to tell.
@@ -2093,8 +2099,10 @@ static void deliver_to_host(void * ctx) {
     tSynthLibAu * au   = au_for(post->inst);
 
     if (au != NULL) {
-        if (post->latency == true) {
+        if (post->kind == eHostPostLatency) {
             notify_listeners(au, kAudioUnitProperty_Latency, kAudioUnitScope_Global, 0);
+        } else if (post->kind == eHostPostTitles) {
+            notify_listeners(au, kAudioUnitProperty_ParameterList, kAudioUnitScope_Global, 0);
         } else {
             apply_param(au, (AudioUnitParameterID)post->id, post->value);
 
@@ -2122,30 +2130,34 @@ static void deliver_to_host(void * ctx) {
     free(post);
 }
 
-static void post_to_host(void * inst, uint32_t id, double value, bool latency) {
+static void post_to_host(void * inst, uint32_t id, double value, int kind) {
     tHostPost * post;
 
     if (inst == NULL) {
         return;
     }
-    post          = (tHostPost *)malloc(sizeof(tHostPost));
+    post        = (tHostPost *)malloc(sizeof(tHostPost));
 
     if (post == NULL) {
         return;
     }
-    post->inst    = inst;
-    post->id      = id;
-    post->value   = synthlib_param_clamp(value);
-    post->latency = latency;
+    post->inst  = inst;
+    post->id    = id;
+    post->value = synthlib_param_clamp(value);
+    post->kind  = kind;
     synthlib_run_on_main(deliver_to_host, post);
 }
 
 void synthlib_au_param_edited(void * inst, uint32_t id, double normalized) {
-    post_to_host(inst, id, normalized, false);
+    post_to_host(inst, id, normalized, eHostPostEdit);
 }
 
 void synthlib_au_latency_changed(void * inst) {
-    post_to_host(inst, 0u, 0.0, true);
+    post_to_host(inst, 0u, 0.0, eHostPostLatency);
+}
+
+static void synthlib_au_param_titles_changed(void * inst) {
+    post_to_host(inst, 0u, 0.0, eHostPostTitles);
 }
 
 double synthlib_au_param_value(void * inst, uint32_t id) {
@@ -2258,10 +2270,11 @@ bool synthlib_au_midi_out(void * inst, uint8_t status, uint8_t data1, uint8_t da
 }
 
 static const tSynthLibPluginFormat gAuFormat = {
-    .paramEdited    = synthlib_au_param_edited,
-    .paramValue     = synthlib_au_param_value,
-    .latencyChanged = synthlib_au_latency_changed,
-    .requestResize  = synthlib_au_request_resize,
-    .sendMessage    = synthlib_au_send_message,
-    .midiOut        = synthlib_au_midi_out
+    .paramEdited        = synthlib_au_param_edited,
+    .paramValue         = synthlib_au_param_value,
+    .latencyChanged     = synthlib_au_latency_changed,
+    .requestResize      = synthlib_au_request_resize,
+    .sendMessage        = synthlib_au_send_message,
+    .midiOut            = synthlib_au_midi_out,
+    .paramTitlesChanged = synthlib_au_param_titles_changed
 };

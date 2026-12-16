@@ -980,9 +980,9 @@ public:
     // ONLY THE CONTROLLER CAN SAY THIS. restartComponent() lives on IComponentHandler, which a
     // processor never sees - which is why a latency worked out inside the processor has to come
     // round to here before any host will hear of it. Main thread.
-    void report_latency_changed(void) {
+    void report_restart(int32 flags) {
         if (componentHandler != nullptr) {
-            componentHandler->restartComponent(kLatencyChanged);
+            componentHandler->restartComponent(flags);
         }
     }
 
@@ -1211,6 +1211,10 @@ public:
         if ((p.flags & SYNTHLIB_PARAM_PROGRAM) != 0u) {
             info.flags = ParameterInfo::kIsProgramChange | ParameterInfo::kIsList;   // the host's program changes
         }
+
+        if ((p.flags & SYNTHLIB_PARAM_BYPASS) != 0u) {
+            info.flags = ParameterInfo::kCanAutomate | ParameterInfo::kIsBypass;
+        }
         copy_name(info.title, p.title);
         copy_name(info.shortTitle, (p.shortTitle[0] != '\0') ? p.shortTitle : p.title);
         copy_name(info.units, synthlib_param_units(p.unit));
@@ -1356,7 +1360,7 @@ typedef struct {
     void *   inst;
     uint32_t id;
     double   value;
-    bool     latency;
+    int32    restart;      // restartComponent() flags; 0 = a parameter edit
 } tHostPost;
 
 // ON THE MAIN THREAD, and possibly some time after the plug-in asked - so the instance is found
@@ -1365,8 +1369,8 @@ static void deliver_to_host(void * ctx) {
     tHostPost * post = (tHostPost *)ctx;
 
     for (SynthLibController * c : controllers_of(post->inst)) {
-        if (post->latency == true) {
-            c->report_latency_changed();
+        if (post->restart != 0) {
+            c->report_restart(post->restart);
         } else {
             c->report_edit(post->id, post->value);
         }
@@ -1379,14 +1383,21 @@ void synthlib_vst3_param_edited(void * inst, uint32_t id, double normalized) {
         return;
     }
     synthlib_run_on_main(deliver_to_host,
-                         new tHostPost{ inst, id, synthlib_param_clamp(normalized), false });
+                         new tHostPost{ inst, id, synthlib_param_clamp(normalized), 0 });
 }
 
 void synthlib_vst3_latency_changed(void * inst) {
     if (inst == nullptr) {
         return;
     }
-    synthlib_run_on_main(deliver_to_host, new tHostPost{ inst, 0u, 0.0, true });
+    synthlib_run_on_main(deliver_to_host, new tHostPost{ inst, 0u, 0.0, kLatencyChanged });
+}
+
+static void synthlib_vst3_param_titles_changed(void * inst) {
+    if (inst == nullptr) {
+        return;
+    }
+    synthlib_run_on_main(deliver_to_host, new tHostPost{ inst, 0u, 0.0, kParamTitlesChanged });
 }
 
 double synthlib_vst3_param_value(void * inst, uint32_t id) {
@@ -1640,7 +1651,8 @@ static const tSynthLibPluginFormat gVst3Format = {
     synthlib_vst3_latency_changed,
     synthlib_vst3_request_resize,
     synthlib_vst3_send_message,
-    synthlib_vst3_midi_out
+    synthlib_vst3_midi_out,
+    synthlib_vst3_param_titles_changed
 };
 
 extern "C" {

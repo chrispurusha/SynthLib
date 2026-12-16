@@ -58,7 +58,7 @@ controller was created last. The AU had the same with `gSoleAu`.
 a fake plug-in linked straight against the VST3 wrapper that records which
 instance every call reaches. Run it after any change to the wrappers.
 
-**GenBridge's port - DONE 2026-09-11**, now `vst3/gbPlugin.c` plus `./do-plugin`; `tools/vst3check`
+**GenBridge's port - DONE 2026-09-11**, now `plugin/gbPlugin.c` plus `./do-plugin`; `tools/vst3check`
 passes 91/91 and `auval` passes both components clean. It needed five more things of the contract,
 all now in: `createView()` is given the descriptor (the instance may be NULL and the two variants draw
 different panels); `editorMaxWidth`; the VST3 controller keeps each project's editor WIDTH in its own
@@ -78,7 +78,7 @@ NO_SAVE at ids 1000+); every other parameter NO_SAVE with `stateParams()` =
 become `synthlib_plugin_param_edited()`. Its editor's per-project size
 (`GENBRIDGEGUI1`) is read by the shared controller, which now keeps every plug-in's width per project.
 
-**MidiSyncTool's port - DONE 2026-09-11**, now `vst3/msPlugin.c` plus
+**MidiSyncTool's port - DONE 2026-09-11**, now `plugin/msPlugin.c` plus
 `./do-plugin`: an effect with a pass-through `process()`, `wantsTransport`,
 `setProcessing()` for its suspend, and its existing `[4 doubles][name][double]
 [name]` blob written and read unwrapped. `msVst3.cpp`'s processor logic moved

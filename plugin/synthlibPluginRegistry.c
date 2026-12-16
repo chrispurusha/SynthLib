@@ -137,6 +137,12 @@ void synthlib_plugin_latency_changed(void * inst) {
     gFormat->latencyChanged(inst);
 }
 
+void synthlib_plugin_param_titles_changed(void * inst) {
+    if (gFormat->paramTitlesChanged != NULL) {
+        gFormat->paramTitlesChanged(inst);
+    }
+}
+
 bool synthlib_plugin_request_resize(void * inst, double width, double height) {
     return gFormat->requestResize(inst, width, height);
 }
