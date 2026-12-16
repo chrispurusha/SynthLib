@@ -33,6 +33,8 @@ void synthlib_tap_init(tSynthLibTap * tap, double rate) {
     atomic_store(&tap->period, 0.0f);
     atomic_store(&tap->rate, (float)rate);
     atomic_store(&tap->readAt, 0);
+    tap->scopeLevel   = 0.0f;
+    tap->scopeLevelAt = 0.0;
 }
 
 // notes §5: no panel has read the tap for a quarter of a second (closed, hidden or covered), so the audio

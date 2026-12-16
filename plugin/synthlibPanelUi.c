@@ -68,10 +68,11 @@
 #define MENU_ROWS_LONG          (22)     // notes §13: a long list of long names
 #define MENU_CELL_W_LONG        (118.0)
 #define MENU_TEXT_PAD           (5.0)    // either side of an entry, as contextMenu.c pads its own
-#define MAX_PAGES               (16)
+#define MAX_PAGES               (32)     // notes §9
 #define TAB_H                   (14.0)
 #define TAB_GAP                 (6.0)
 #define TAB_PAD                 (4.0)    // either side of a tab's title
+#define TAB_MIN_PAD             (2.0)    // notes §9: below this the tabs take another row
 #define ENV_COLUMNS             (3)      // notes §10: an envelope's drawing, in control columns
 #define UNITY_COLOUR            {1.0, 0.78, 0.25} // notes §12
 #define WARNING_COLOUR          {0.85, 0.6, 0.15} // notes §11
@@ -107,6 +108,7 @@ static int32_t                  gSteps[SYNTHLIB_PANEL_UI_MAX_PARAMS];     // 0: 
 static int32_t                  gUnityStep[SYNTHLIB_PANEL_UI_MAX_PARAMS]; // notes §12: 0 for none
 static uint32_t                 gPage;                                    // notes §9
 static tRectangle               gTabs[MAX_PAGES];
+static uint32_t                 gTabRows    = 1;
 static tEnvValues               gEnvValues;                               // notes §10
 static const tPlacedSection *   gEnvGrabbed;                              // the envelope whose point is held, and which
 static int                      gEnvPoint   = -1;
@@ -487,7 +489,7 @@ static double width_of(const tSynthLibControl * c) {
 // Sections flow left to right; one marked newRow, or one that would not fit, starts the next row
 static void layout(void) {
     double x = MARGIN_X;
-    double y = (gUi->sectionsTop > 0.0) ? gUi->sectionsTop : SECTIONS_TOP;
+    double y = ((gUi->sectionsTop > 0.0) ? gUi->sectionsTop : SECTIONS_TOP) + ((gUi->pages != NULL) ? ((gTabRows - 1) * (TAB_H + TAB_GAP)) : 0.0); // notes §9
 
     gPlacedCount        = 0;
     gPlacedSectionCount = 0;
@@ -560,38 +562,72 @@ static void value_text(const tSynthLibControl * c, char * out, size_t len) {
 }
 
 // notes §9: each title at the height draw_button draws it, centred with TAB_PAD each side; the padding shrinks
-// so the tabs fit the panel
+// so the tabs fit the panel, and below TAB_MIN_PAD they share out over more rows
 static void draw_tabs(void) {
-    double   x     = MARGIN_X;
     double   textW[MAX_PAGES];
-    double   total = 0.0;
-    double   pad   = TAB_PAD;
     double   width = gUi->canvasWidth - (2.0 * MARGIN_X);
     uint32_t count = (gUi->pageCount < MAX_PAGES) ? gUi->pageCount : MAX_PAGES;
+    uint32_t rows  = 1;
+    uint32_t perRow;
 
     for (uint32_t p = 0; p < count; p++) {
         textW[p] = get_text_width(gUi->pages[p].title, TAB_H, eNoCache);
-        total   += textW[p] + (2.0 * DRAW_BUTTON_MARGIN) + ((p > 0) ? TAB_GAP : 0.0);
     }
 
-    if ((count > 0) && ((total + (2.0 * pad * count)) > width)) {
-        pad = fmax(0.0, (width - total) / (2.0 * count));
+    for ( ; ;) {
+        bool fits = true;
+
+        perRow = (count + rows - 1) / rows;
+
+        for (uint32_t first = 0; first < count; first += perRow) {
+            uint32_t last  = (first + perRow < count) ? (first + perRow) : count;
+            double   total = 0.0;
+
+            for (uint32_t p = first; p < last; p++) {
+                total += textW[p] + (2.0 * DRAW_BUTTON_MARGIN) + (2.0 * TAB_MIN_PAD) + ((p > first) ? TAB_GAP : 0.0);
+            }
+
+            fits = fits && (total <= width);
+        }
+
+        if (fits || (perRow <= 1)) {
+            break;
+        }
+        rows++;
     }
 
-    for (uint32_t p = 0; p < count; p++) {
-        double w      = textW[p] + (2.0 * pad);
-        tRgb   colour = (p == gPage) ? (tRgb)RGB_GREEN_ON : (tRgb)RGB_GREY_7;
+    gTabRows = (count > 0) ? ((count + perRow - 1) / perRow) : 1;
 
-        gTabs[p] = (tRectangle){{
-                                    x, gUi->tabsTop
-                                }, {
-                                    w, TAB_H
-                                }
-        };
-        draw_button(mainArea, gTabs[p], "", synthlib_button_held(&gTabs[p]) ? synthlib_button_held_colour(colour) : colour);
-        set_rgb_colour(contrasting_text_colour(colour));
-        render_text(mainArea, (tRectangle){{x + DRAW_BUTTON_MARGIN + pad, gUi->tabsTop + DRAW_BUTTON_MARGIN}, {0.0, TAB_H}}, gUi->pages[p].title);
-        x       += w + TAB_GAP;
+    for (uint32_t first = 0; first < count; first += perRow) {
+        uint32_t last  = (first + perRow < count) ? (first + perRow) : count;
+        double   y     = gUi->tabsTop + ((first / perRow) * (TAB_H + TAB_GAP));
+        double   x     = MARGIN_X;
+        double   total = 0.0;
+        double   pad   = TAB_PAD;
+
+        for (uint32_t p = first; p < last; p++) {
+            total += textW[p] + (2.0 * DRAW_BUTTON_MARGIN) + ((p > first) ? TAB_GAP : 0.0);
+        }
+
+        if ((total + (2.0 * pad * (last - first))) > width) {
+            pad = fmax(0.0, (width - total) / (2.0 * (last - first)));
+        }
+
+        for (uint32_t p = first; p < last; p++) {
+            double w      = textW[p] + (2.0 * pad);
+            tRgb   colour = (p == gPage) ? (tRgb)RGB_GREEN_ON : (tRgb)RGB_GREY_7;
+
+            gTabs[p] = (tRectangle){{
+                                        x, y
+                                    }, {
+                                        w, TAB_H
+                                    }
+            };
+            draw_button(mainArea, gTabs[p], "", synthlib_button_held(&gTabs[p]) ? synthlib_button_held_colour(colour) : colour);
+            set_rgb_colour(contrasting_text_colour(colour));
+            render_text(mainArea, (tRectangle){{x + DRAW_BUTTON_MARGIN + pad, y + DRAW_BUTTON_MARGIN}, {0.0, TAB_H}}, gUi->pages[p].title);
+            x       += w + TAB_GAP;
+        }
     }
 }
 

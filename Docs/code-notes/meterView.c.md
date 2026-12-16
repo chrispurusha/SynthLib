@@ -17,7 +17,11 @@ the knobs and buttons have.
 
 ## 3. The oscilloscope
 
-One cycle, steady, scaled to fill the height whatever the level (the meters say how loud). The cycle's length is
+One cycle, steady. Its height is in proportion to the level (2026-12-15, owner: "when the output gets quieter, we
+should be able to see that"): the trace is scaled to a level held per tap, which rises at once to any louder cycle
+and falls by 2 dB a second, so the loudest cycle lately fills the height and a note fading away shrinks, while a
+sound held steady still fills it and a quiet sound alone grows to fill it within a few seconds. Before, every
+cycle was scaled to fill the height, and a release looked the same as a held note. The cycle's length is
 found by autocorrelation of the newest 1024 samples, searched within 8 % of the held note's period and, failing a
 good match (0.8), of its multiples up to four - so a detuned, octave-down or synced sound still repeats. The cycle
 drawn starts at the newest rising zero crossing one cycle back, interpolated between samples, which is what keeps it

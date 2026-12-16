@@ -39,6 +39,8 @@ typedef struct {
     _Atomic float    period;                      // notes §2: samples per cycle of the lowest note, 0 for none yet
     _Atomic float    rate;                        // the samples' rate
     _Atomic uint32_t readAt;                      // notes §5: `written` when the panel last read; long ago = nobody watching
+    float            scopeLevel;                  // the panel's own: the level the oscilloscope is scaled to (meterView notes §3)
+    double           scopeLevelAt;                // when it was last set, in seconds
 } tSynthLibTap;
 
 void synthlib_tap_init(tSynthLibTap * tap, double rate);

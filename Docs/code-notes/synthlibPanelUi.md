@@ -65,7 +65,9 @@ and edits a control of its own (a layer's Mute) through `synthlib_panel_ui_edit(
 A product whose pages sit under the title gives `pages`, `pageCount` and `tabsTop`: the panel draws the tabs, a
 press arms one and its release shows that page (buttonPress.h), and the sections are the page's. Each title is
 measured at the height a button draws it, padded either side, and the padding shrinks so a long row of tabs still
-fits the panel. A product drawing its tabs somewhere of its own (UltraAlike, under its waveform) leaves `pages`
+fits the panel. Below two units of padding (2026-12-16, ProphAlike's eighteen pages) they share out evenly over as
+many rows as they need at that padding, each row padded to fit on its own, as far apart as the tabs in a row, and the sections move down by the rows
+added. A product whose tabs fit one row is drawn as before. A panel holds up to 32 pages; it held 16 until then, and a seventeenth was silently not drawn. A product drawing its tabs somewhere of its own (UltraAlike, under its waveform) leaves `pages`
 NULL and calls `synthlib_panel_ui_set_sections()` itself.
 
 ## 10. Envelopes

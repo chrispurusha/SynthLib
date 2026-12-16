@@ -35,6 +35,7 @@
 #define LAG_SPREAD        (0.08)  // notes §3: how far from a multiple of the note's period the cycle is looked for
 #define CORR_GOOD         (0.8)
 #define QUIET             (1e-4f)
+#define SCOPE_FALL_DB     (2.0)   // notes §3: per second, how fast the oscilloscope's scale follows a quieter sound
 #define FREE_WINDOW       (512)    // notes §3: the search with no note to go by
 #define FREE_MIN_LAG      (16)
 #define FREE_MAX_LAG      (3000)
@@ -190,6 +191,19 @@ static double cycle_length(const float * x, uint32_t n, double period) {
     return best;
 }
 
+// notes §3: the level the trace is scaled to - up at once to a louder cycle, down slowly, never below this one
+static float scope_level(tSynthLibTap * tap, float peak) {
+    struct timespec now;
+
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    double          seconds = (double)now.tv_sec + ((double)now.tv_nsec * 1e-9);
+    double          fallen  = tap->scopeLevel * pow(10.0, (-SCOPE_FALL_DB / 20.0) * fmax(0.0, seconds - tap->scopeLevelAt));
+
+    tap->scopeLevel   = (float)fmax(fallen, (double)peak);
+    tap->scopeLevelAt = seconds;
+    return tap->scopeLevel;
+}
+
 void synthlib_scope_draw(tRectangle r, const tSynthLibTap * tap, tRgb colour) {
     static float x[SCOPE_SAMPLES];
     uint32_t     n      = synthlib_tap_read(tap, x, SCOPE_SAMPLES);
@@ -230,7 +244,7 @@ void synthlib_scope_draw(tRectangle r, const tSynthLibTap * tap, tRgb colour) {
     if (peak < QUIET) {
         return;
     }
-    double scale = (r.size.h * 0.42) / peak;   // notes §3: the shape, whatever its level
+    double scale = (r.size.h * 0.42) / scope_level((tSynthLibTap *)tap, peak);   // notes §3: in proportion to the loudest lately
     int    steps = (int)fmax(16.0, fmin(r.size.w * 2.0, length));
     tCoord prev  = {0};
 
