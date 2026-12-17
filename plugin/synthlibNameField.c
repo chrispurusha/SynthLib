@@ -22,6 +22,7 @@
 #include <GLFW/glfw3.h>
 
 #include <ctype.h>
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -40,7 +41,7 @@ void synthlib_name_field_draw(tSynthLibNameField * f, tArea area, double x, doub
     f->rect = (tRectangle){{
                                x, y
                            }, {
-                               get_text_width(sizing, height, eNoCache), height
+                               fmax(get_text_width(sizing, height, eNoCache), get_text_width(shown, height, eNoCache)), height   // notes §4
                            }
     };
     draw_button(area, f->rect, shown, f->active ? (tRgb){0.88, 0.88, 0.88}

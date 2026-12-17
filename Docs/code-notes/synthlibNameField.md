@@ -17,3 +17,7 @@ a host where the panel is hard to reach.
 Return keeps the edit, Escape drops it; arrows, Home, End, Backspace and Delete edit; printable ASCII is typed in,
 in capitals when the instrument's names are, up to the name length. Any other editing key is still taken by the field
 while it edits, so it does not reach the host.
+
+## §4 Width
+As wide as the sizing text the product passes, or as the name itself when that is wider (2026-12-17): an instrument
+with long names sizes the box for its usual ones, and the longest still stay inside it.
