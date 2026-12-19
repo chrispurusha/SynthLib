@@ -33,6 +33,16 @@
 #define RECORD_BYTES     (12)       // SLP2: u32 id + f64 value
 #define PICKUP_NEAR      (1.5 / 127.0)  // notes §7: at the default, so nothing to pick up
 
+#if defined (__linux__)
+// notes §8: crtbeginS's job, which a zig link leaves out
+extern void * __dso_handle __attribute__((visibility("hidden")));
+extern void   __cxa_finalize(void * dso);
+
+__attribute__((destructor)) static void synthlib_finalize(void) {
+    __cxa_finalize(&__dso_handle);
+}
+#endif
+
 // ------------------------------------------------------------------------------------------------
 // Describing a parameter
 // ------------------------------------------------------------------------------------------------

@@ -131,6 +131,12 @@ GLFW window) drop out, and puts FreeType in `build/windows-<arch>/deps`.
 To try a plug-in on Windows without a DAW, `tools/do-vst3hostwin.ps1` builds `tools/vst3hostwin.exe`, a small
 host with audio, MIDI in, the computer keyboard and both DPI modes (`Docs/code-notes/vst3hostwin.cpp.md`).
 
+## Linux (2026-12-19, started)
+
+Cross-built on the Mac with zig, as the MPC build is, for `x86_64-linux` and `aarch64-linux` at glibc 2.31; run in
+a VM. So far an editor-less VST3. The plan, the platform layers and the order of work are in
+`Docs/linux-port-plan.md`.
+
 ## The Akai MPC and Force (2026-11-21)
 
 `plugin/synthlibPluginVst2.c` is the VST2 wrapper those machines need (they run Linux on ARM and load nothing

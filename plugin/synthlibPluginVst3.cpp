@@ -1674,6 +1674,16 @@ SMTG_EXPORT_SYMBOL bool InitDll(void) {
 SMTG_EXPORT_SYMBOL bool ExitDll(void) {
     return true;
 }
+#elif defined (__linux__)
+// Linux loads a .vst3 as a shared object, and asks these of it
+SMTG_EXPORT_SYMBOL bool ModuleEntry(void * sharedLibraryHandle) {
+    (void)sharedLibraryHandle;
+    return true;
+}
+
+SMTG_EXPORT_SYMBOL bool ModuleExit(void) {
+    return true;
+}
 #else
 // macOS loads a .vst3 as a bundle, so these are the entry points rather than a plain dylib's.
 SMTG_EXPORT_SYMBOL bool bundleEntry(void * ref) {

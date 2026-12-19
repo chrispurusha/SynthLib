@@ -110,3 +110,12 @@ is not taken until the controller reaches the restored position: until then the 
 - Applies to every value a host delivers: the VST3 parameter queue, and the Audio Unit's controllers, scheduled
   parameters and SetParameter. A move on the plug-in's own panel is not a delivery and is always taken.
 - A wheel left at exactly the restored position and then moved away stays waiting until it comes back across.
+
+## 8. Static destructors on Linux (2026-12-19)
+A shared object's C++ static destructors are registered with `__cxa_atexit(fn, obj, &__dso_handle)`, and something
+in the object must call `__cxa_finalize(&__dso_handle)` when it is unloaded: normally crtbeginS's
+`__do_global_dtors_aux`, from `.fini_array`. A zig link leaves that out, so the object had neither: a host that
+dlclose()s the plug-in kept the destructors on its exit list, and exit() later called them in unmapped code. REAPER
+crashed on every quit (found in the VM, 2026-12-19). This destructor does crtbeginS's job. It runs at dlclose, or at
+exit if the object was never unloaded, and is harmless beside a real crtbeginS: `__cxa_finalize` takes each entry
+off the list as it runs it. Here rather than in a wrapper, so the VST3 and the MPC's VST2 both have it.

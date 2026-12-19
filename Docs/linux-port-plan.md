@@ -1,0 +1,106 @@
+# Linux port - plan
+
+Living design note, started 2026-12-19. Covers every product on SynthLib. Read it first in a Linux session: it was
+written on the Mac, for a session that has none of the Mac session's memory. The Windows port
+(`G2Alike/Docs/windows-port-plan.md`) is the template; most of what it learnt holds here.
+
+## The decisions
+
+- **Cross-build on the Mac, run in a VM.** As llvm-mingw does for Windows, zig builds for Linux from the Mac: one
+  compiler for both architectures, its own glibc headers, libc++ linked in statically, so a plug-in needs nothing
+  beside it but glibc. The zig in the MPC SDK (`mpc-plugin-builder-sdk/.sdk-tools/zigenv/.../ziglang/zig`, 0.17.1)
+  is the one `AllAlike/tools/do-mpc` already uses for the MPC, which runs Linux on ARM.
+- **Both architectures**: `x86_64-linux` and `aarch64-linux`, at **glibc 2.31** (Ubuntu 20.04, Debian 11 and
+  later). A VM under Parallels on Apple silicon runs only the aarch64 build; x86_64 needs an Intel machine to run.
+- **OpenGL, as on Windows.** `renderBackendSelect.h` already picks `renderBackendGL.c` off Apple. Plug-in editors
+  get a GLX context on their own X11 child window; applications keep GLFW, which builds for X11.
+- **Conditional only.** Linux differences go under `#if defined (__linux__)` or in their own `*X11.c` / `*Alsa.c`
+  files; the Mac and Windows compile exactly what they did. Proof is the Windows rule's: preprocess before and after.
+- **VST3 only**, as on Windows. The bundle is Steinberg's layout, a folder for `~/.vst3`:
+  `<Product>.vst3/Contents/x86_64-linux/<Product>.so` and `.../aarch64-linux/<Product>.so`.
+
+## What a build needs beyond zig
+
+The editor-less plug-in needs nothing more. Everything that draws or talks to hardware needs Linux headers zig does
+not carry: X11 (`Xlib.h`), GLX/OpenGL, ALSA (`asoundlib.h`), and for G2Alike libusb's udev. The plan is a
+**sysroot copied out of the VM** (`~/Developer/linux-sysroot-<arch>`: `/usr/include` and the few `.so` files the
+link names), so the Mac keeps building both architectures. Building natively in the VM, with the same script and
+the distribution's clang, is the check that the cross build is honest.
+
+Packages for the VM (Ubuntu 24.04 ARM64 suggested):
+
+```
+sudo apt install clang lld cmake ninja-build pkg-config git \
+     libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl-dev \
+     libasound2-dev libfreetype-dev libusb-1.0-0-dev libudev-dev
+```
+
+Clone inside the VM's own disk, not a Parallels shared folder (the Windows lesson: slow, and its case handling is not
+to be trusted).
+
+## The platform layers
+
+| Layer | Mac | Windows | Linux |
+|---|---|---|---|
+| Plug-in entry points | `bundleEntry`/`bundleExit` | `InitDll`/`ExitDll` | `ModuleEntry`/`ModuleExit` - DONE in `synthlibPluginVst3.cpp` |
+| VST3 editor window | `synthlibPluginVst3View.mm` | `synthlibPluginVst3ViewWin.cpp` (347 lines) | `synthlibPluginVst3ViewX11.cpp`: `kPlatformTypeX11EmbedWindowID`, and the host's `Steinberg::Linux::IRunLoop` (from the `IPlugFrame`) for the 30 Hz repaint timer and an fd handler on our X connection - a plug-in has no event loop of its own |
+| Drawn panel | `synthlibPanelView.m` (Metal) | `synthlibPanelViewWin.c` (675 lines, HWND + WGL) | `synthlibPanelViewX11.c`: child window + GLX, the Win file's logic |
+| G2Alike's canvas | `plugin/g2View.m` | `plugin/g2ViewWin.c` | `plugin/g2ViewX11.c` |
+| Application window | GLFW | GLFW | GLFW (X11; Wayland later) |
+| MIDI | CoreMIDI | winmm stand-ins | ALSA sequencer: `synthlibMidiAlsa.c`, `synthlibMidiPortsAlsa.c` |
+| Audio (apps) | CoreAudio `device.c` | miniaudio (`audioOutputWin.c`) | miniaudio again - ALSA, PulseAudio, PipeWire and JACK behind one API |
+| G2 over USB | libusb | libusb + WinUSB | libusb + a udev rule so a user can open the G2 without root |
+| Prefs | `~/Library/Application Support/<app>` | `%APPDATA%\<app>` | `$XDG_CONFIG_HOME/<app>`, else `~/.config/<app>` - already in `prefs.cpp`, unverified |
+| Log and backdoor | `/tmp` | `%TEMP%` | `/tmp` - already (`synthlibLog.c` has a `__linux__` branch from the MPC) |
+| Fonts | Arial from the system | Arial from the system | no Arial on Linux: bundle one (DejaVu Sans or Liberation Sans) or find one with fontconfig |
+| Update check | `synthlibUpdateMac.m` | `synthlibUpdateWin.c` | none at first; later a notice only, never a self-update |
+
+`synthlibPluginRegistry.c` and `synthlibPluginState.c` use GCD under `__APPLE__` only; their other path is what
+Windows already runs.
+
+## Order of work, simplest first
+
+1. **An editor-less VST3, cross-built.** DONE 2026-12-19 for Sn2Alike (prototype script, below): both
+   architectures link with nothing unresolved (`-z defs`), export exactly `GetPluginFactory`, `ModuleEntry` and
+   `ModuleExit`, and need only glibc 2.29+ (464 KB aarch64, 500 KB x86_64). The host draws its generic panel.
+   NEXT, in the VM: load it in REAPER (it has an aarch64 Linux build), play a note, move a parameter, save and
+   reopen a project.
+2. **Plug-in editors on X11.** The two SynthLib files above, which bring every AllAlike plug-in and every other
+   plug-in on `synthlibPanelView` (MidiSyncTool, GenBridge) at once. Needs the sysroot. Check in REAPER, Bitwig
+   and Ardour: embedding, resize, HiDPI (`IPlugViewContentScaleSupport`), keyboard focus, and two instances open.
+3. **Osmoser**, the simplest application: GLFW, OpenGL and MIDI only. It brings the ALSA MIDI layer into SynthLib.
+4. **SynthPatchLibEdit**, then **EmuUtility** - MIDI applications on the same layers.
+5. **G2Alike**: the application (libusb + udev rule, miniaudio, ALSA MIDI) and its plug-in (`g2ViewX11.c`).
+6. **GenBridge and MidiSyncTool's applications** - their CoreAudio `device.c` users onto miniaudio.
+7. **Releases**: `do-release-linux` beside each `do-release-windows`, chained from `do-release` with a
+   `*_RELEASE_SKIP_LINUX` switch: one `.tar.gz` holding `Read Me First.txt`, LICENSE and an `x86_64/` and
+   `aarch64/` folder, the VST3 bundles holding both architectures already.
+
+## The prototype script
+
+`do-linux-plugin <Product> [x86_64] [aarch64]`, not yet in any repo (kept out until the owner says where; the
+natural place is `AllAlike/tools/` beside `do-windows-plugin`). It reads the product's `do-plugin` for name,
+version, sources and defines, as `do-windows-plugin` and `do-mpc` do, leaves out the editor (`SYNTHLIB_NO_EDITOR`,
+and `*Draw.c`, `*Menu.c`, `*Prefs.c`, `*Hardware.c` for `*HardwareWin.c`), adds SynthLib's plug-in files, the VST3
+wrapper and the six SDK files, a stand-in `synthlib_vst3_create_view()` returning no view, and links with zig
+`-shared -Wl,--gc-sections -Wl,-z,defs` and a version script exporting the three entry points.
+
+A product whose editor-less build uses its own switch (Pulse2Alike's `P2_NO_EDITOR`, from `do-mpc`'s table) takes
+it in `LINUX_FLAGS`. Stage 1 goes away once step 2 lands: the desktop build keeps its editor.
+
+## Progress
+
+**2026-12-19, Mac.** Plan written; step 1 done for Sn2Alike. `synthlibPluginVst3.cpp` has the Linux entry points
+under `#elif defined (__linux__)`, between the Windows and Mac branches, which are unchanged; the Mac library builds.
+Found on the way: Pulse2Alike's `P2_NO_EDITOR` build does not compile (`p2Plugin.c` includes `synthlibCcIn.h`
+inside `#ifndef P2_NO_EDITOR` but uses it outside), so its MPC build fails too.
+
+**2026-12-19, VM (Ubuntu 26.04 ARM64, REAPER 7.86 aarch64).** Step 1: Sn2Alike scans, loads, shows its 393
+parameters with formatted values, plays, and keeps a parameter across save and reopen. It crashed REAPER on every
+quit: a zig link has no crtbeginS, so nothing called `__cxa_finalize` and exit() ran the plug-in's static
+destructors after dlclose. Fixed in `synthlibPluginState.c` (notes §8), so the MPC's VST2 has it too. Rerun with
+the fix: ALL PASS, and REAPER quits cleanly. Only an offline render was checked; real-time playback needs the VM's
+audio device set up in REAPER.
+Step 3: Osmoser builds natively in the VM and draws on Wayland, with an ALSA sequencer branch in `src/hakenMidi.c`
+and `platform/linux/`; MIDI loopback is clean. On the Mac the patch leaves the Mac and Windows preprocessed source
+identical, builds, and passes uncrustify. Not yet tried with an Osmose.
