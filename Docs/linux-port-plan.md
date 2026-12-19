@@ -104,3 +104,38 @@ audio device set up in REAPER.
 Step 3: Osmoser builds natively in the VM and draws on Wayland, with an ALSA sequencer branch in `src/hakenMidi.c`
 and `platform/linux/`; MIDI loopback is clean. On the Mac the patch leaves the Mac and Windows preprocessed source
 identical, builds, and passes uncrustify. Not yet tried with an Osmose.
+
+**2026-12-19, VM: step 2.** `plugin/synthlibViewX11.h` (what createView() returns on Linux: window, fd, and attach,
+dispatch, tick, resize, destroy), `synthlibPanelViewX11.c` (X11 + GLX, one Display per library, a shared root
+context, events routed by window) and `synthlibPluginVst3ViewX11.cpp` (`kPlatformTypeX11EmbedWindowID`, the
+host's IRunLoop fd handler and a 33 ms timer). AllAlike: `tools/linux/alikeLinux.{h,c}` (given with `-include`) and
+one `__linux__` FONT_PATH line in each editor (Arial from msttcorefonts, else Liberation Sans). All ten AllAlike
+editors build natively and draw in REAPER aarch64; dial drags, tabs, and two instances with one closed mid-draw
+work. On the Mac the new SynthLib files compile to nothing on the Mac and Windows, `do-build check` passes, the ten
+AllAlike files preprocess identically on both, and Sn2Alike builds for both. OPEN: in the VM, GL inside REAPER
+draws nothing on the virgl driver (the same code standalone does); all results are with
+`LIBGL_ALWAYS_SOFTWARE=1`. Needs real hardware or another host.
+
+**2026-12-19, Mac: editors cross-built.** The sysroot came out of the VM into `~/Developer/linux-sysroot`:
+`include/{X11,GL,KHR}`, and per architecture libX11 1.8.13 and libGL (glvnd 1.7.0) with what they need, the amd64
+ones from Ubuntu's archive. The prototype `do-linux-plugin` now builds the editor by default (`--no-editor` for
+stage 1): FreeType static per architecture (zig through cmake, into `SynthLib/build/linux-<arch>/deps`), SynthLib
+and the SDK as an archive, Osmoser's `platform/linux` MIDI stand-ins, and `-Wno-date-time`, since zig makes
+`__DATE__` an error. Sn2Alike, both architectures: 1.6-1.7 MB, no warnings, and it needs only libX11, libGL and
+glibc 2.29. The aarch64 build PASSES in REAPER in the VM (software GL): the editor draws as the native build does,
+a dial drag changes its parameter, and REAPER saves and quits cleanly. x86_64 not yet run anywhere.
+
+**2026-12-19, VM: step 4a, SynthPatchLibEdit.** A new `platform/linux/` (`coreMidiLinux.h`, `synthlibMidiAlsa.c`,
+`synthlibMidiPortsAlsa.c`, `miscLinux.c`, `swaps.txt`), and `__linux__` branches in `sysIncludes.h`, `graphics.c` (fonts)
+and `midiComms.c`. ALSA specifics: SysEx to a card's port is paced at wire speed, because the sequencer drops what
+overflows rawmidi's 4 KB buffer; a System:Announce subscription re-subscribes a replugged source, which CoreMIDI does
+by itself; and a full client pool is retried. Tested in the VM against a fake device and Midi Through, not a real
+synth. On the Mac it preprocesses identically for the Mac and Windows, builds for both, and is formatted. A plain GLFW
+window is black on the VM's virgl driver too, so that problem is the VM's GL, not REAPER.
+
+**2026-12-19, VM: step 4b, EmuUtility.** The same two ALSA files as SynthPatchLibEdit's (byte-identical copies), a
+`coreMidiLinux.h` with a `MIDIPacketList` shape so `midi_read_cb` runs unchanged, and `__linux__` branches in
+`midiComms.c` (a condition-variable `midi_wait()` in place of the run loop, polling the port list for changes),
+`sysIncludes.h` (`<math.h>`, which CoreFoundation brings in on the Mac) and `graphics.c` (fonts). Tested in the VM
+against a fake E-mu, replug included. On the Mac it preprocesses identically and builds. SynthPatchLibEdit's ALSA
+layer now reports only other programs' subscribable ports as a change, since EmuUtility resets its session on each.
