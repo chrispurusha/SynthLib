@@ -134,8 +134,23 @@ host with audio, MIDI in, the computer keyboard and both DPI modes (`Docs/code-n
 ## Linux (2026-12-19, started)
 
 Cross-built on the Mac with zig, as the MPC build is, for `x86_64-linux` and `aarch64-linux` at glibc 2.31; run in
-a VM. So far an editor-less VST3. The plan, the platform layers and the order of work are in
-`Docs/linux-port-plan.md`.
+a VM. The plan, the platform layers and the order of work are in `Docs/linux-port-plan.md`. SynthPatchLibEdit's
+`tools/do-linux` and `do-release-linux` are the first scripts that build and release a product for Linux.
+
+**zig**: any recent one on the `PATH`, or `$ZIG`; the scripts also find the one the MPC plug-in SDK installs. zig
+brings glibc's and libc++'s headers and stubs for every target, so nothing else of a Linux C library is needed.
+
+**The sysroot** (`$LINUX_SYSROOT`, default `~/Developer/linux-sysroot`) holds what zig does not: the headers and
+shared libraries of X11, GL and ALSA, copied from a Linux machine's `-dev` packages, for each architecture.
+
+| | |
+|---|---|
+| `include/` | `X11/` (with `extensions/` and `Xcursor/`), `GL/`, `KHR/`, `alsa/` and `asoundlib.h` |
+| `lib/<arch>-linux-gnu/` | `libX11`, `libxcb`, `libXau`, `libXdmcp`, `libGL` (glvnd: with `libGLX`, `libGLdispatch`), `libXrandr`, `libXinerama`, `libXcursor`, `libXi`, `libXrender`, `libXext`, `libXfixes`, `libasound`: each `.so.N` with its unversioned `.so` link |
+
+The libraries may be newer than the glibc aimed at; the link does not check what they need themselves
+(`--allow-shlib-undefined`), and the result's own glibc symbols are checked instead. Ubuntu's packages, from
+`archive.ubuntu.com` (amd64) and `ports.ubuntu.com` (arm64), serve for both architectures.
 
 ## The Akai MPC and Force (2026-11-21)
 

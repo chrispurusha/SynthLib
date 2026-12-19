@@ -139,3 +139,11 @@ window is black on the VM's virgl driver too, so that problem is the VM's GL, no
 `sysIncludes.h` (`<math.h>`, which CoreFoundation brings in on the Mac) and `graphics.c` (fonts). Tested in the VM
 against a fake E-mu, replug included. On the Mac it preprocesses identically and builds. SynthPatchLibEdit's ALSA
 layer now reports only other programs' subscribable ports as a change, since EmuUtility resets its session on each.
+
+**2026-12-19, Mac: the MIDI move and the first Linux release scripts.** The ALSA layer moved into SynthLib (`src/synthlibMidiAlsa.{c,h}`,
+`src/synthlibMidiPortsAlsa.c`, `src/coreMidiLinux.h`, each `.c` empty off Linux); on the Mac `do-build check` passes and
+SynthPatchLibEdit (Mac, Windows) and EmuUtility build against it. Plug-ins leave both ALSA files out and keep their
+stubs: a plug-in opens no MIDI of its own. SynthPatchLibEdit gained `tools/do-linux` (zig, GLFW X11 and FreeType from
+ThirdParty) and `do-release-linux` (one `.tar.gz`, x86_64 and aarch64), run by `do-release` after Windows
+(`SYNTHPATCHLIBEDIT_RELEASE_SKIP_LINUX`). The binaries need glibc 2.29, libGL and libasound; GLFW opens X11 itself.
+The VM session closed here, so the release archive still waits for its first run on Linux.
