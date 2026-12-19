@@ -35,7 +35,7 @@
 extern "C" {
 #endif
 
-#define SYNTHLIB_PANEL_UI_MAX_PARAMS    (1024)   // host ids, every layer of a product with layers
+#define SYNTHLIB_PANEL_UI_MAX_PARAMS    (2048)   // host ids, every layer of a product with layers (Z1Alike has 1574)
 #define SYNTHLIB_PANEL_UI_MENU_BAR_H    (20.0)
 
 typedef enum {

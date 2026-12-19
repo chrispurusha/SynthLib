@@ -408,6 +408,23 @@ void * synthlib_window_create(const tSynthLibWindowConfig * config, const tSynth
 
 // ── Close ────────────────────────────────────────────────────────────────────
 
+void synthlib_window_set_cursor(tSynthLibCursor cursor) {   // notes §6 in synthlibWindow.h.md
+    static GLFWcursor *    made[eSynthLibCursorCount];
+    static tSynthLibCursor shown                       = eSynthLibCursorArrow;
+    static const int       shape[eSynthLibCursorCount] = {GLFW_ARROW_CURSOR, GLFW_HRESIZE_CURSOR, GLFW_VRESIZE_CURSOR};
+    GLFWwindow *           window                      = (GLFWwindow *)synthlib_window();
+
+    if ((window == NULL) || (cursor < 0) || (cursor >= eSynthLibCursorCount) || (cursor == shown)) {
+        return;
+    }
+
+    if ((made[cursor] == NULL) && (cursor != eSynthLibCursorArrow)) {
+        made[cursor] = glfwCreateStandardCursor(shape[cursor]);
+    }
+    glfwSetCursor(window, made[cursor]);   // NULL is the arrow
+    shown = cursor;
+}
+
 void synthlib_window_close(void) {
     GLFWwindow * window = (GLFWwindow *)synthlib_window();
 

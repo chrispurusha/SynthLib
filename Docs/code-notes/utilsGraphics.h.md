@@ -189,3 +189,12 @@ nothing is saved (owner, 2026-12-10).
 ## 16. `draw_button_next_pressed()`
 Marks the next button drawn as held down, which Shaded Look draws pressed in (utilsGraphics.c notes §38).
 `synthlib_button_held_colour()` calls it, so a caller using that needs nothing more.
+
+## 17. `render_clip_begin()` / `render_clip_end()`
+
+A clip rectangle for any caller, in window units (as `mainArea` draws), where `module_pane_clip_begin()` clips only
+to a module pane. Both flush what is queued first, so nothing drawn before the clip is cut by it and nothing inside
+it escapes when it ends. It leaves the click regions alone: it clips drawing only. Not nested: `render_clip_end()`
+turns clipping off. First user: Emma's session grid, whose last row shows in part so the mixer's top edge can follow
+the mouse (2026-12-19).
+

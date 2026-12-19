@@ -449,6 +449,20 @@ void module_pane_clip_end(void) {
     set_click_region_clip(NULL);
 }
 
+void render_clip_begin(tRectangle rectangle) {   // notes §17 in utilsGraphics.h.md
+    rectangle = global_scale_rectangle(rectangle);
+    double x = rectangle.coord.x, y = rectangle.coord.y;
+    double w = fmax(rectangle.size.w, 0.0), h = fmax(rectangle.size.h, 0.0);
+
+    render_backend_flush();
+    gfx_scissor((int)x, (int)y, (int)(x + w) - (int)x, (int)(y + h) - (int)y);
+}
+
+void render_clip_end(void) {
+    render_backend_flush();
+    gfx_scissor(0, 0, -1, 0);
+}
+
 // notes §10
 bool rectangle_visible_in_module_area(tRectangle rectangle) {
     tRectangle screenRect = scale_scroll_adjust_rectangle(rectangle);

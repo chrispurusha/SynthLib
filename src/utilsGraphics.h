@@ -118,6 +118,10 @@ tRectangle module_area_for_pane(uint32_t pane);
 void module_pane_clip_begin(void);
 void module_pane_clip_end(void);
 
+// notes §17: what follows is drawn only inside this rectangle of the window, in window units
+void render_clip_begin(tRectangle rectangle);
+void render_clip_end(void);
+
 bool rectangle_visible_in_module_area(tRectangle rectangle);
 tRectangle render_line(tArea area, tCoord start, tCoord end, double thickness);
 tRectangle render_rectangle(tArea area, tRectangle rectangle);

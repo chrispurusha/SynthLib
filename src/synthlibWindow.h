@@ -86,6 +86,16 @@ void * synthlib_window_create(const tSynthLibWindowConfig * config, const tSynth
 // notes §5
 void synthlib_window_close(void);
 
+// notes §6: the pointer's shape over the window - a resize arrow over an edge that drags
+typedef enum {
+    eSynthLibCursorArrow = 0,
+    eSynthLibCursorResizeLeftRight,
+    eSynthLibCursorResizeUpDown,
+    eSynthLibCursorCount
+} tSynthLibCursor;
+
+void synthlib_window_set_cursor(tSynthLibCursor cursor);
+
 #ifdef __cplusplus
 }
 #endif
