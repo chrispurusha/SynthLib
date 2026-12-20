@@ -110,3 +110,17 @@ IPlugFrame::resizeView here: a Cocoa view resizes itself and the host follows, o
 ## 12. Controllers back to rest on load
 As the VST3 wrapper (its notes §10): after the plug-in's own state and before `sync_from_plugin()`, every parameter
 `synthlib_param_resets_on_load()` picks goes back to its default.
+
+## 13. Every output bus
+
+An instrument with more than one output bus (G2Alike's slot pairs, 808Alike's and 909Alike's drums)
+offers each as an output element, named from its descriptor (2026-12-20). A host renders an Audio Unit
+one element at a time, and the plug-in can only render all its buses together, so the first pull of a
+timestamp renders the whole block into `busSamples` and every pull of that timestamp, the first
+included, is served from there. Without a valid sample time, element 0 renders and the others take
+what it left. `au_reset()` and `au_initialize()` throw the block away. A plug-in with one bus never
+goes near any of it: it renders straight into the host's buffers as it always did.
+
+Every bus reaches the plug-in as real buffers here: an Audio Unit has no activation to say a host will
+not read one, so a plug-in cannot tell an unrouted aux output from a routed one, as it can on VST3.
+

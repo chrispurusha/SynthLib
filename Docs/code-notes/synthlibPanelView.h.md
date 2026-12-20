@@ -21,3 +21,20 @@ view's class name is chosen the same way, for the same reason.
 
 PLAIN C INTERFACE: the plug-in describing itself (gbPlugin.c, msPlugin.c) is C and must not import
 AppKit.
+
+## 2. A drag out (2026-12-20)
+
+`dragOut` lets a panel hand the host a file by dragging it out of the view - first use, a sequencer's pattern as a
+MIDI clip dropped on a DAW's track. The panel writes the file when asked and returns its path; the view only drags
+it. It is asked once per press, on the press's first movement, and only when the press grabbed nothing (no dial, no
+held pointer), so the panel decides from where the press landed - a DRAG button, say - and a press anywhere else
+answers false and drags nothing. The file should stay until the drop has been taken: a host copies a dropped MIDI
+file into its clip, so the system's temporary folder is enough. The Windows and Linux views do not ask yet.
+
+## 3. A right-click (2026-12-20)
+
+`contextPress` gives a panel the right-click, and a Control-click with the one-button habit, at the point clicked -
+for a menu of its own, such as a sequencer's Cut/Copy/Paste on a pattern's variation (the panel opens it with
+`synthlib_panel_ui_open_menu()`, and a later left click picks from it). Answering false hands a right-click to the
+host, which may have a menu of its own there, and lets a Control-click go on as a press. Windows and Linux do not ask
+yet.

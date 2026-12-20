@@ -2,6 +2,7 @@
 // that records which instance every call reaches. Host classes after GenBridge's tools/vst3check.cpp.
 #include <CoreFoundation/CoreFoundation.h>
 #include <pthread.h>
+#include <unistd.h>
 
 #include <cmath>
 #include <cstdio>
@@ -58,6 +59,13 @@ static void fake_set(void * inst, uint32_t id, double v) {
 }
 static double fake_get(void * inst, uint32_t id) { return (id < 2) ? ((Fake *)inst)->values[id] : 0.0; }
 static uint32_t fake_latency(void * inst) { return (uint32_t)(((Fake *)inst)->tag * 100); }
+static float gLevel = 1.0f;   // what the fake renders: a constant
+static void fake_process(void *, const float * const *, uint32_t, float ** out, uint32_t numOut, uint32_t frames,
+                         const tSynthLibTransport *) {
+    for (uint32_t c = 0; c < numOut; c++) {
+        for (uint32_t i = 0; i < frames; i++) { out[c][i] = gLevel; }
+    }
+}
 static void fake_message(void * inst, const char *, int64_t value) {
     Fake * f = (Fake *)inst;
     f->messages++;
@@ -85,6 +93,7 @@ static tSynthLibPluginDesc make_desc(void) {
     d.cb.create = fake_create; d.cb.destroy = fake_destroy;
     d.cb.setParam = fake_set; d.cb.getParam = fake_get;
     d.cb.latencySamples = fake_latency; d.cb.message = fake_message;
+    d.cb.process = fake_process;
     return d;
 }
 static const tSynthLibPluginDesc gDesc = make_desc();
@@ -309,6 +318,36 @@ int main(void) {
     check("the unbound controller now falls back to the sole instance", fabs(f3->values[0] - 0.6) < 1e-9);
     synthlib_plugin_param_edited(f3, 1, 0.25);
     check("... and param_edited(inst 3) reaches it", (p3.handler.edits == 1) && (p3.handler.lastId == 1));
+
+    printf("calls that stop and start again\n");   // synthlibPluginVst3.cpp notes §14
+    IAudioProcessor * audio = nullptr;
+    p3.proc->queryInterface(IAudioProcessor::iid, (void **)&audio);
+    ProcessSetup setup = { kRealtime, kSample32, 512, 48000.0 };
+    audio->setupProcessing(setup);
+    p3.proc->setActive(true);
+    audio->setProcessing(true);
+    static float     left[512], right[512];
+    float *          channels[2] = { left, right };
+    AudioBusBuffers  bus = {};
+    bus.numChannels      = 2;
+    bus.channelBuffers32 = channels;
+    ProcessData data = {};
+    data.processMode = kRealtime; data.symbolicSampleSize = kSample32; data.numSamples = 512;
+    data.numOutputs = 1; data.outputs = &bus;
+    audio->process(data);
+    check("the first block after setProcessing fades in from 0", (left[0] == 0.0f) && (left[479] < 1.0f) && (left[480] == 1.0f));
+    audio->process(data);
+    check("the next is untouched", (left[0] == 1.0f) && (right[511] == 1.0f));
+    usleep(120000);
+    audio->process(data);
+    check("after 120 ms of no calls it fades in again", (left[0] == 0.0f) && (fabsf(left[240] - 0.5f) < 0.01f) && (left[480] == 1.0f));
+    check("... with silenceFlags clear", bus.silenceFlags == 0);
+    gLevel = 0.0f;
+    audio->process(data);
+    check("an all-zero block sets both silenceFlags", bus.silenceFlags == 3);
+    audio->setProcessing(false);
+    p3.proc->setActive(false);
+    audio->release();
     free_pair(p3);
 
     printf("%s (%d failure%s)\n", (gFailures == 0) ? "ALL PASSED" : "FAILED", gFailures, (gFailures == 1) ? "" : "s");

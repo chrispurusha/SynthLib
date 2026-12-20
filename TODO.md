@@ -97,10 +97,10 @@ plug-in supplies, with its Objective-C class name taken from the build
 
 The VST3 wrapper hands `process()` every output bus's channels, one bus after another; a bus the host
 has not activated arrives as NULL channels (code-notes synthlibPlugin.h §12). First user: G2Alike's
-"Out 3/4". Still to do: the Audio Unit wrapper advertises ONE output element whatever the descriptor
-says, because a host renders an AU one element at a time. Rendering the whole block at element 0
-(keyed on the timestamp's sample time) and copying out the held channels for the others would close it;
-`auval` and Logic's multi-output instrument mode are the checks.
+"Out 3/4". The Audio Unit wrapper offers every bus as an output element since 2026-12-20, rendering the
+whole block at the first pull of a timestamp and serving the others from it (code-notes synthlibPluginAu.c
+§13); `auval` passes on 808Alike and 909Alike, whose outputs match their references sample for sample through a
+host pulling all twelve. Still to do: Logic's multi-output instrument mode, and Live's AU multi-out.
 
 ## The renderer position after 2026-09-09, and what the ports need
 

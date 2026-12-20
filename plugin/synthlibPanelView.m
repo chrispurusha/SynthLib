@@ -41,6 +41,8 @@ typedef struct {
     void *                 user;
     BOOL                   captured;   // press() grabbed a control; the pointer is hidden and held
     BOOL                   following;  // press() grabbed one that keeps the pointer visible
+    BOOL                   dragAsked;  // notes §14: this press has been offered to dragOut
+    NSPoint                pressedAt;  // in logical units
 } tPanelState;
 
 static Class gPanelViewClass = Nil;
@@ -346,6 +348,29 @@ static double panel_logical_per_point(NSView * self) {
     return (scale > 0.0) ? (1.0 / scale) : 1.0;
 }
 
+// notes §15: a right-click or Control-click, offered to the panel's contextPress
+static BOOL panel_context(NSView * self, NSPoint p) {
+    if ((panel_state(self)->panel == NULL) || (panel_state(self)->panel->contextPress == NULL)) {
+        return NO;
+    }
+    panel_sync(self);
+
+    if (!panel_state(self)->panel->contextPress(panel_state(self)->user, p.x, p.y)) {
+        return NO;
+    }
+    panel_redraw(self);
+    panel_update_timer(self);
+    return YES;
+}
+
+static void panel_rightMouseDown(NSView * self, SEL _cmd, NSEvent * event) {
+    set_modifier_state(modifier_bits_from_ns([event modifierFlags]));
+
+    if (!panel_context(self, panel_canvas_point(self, event))) {
+        SYNTHLIB_SUPER_ARG(self, _cmd, NSEvent *, event);
+    }
+}
+
 static void panel_mouseDown(NSView * self, SEL _cmd, NSEvent * event) {
     (void)_cmd;
     NSPoint p = panel_canvas_point(self, event);
@@ -357,6 +382,12 @@ static void panel_mouseDown(NSView * self, SEL _cmd, NSEvent * event) {
 
     // notes §10
     panel_sync(self);
+
+    if ((([event modifierFlags] & NSEventModifierFlagControl) != 0) && panel_context(self, p)) {   // notes §15
+        return;
+    }
+    panel_state(self)->dragAsked = NO;
+    panel_state(self)->pressedAt = p;
 
     // the keyboard is claimed by a click IN the view, not when it opens, so a host keeps its own keys until then
     if ((panel_state(self)->panel->key != NULL) && ([self window] != nil)) {
@@ -455,6 +486,37 @@ static void panel_mouseExited(NSView * self, SEL _cmd, NSEvent * event) {
     panel_redraw(self);
 }
 
+// notes §14: the system's drag of a file the panel wrote, once per press that grabbed nothing
+static BOOL panel_drag_out(NSView * self, NSEvent * event) {
+    tPanelState *    st    = panel_state(self);
+    char             path[1024];
+
+    if ((st->panel == NULL) || (st->panel->dragOut == NULL) || st->dragAsked || st->captured || st->following) {
+        return NO;
+    }
+    st->dragAsked = YES;
+    panel_sync(self);
+
+    if (!st->panel->dragOut(st->user, st->pressedAt.x, st->pressedAt.y, path, sizeof(path)) || (path[0] == 0)) {
+        return NO;
+    }
+    NSString *       file  = [NSString stringWithUTF8String:path];
+    NSDraggingItem * item  = [[NSDraggingItem alloc] initWithPasteboardWriter:[NSURL fileURLWithPath:file]];
+    NSPoint          local = [self convertPoint:[event locationInWindow] fromView:nil];
+
+    [item setDraggingFrame:NSMakeRect(local.x - 16.0, local.y - 16.0, 32.0, 32.0) contents:[[NSWorkspace sharedWorkspace] iconForFile:file]];
+    [self beginDraggingSessionWithItems:@[item] event:event source:(id<NSDraggingSource>)self];
+    return YES;
+}
+
+static NSDragOperation panel_dragOperation(NSView * self, SEL _cmd, NSDraggingSession * session, NSDraggingContext context) {
+    (void)self;
+    (void)_cmd;
+    (void)session;
+    (void)context;
+    return NSDragOperationCopy;
+}
+
 // A drag is a stream of clicks: only continuous controls (GenBridge's trim) respond to one, and
 // routing it through the same hit test keeps that decision in one place.
 static void panel_mouseDragged(NSView * self, SEL _cmd, NSEvent * event) {
@@ -471,6 +533,10 @@ static void panel_mouseDragged(NSView * self, SEL _cmd, NSEvent * event) {
             panel_state(self)->panel->menuActive()) {
             panel_redraw(self);
         }
+    }
+
+    if (panel_drag_out(self, event)) {
+        return;
     }
 
     if ((panel_state(self)->panel != NULL) && (panel_state(self)->panel->press != NULL)) {
@@ -544,6 +610,7 @@ static void panel_make_class(void) {
     synthlib_runtime_class_override(cls, @selector(keyDown:), panel_keyDown);
     synthlib_runtime_class_override(cls, @selector(mouseDown:), panel_mouseDown);
     synthlib_runtime_class_override(cls, @selector(mouseUp:), panel_mouseUp);
+    synthlib_runtime_class_override(cls, @selector(rightMouseDown:), panel_rightMouseDown);
     synthlib_runtime_class_override(cls, @selector(mouseMoved:), panel_mouseMoved);
     synthlib_runtime_class_override(cls, @selector(mouseExited:), panel_mouseExited);
     synthlib_runtime_class_override(cls, @selector(mouseDragged:), panel_mouseDragged);
@@ -554,6 +621,10 @@ static void panel_make_class(void) {
     // The two NSView doesn't have: what the timer and the notification call.
     class_addMethod(cls, @selector(tick:), (IMP)panel_tick, "v@:@");
     class_addMethod(cls, @selector(occlusionChanged:), (IMP)panel_occlusionChanged, "v@:@");
+
+    // notes §14: the source of a drag out
+    class_addProtocol(cls, @protocol(NSDraggingSource));
+    class_addMethod(cls, @selector(draggingSession:sourceOperationMaskForDraggingContext:), (IMP)panel_dragOperation, "Q@:@q");
 
     objc_registerClassPair(cls);
     gPanelViewClass = cls;

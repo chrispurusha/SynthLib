@@ -84,6 +84,15 @@ typedef struct {
     // other key as GLFW_KEY_UNKNOWN (-1) and the character it typed - the two SynthLib's popups take. True if
     // the panel used it; otherwise the key goes on to the host. NULL leaves every key to the host.
     bool (*key)(void * user, int glfwKey, unsigned int codepoint, bool isRepeat);
+
+    // OPTIONAL, notes §2: a drag out of the view as a file, such as a MIDI clip onto a host's track. Asked once, when a
+    // press that grabbed nothing starts to move, with where it was pressed: true with the path of a file written for
+    // it, which the view hands to the system's drag. NULL: nothing is dragged out (and on Windows and Linux, so far).
+    bool (*dragOut)(void * user, double x, double y, char * path, size_t len);
+
+    // OPTIONAL, notes §3: a right-click (or Control-click) at (x, y), for a menu of the panel's own. True if it used it;
+    // false passes a right-click on to the host and a Control-click on as an ordinary press. NULL: neither is offered.
+    bool (*contextPress)(void * user, double x, double y);
 } tSynthLibPanel;
 
 // An NSView *, RETAINED (+1), as a void * - which is what SynthLib's createView() contract wants. The

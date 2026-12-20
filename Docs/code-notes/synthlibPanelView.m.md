@@ -107,3 +107,18 @@ it was told after the pointer leaves: leave upwards over the menu bar and the it
 far off the canvas, where nothing hit-tests, then repainted. A drag in progress is unaffected: AppKit keeps sending its
 drags to the view.
 
+
+## 14. A drag out (2026-12-20)
+
+The view is the drag's source (`NSDraggingSource`, added to the run-time class with its one required method,
+offering a copy) and drags a file URL, which is what a DAW takes from a plug-in's editor as a clip. The press that
+starts it has already been through `press`, which answered that it grabbed nothing, so no pointer is hidden; the
+first `mouseDragged:` asks `dragOut` at the pressed point, and if it gives a path the system's drag takes over the
+mouse until the drop - the view sees no more of that drag, and its `mouseUp:` may not come. `dragAsked` keeps a
+press from being offered twice. See synthlibPanelView.h notes §2.
+
+## 15. A right-click (2026-12-20)
+
+`rightMouseDown:` and a `mouseDown:` with Control held both go to `panel_context()`, which syncs the panel's state
+first (§10) and redraws after. Nothing else happens on that press: no `press`, no drag, no keyboard claim. A
+right-click the panel does not take goes to NSView's own `rightMouseDown:`, so a host's menu still opens there.

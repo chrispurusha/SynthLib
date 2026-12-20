@@ -136,3 +136,20 @@ the same state (and from the plug-in's own bytes through stateParams), and a hos
 to the processor after a load - so the wheel came back where the project left it (Nl3Alike in Ableton, owner
 2026-11-16). setComponentState now rests those parameters as well, by the same rule
 (synthlib_param_resets_on_load).
+
+## 14. Switched off and on (2026-12-20)
+
+What a host does when its user switches a plug-in off varies: VST3 offers setProcessing(false) and a parameter flagged
+kIsBypass, but Live's device switch is reported to stop calling process() with no word at all (to be confirmed with
+the log). So the plug-in cannot fade out - there is no call left to fade in - but it can avoid the click on the way
+back: the engine resumes from where it was frozen. When process() comes again after more than four blocks (at least
+50 ms) of nothing, or after setActive/setProcessing(true), the output is faded in from 0 over 10 ms. Each of those is
+logged (`synthlibLog`). And a bus whose block is all zeros sets its silenceFlags, which lets a host skip work
+downstream; it cost one comparison per sample.
+
+## 15. IProcessContextRequirements for every plug-in (2026-12-20)
+
+Steinberg's validator fails a plug-in without the interface ("mandatory since VST SDK 3.7"). It used to be claimed
+only by a plug-in with wantsTransport; now every one claims it, and one without wantsTransport returns 0 - it needs
+nothing - which still lets a host skip filling a context nobody reads. A plug-in that does read the transport must
+set wantsTransport: without it the Audio Unit wrapper never asks the host for tempo or play state at all.

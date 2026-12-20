@@ -21,6 +21,7 @@
 // notes §1
 
 #include <atomic>
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <mutex>
@@ -45,6 +46,7 @@
 #include "synthlibUndo.h"
 #include "synthlibPluginState.h"
 #include "synthlibPluginVst3View.h"
+#include "synthlibLog.h"
 
 #define SYNTHLIB_MAX_OUT_CHANNELS    (32)   // every output bus together, as process() receives them
 
@@ -315,10 +317,9 @@ public:
         QUERY_INTERFACE(iid, obj, IAudioProcessor::iid, IAudioProcessor)
         QUERY_INTERFACE(iid, obj, IConnectionPoint::iid, IConnectionPoint)
 
-        // Only claimed by a plug-in that asked for the transport. A host is entitled to skip filling
-        // in a ProcessContext nobody reads, and this is how it knows.
-        if ((desc->wantsTransport == true) &&
-            FUnknownPrivate::iidEqual(iid, IProcessContextRequirements::iid)) {
+        // notes §15: claimed by every plug-in (the SDK's validator requires it since 3.7); one that
+        // did not ask for the transport answers that it needs nothing, so a host may skip the context
+        if (FUnknownPrivate::iidEqual(iid, IProcessContextRequirements::iid)) {
             addRef();
             *obj = static_cast<IProcessContextRequirements *>(this);
             return kResultOk;
@@ -343,6 +344,9 @@ public:
 
     // ---- IProcessContextRequirements -----------------------------------------------------------
     uint32 PLUGIN_API getProcessContextRequirements(void) SMTG_OVERRIDE {
+        if (desc->wantsTransport == false) {   // notes §15
+            return 0;
+        }
         // Everything tSynthLibTransport carries. Asking for more than is read costs a host a little
         // work per block; asking for less than is read gets a zero that looks like a real answer.
         return IProcessContextRequirements::kNeedSystemTime |
@@ -511,6 +515,12 @@ public:
             return kResultFalse;
         }
 
+        synthlib_log_line("vst3 setActive(%d)\n", (int)state);   // notes §14
+
+        if (state != 0) {
+            fadeIn = 0;
+        }
+
         if (desc->cb.setActive != nullptr) {
             desc->cb.setActive(inst, (state != 0));
         }
@@ -615,6 +625,11 @@ public:
         if (inst == nullptr) {
             return kResultOk;
         }
+        synthlib_log_line("vst3 setProcessing(%d)\n", (int)state);   // notes §14
+
+        if (state != 0) {
+            fadeIn = 0;
+        }
 
         if (desc->cb.setProcessing != nullptr) {
             desc->cb.setProcessing(inst, (state != 0));
@@ -694,6 +709,8 @@ public:
             }
         }
         desc->cb.process(inst, in, numIn, (numOut > 0u) ? outs : nullptr, numOut, (uint32_t)data.numSamples, &transport);
+        resume_fade(outs, numOut, (uint32_t)data.numSamples);
+        silence_flags(data);
         return kResultOk;
     }
 
@@ -748,6 +765,58 @@ private:
 
         if (ctx->sampleRate > 0.0) {
             out.sampleRate = ctx->sampleRate;
+        }
+    }
+
+    // notes §14: calls that stop for a while and start again (a host switching the plug-in off and on
+    // stops calling process(), with no word) come back from 0 over FADE_SECONDS rather than with a click
+    static constexpr double FADE_SECONDS = 0.01;
+
+    void resume_fade(float * const * outs, uint32_t numOut, uint32_t frames) {
+        auto   now     = std::chrono::steady_clock::now();
+        double since   = std::chrono::duration<double>(now - lastCall).count();
+        double block   = (double)frames / sampleRate;
+        bool   resumed = (callCount > 0) && (since > ((4.0 * block > 0.05) ? 4.0 * block : 0.05));
+
+        lastCall = now;
+        callCount++;
+
+        if (resumed) {
+            synthlib_log_line("vst3 process() again after %.3f s: fading in\n", since);
+            fadeIn = 0;
+        }
+        uint32_t length = (uint32_t)(FADE_SECONDS * sampleRate);
+
+        if ((outs == nullptr) || (fadeIn >= length)) {
+            return;
+        }
+
+        for (uint32_t i = 0; (i < frames) && (fadeIn < length); i++, fadeIn++) {
+            float g = (float)fadeIn / (float)length;
+
+            for (uint32_t c = 0; c < numOut; c++) {
+                if (outs[c] != nullptr) {
+                    outs[c][i] *= g;
+                }
+            }
+        }
+    }
+
+    static void silence_flags(ProcessData & data) {   // notes §14: a bus that is all zeros says so
+        for (int32 b = 0; (data.outputs != nullptr) && (b < data.numOutputs); b++) {
+            AudioBusBuffers & bus   = data.outputs[b];
+            uint64            flags = 0;
+
+            for (int32 c = 0; (bus.channelBuffers32 != nullptr) && (c < bus.numChannels) && (c < 64); c++) {
+                const float * x      = bus.channelBuffers32[c];
+                bool          silent = (x != nullptr);
+
+                for (int32 i = 0; silent && (i < data.numSamples); i++) {
+                    silent = (x[i] == 0.0f);
+                }
+                flags |= silent ? (1ull << c) : 0ull;
+            }
+            bus.silenceFlags = flags;
         }
     }
 
@@ -913,6 +982,9 @@ private:
     int64                       serial = 0;
     tSynthLibParamStore         params;
     double                      sampleRate;
+    std::chrono::steady_clock::time_point lastCall;     // notes §14
+    uint64_t                    callCount = 0;
+    uint32_t                    fadeIn    = 0;          // samples into the fade, from 0
     IConnectionPoint *          peer    = nullptr;
     IHostApplication *          hostApp = nullptr;
 };

@@ -103,6 +103,10 @@ typedef struct {
     bool (*pressControl)(void * user, const tSynthLibControl * control, double x, double w, tRectangle dial, tCoord at);
     void (*drawDial)(void * user, uint32_t paramId, tRectangle dial, int32_t shown, uint32_t range, tRgb colour); // over a dial
     bool (*shown)(void * user, const tSynthLibSection * section, const double * values);                          // notes §15: false leaves it out of the page
+    void (*drawBeside)(void * user, uint32_t paramId, tRectangle column);                                         // notes §17: after each control, its column
+    tRgb (*colour)(uint32_t paramId, tRgb sectionColour);                                                         // notes §18: a control's own colour
+    // notes §19: a Custom control's buttons, on the release over the control pressed; pressControl, if set, is asked first
+    bool (*releaseControl)(void * user, const tSynthLibControl * control, double x, double w, tRectangle dial, tCoord at);
 } tSynthLibPanelUiHooks;
 
 typedef struct {

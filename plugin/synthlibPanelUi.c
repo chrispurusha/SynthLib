@@ -247,7 +247,7 @@ static const char * control_title(uint32_t hostId) {
 // notes §16: the product's menu bar with Edit after File, or first where there is no File
 #define MENU_BAR_MAX    (16)
 
-static tMenuBarItem gMenuBarWithEdit[MENU_BAR_MAX + 2];
+static tMenuBarItem       gMenuBarWithEdit[MENU_BAR_MAX + 2];
 
 static void open_edit_menu(tCoord anchor);
 static const tMenuBarUndo gMenuBarUndo;
@@ -258,21 +258,29 @@ static void build_menu_bar(void) {
 
     for (uint32_t i = 0; (gUi->menuBar != NULL) && (gUi->menuBar[i].label != NULL) && (i < MENU_BAR_MAX); i++) {
         if (!done && (strcmp(gUi->menuBar[i].label, "File") != 0)) {
-            gMenuBarWithEdit[n++] = (tMenuBarItem){"Edit", open_edit_menu};
+            gMenuBarWithEdit[n++] = (tMenuBarItem){
+                "Edit", open_edit_menu
+            };
             done                  = true;
         }
         gMenuBarWithEdit[n++] = gUi->menuBar[i];
 
         if (!done && (strcmp(gUi->menuBar[i].label, "File") == 0)) {
-            gMenuBarWithEdit[n++] = (tMenuBarItem){"Edit", open_edit_menu};
+            gMenuBarWithEdit[n++] = (tMenuBarItem){
+                "Edit", open_edit_menu
+            };
             done                  = true;
         }
     }
 
     if (!done) {
-        gMenuBarWithEdit[n++] = (tMenuBarItem){"Edit", open_edit_menu};
+        gMenuBarWithEdit[n++] = (tMenuBarItem){
+            "Edit", open_edit_menu
+        };
     }
-    gMenuBarWithEdit[n] = (tMenuBarItem){NULL, NULL};
+    gMenuBarWithEdit[n] = (tMenuBarItem){
+        NULL, NULL
+    };
 }
 
 static const tMenuBarItem * menu_bar(void) {
@@ -735,7 +743,7 @@ static void fitted_text(double x, double y, const char * text) {
 }
 
 void synthlib_panel_ui_frame(void * user, int pixelWidth, int pixelHeight) {
-    char text[64];
+    char         text[64];
 
     gUser           = user;
 
@@ -800,6 +808,9 @@ void synthlib_panel_ui_frame(void * user, int pixelWidth, int pixelHeight) {
         bool                     lit    = control_lit(pc);
         tRgb                     colour = {pc->section->colour[0], pc->section->colour[1], pc->section->colour[2]};
 
+        if (gUi->hooks.colour != NULL) {   // notes §18
+            colour = gUi->hooks.colour(c->paramId, colour);
+        }
         tRectangle               button = {{pc->x, pc->dial.coord.y + ((DIAL_SIZE - BUTTON_H) / 2.0)}, {pc->w - 6.0, BUTTON_H}};
 
         colour = lit ? colour : (tRgb)RGB_PANEL_UNAVAILABLE;   // notes §4: grey means only this
@@ -844,6 +855,10 @@ void synthlib_panel_ui_frame(void * user, int pixelWidth, int pixelHeight) {
             }
             set_rgb_colour(lit ? (tRgb)RGB_WHITE : (tRgb)RGB_GREY_5);
             fitted_text(pc->x, pc->dial.coord.y + DIAL_SIZE + 6.0, text);
+        }
+
+        if (gUi->hooks.drawBeside != NULL) {   // notes §17
+            gUi->hooks.drawBeside(user, c->paramId, (tRectangle){{pc->x, pc->dial.coord.y - 16.0}, {pc->w, DIAL_SIZE + 36.0}});
         }
     }
 
@@ -978,8 +993,10 @@ static bool press_gesture(void * user, double x, double y) {
     }
 
     if (pc->control->kind == eSynthLibControlCustom) {   // notes §14
-        if (gUi->hooks.pressControl != NULL) {
-            (void)gUi->hooks.pressControl(user, pc->control, pc->x, pc->w, pc->dial, (tCoord){x, y});
+        bool taken = (gUi->hooks.pressControl != NULL) && gUi->hooks.pressControl(user, pc->control, pc->x, pc->w, pc->dial, (tCoord){x, y});
+
+        if (!taken && (gUi->hooks.releaseControl != NULL)) {   // notes §19
+            synthlib_button_press(pc);
         }
         return false;
     }
@@ -1026,7 +1043,9 @@ bool synthlib_panel_ui_keeps_pointer(void * user) {
 
 // Rotary: the pointer stays, and the dial takes its angle
 void synthlib_panel_ui_drag_to(void * user, double x, double y) {
-    gMouse = (tCoord){x, y};   // where a held Prev or Next is, for its repeats
+    gMouse = (tCoord){
+        x, y
+    };                         // where a held Prev or Next is, for its repeats
 
     if (gEnvGrabbed != NULL) {   // notes §10
         tEnvEdit edits[2];
@@ -1079,7 +1098,9 @@ static void release_gesture(void * user, double x, double y) {
         for (uint32_t i = 0; i < gPlacedCount; i++) {
             const tPlaced * pc = &gPlaced[i];
 
-            if ((held == pc) && (hit(x, y) == pc)) {
+            if ((held == pc) && (hit(x, y) == pc) && (pc->control->kind == eSynthLibControlCustom)) {   // notes §19
+                (void)gUi->hooks.releaseControl(user, pc->control, pc->x, pc->w, pc->dial, (tCoord){x, y});
+            } else if ((held == pc) && (hit(x, y) == pc)) {
                 edited(user, pc->control->paramId, (value_of(pc->control->paramId) >= 0.5) ? 0.0 : 1.0);
             }
         }
@@ -1153,7 +1174,7 @@ bool synthlib_panel_ui_key(void * user, int glfwKey, unsigned int codepoint, boo
     gUser = user;
 
     // Cmd-Z, Shift-Cmd-Z (Ctrl on Windows, and Ctrl-Y), where the host lets the keys through
-#if defined(_WIN32)
+#if defined (_WIN32)
     bool command = ctrl_modifier_held();
 #else
     bool command = cmd_modifier_held();
@@ -1165,7 +1186,7 @@ bool synthlib_panel_ui_key(void * user, int glfwKey, unsigned int codepoint, boo
     }
     synthlib_undo_open(user);
 
-    bool taken = key_gesture(user, glfwKey, codepoint, isRepeat);
+    bool taken   = key_gesture(user, glfwKey, codepoint, isRepeat);
 
     synthlib_undo_commit(user);
     return taken;

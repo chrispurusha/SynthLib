@@ -129,3 +129,23 @@ choice or a preset loaded from a menu is one step. A step is named for the contr
 Undoing sends the old values through `synthlib_panel_ui_edit()`, so the host sees an undo as an edit like any other. The
 same two actions are the circular-arrow buttons at the right end of the menu bar (`menuBar.c` notes §2), which the
 panel hands its stack to.
+
+## 17. Something of the product's beside a control (2026-12-20)
+
+`drawBeside`, if set, is called after every control is drawn, with the control's column: its full width, from its
+label's top (16 units above the dial's square) to 20 units below the square, the area a click on the control falls
+in. A choice or an Off/On button uses only the band across the square's middle, so the product has the space above
+and below it. First user: 808Alike's and 909Alike's meters of each voice's own output, under its MAIN/OWN button.
+
+## 18. A control's own colour (2026-12-20)
+
+`colour`, if set, gives each control's colour from its section's, before the dimming of an unlit control. First
+user: 808Alike's and 909Alike's dials that the original machines lack, drawn darker than the original's.
+
+## 19. A Custom control's buttons on the release (2026-12-20)
+
+Buttons act on the release over them, as the toggles and tabs do (owner, 2026-12-20); a sequencer's steps act on the
+press. A Custom control is pressed through `pressControl` first, which takes what acts on the press (TiAlike's table
+steps) by answering true. Otherwise, if the product gives `releaseControl`, the control is held as a button and
+`releaseControl` gets the release point when the release lands on the same control, so a press dragged off it does
+nothing.
