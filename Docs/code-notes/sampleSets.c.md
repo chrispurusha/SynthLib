@@ -16,7 +16,7 @@ with the sets off, 50 ms.
 `sset_take()` looks up the set for a voice, alternate and velocity (a key each, 2 x 128 per voice). With a set whose
 signature is the caller's it counts a reference and hands back one render at random from those ready, never `avoid`
 (the one just played) while there are two or more. Otherwise it returns false, and the caller plays its live voice;
-the key goes into a lock-free ring for the worker, once until the worker answers. `sset_release()` gives the reference
+the key goes into a lock-free ring for the worker, once until the worker answers. `sset_release()` gives the hold
 back when the hit ends. Nothing on the audio thread allocates, locks or waits.
 
 ## 3. Freeing safely
