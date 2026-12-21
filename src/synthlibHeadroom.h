@@ -25,10 +25,10 @@
 
 // notes §1: a plug-in's output level under its instrument's, a dial of eight steps
 #define SYNTHLIB_HEADROOM_STEPS      (8)
-#define SYNTHLIB_HEADROOM_DEFAULT    (2)   // -6 dB
+#define SYNTHLIB_HEADROOM_DEFAULT    (5)   // -6 dB
 
-static inline int synthlib_headroom_db(long step) {
-    static const int kDb[SYNTHLIB_HEADROOM_STEPS] = {0, 3, 6, 9, 12, 18, 24, 30};
+static inline int synthlib_headroom_db(long step) {   // notes §2: clockwise raises the level, 0 dB at the top
+    static const int kDb[SYNTHLIB_HEADROOM_STEPS] = {30, 24, 18, 12, 9, 6, 3, 0};
 
     return kDb[(step < 0) ? 0 : ((step >= SYNTHLIB_HEADROOM_STEPS) ? SYNTHLIB_HEADROOM_STEPS - 1 : step)];
 }
