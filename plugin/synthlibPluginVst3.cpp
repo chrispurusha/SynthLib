@@ -428,6 +428,10 @@ public:
         return kResultOk;
     }
 
+    bool midi_in() const {   // an instrument always has one, as the AU and VST2 wrappers give it
+        return (desc->isInstrument == true) || (desc->wantsMidiIn == true);
+    }
+
     tresult PLUGIN_API setIoMode(IoMode mode) SMTG_OVERRIDE {
         (void)mode;
         return kNotImplemented;
@@ -438,7 +442,7 @@ public:
             return (int32)((dir == kInput) ? desc->numInputs : desc->numOutputs);
         }
 
-        if ((type == kEvent) && (dir == kInput) && (desc->wantsMidiIn == true)) {
+        if ((type == kEvent) && (dir == kInput) && midi_in()) {
             return 1;
         }
 
@@ -472,7 +476,7 @@ public:
             return kResultOk;
         }
 
-        if ((type == kEvent) && (dir == kInput) && (desc->wantsMidiIn == true) && (index == 0)) {
+        if ((type == kEvent) && (dir == kInput) && midi_in() && (index == 0)) {
             // SIXTEEN CHANNELS, because a plug-in passing MIDI through to hardware plays it on the
             // channel it arrived on - and a host that was told one routes everything to channel 1.
             bus.mediaType    = kEvent;

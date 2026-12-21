@@ -313,7 +313,7 @@ struct tSynthLibPluginDesc {
     const tSynthLibBus * outputs;
     uint32_t             numOutputs;
 
-    // An effect can want MIDI IN too. There is deliberately no "MIDI out": both plug-ins here that
+    // An effect can want MIDI IN too; an instrument always has it, in every format. There is deliberately no "MIDI out": both plug-ins here that
     // send MIDI open their own CoreMIDI port, because VST3 cannot express a system-realtime byte -
     // a MIDI clock generator has no way to emit a 0xF8 through its host at all.
     bool wantsMidiIn;
