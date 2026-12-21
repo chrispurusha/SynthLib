@@ -1,0 +1,48 @@
+/*
+ * SynthLib - a drum machine's step sequencer on a SEQ tab: the grid, the variations, the entry modes, the randomizer.
+ *
+ * Copyright (C) 2026 Chris Turner <chris_purusha@icloud.com>
+ *
+ * This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public
+ * License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later
+ * version.
+ *
+ * This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied
+ * warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License along with this program. If not, see
+ * <https://www.gnu.org/licenses/>.
+ */
+// Notes: Docs/code-notes/drumSeqGrid.c.md - "// notes §k" refers there.
+
+#ifndef DRUM_SEQ_GRID_H
+#define DRUM_SEQ_GRID_H
+
+#include "synthlibTypes.h"
+#include "drumSeq.h"
+#include "drumRand.h"
+
+typedef struct {
+    const char *const * names;       // the tracks', top to bottom
+    int                 tracks;
+    double              width;       // the canvas's
+    double              height;
+    uint32_t            page;        // the SEQ tab's index: drawn and pressed only there
+    const eDrRole *     roles;       // the randomizer's, a track each
+    uint32_t            randParam;   // notes §2: Density, Variation, Accents, Soft, Rolls and Targets, in that order from here
+    uint32_t            muteParam;   // notes §3: a mute a track from here, then a solo a track
+    const uint8_t *     keys;        // notes §4: each track's note in a clip
+    const char *        product;     // and the clip's folder and first word
+    tDsPlug * (*plug)(void * inst);
+    tDrRand * (*rand)(void * inst);
+} tDsGrid;
+
+void dsg_draw(const tDsGrid * grid, void * inst);                                    // notes §1: a panel's drawAfter
+bool dsg_press(const tDsGrid * grid, void * inst, tCoord at);                        // its press; false: not the grid's
+bool dsg_release(const tDsGrid * grid, void * inst, const void * held, tCoord at);   // notes §7: its buttons act here
+bool dsg_context(const tDsGrid * grid, void * inst, tCoord at);                      // notes §6: the panel's contextPress
+// notes §4: the panel's dragOut - from DRAG MIDI, the pattern as a clip named after `name`
+const char * dsg_help(int topic);                                                    // notes §9: 0 the sequencer, 1 editing a pattern, 2 the randomizer
+bool dsg_drag(const tDsGrid * grid, void * inst, tCoord at, const char * name, char * path, size_t len);
+
+#endif // DRUM_SEQ_GRID_H
