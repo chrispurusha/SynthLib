@@ -677,7 +677,7 @@ void mseqp_set_state(tMseqPlug * p, const char magic[4], const void * data, size
 
 #define CLIP_EVENTS    (2048)
 
-bool mseqp_write_clip(tMseqPlug * p, const tMseqKnobs * k, const char * path, const char * name) {
+bool mseqp_write_clip(tMseqPlug * p, const tMseqKnobs * k, const char * path, const char * name, bool cc102) {
     static tMfwEvent ev[CLIP_EVENTS];   // the editor's thread only
     static tMseq     q;
     tMseqPattern     pat   = *mseqp_lock(p);
@@ -711,7 +711,7 @@ bool mseqp_write_clip(tMseqPlug * p, const tMseqKnobs * k, const char * path, co
         mseq_run_to(&q, &pat, MFW_PPQ);
         mseq_end(&q, MFW_PPQ);
 
-        for (int e = 0; (e < q.evCount) && (n + 2 <= CLIP_EVENTS); e++) {
+        for (int e = 0; (e < q.evCount) && (n + 4 <= CLIP_EVENTS); e++) {
             const tMseqEvent * x  = &q.ev[e];
             uint32_t           at = tick + x->offset;
 
@@ -728,6 +728,15 @@ bool mseqp_write_clip(tMseqPlug * p, const tMseqKnobs * k, const char * path, co
                 if (held) {   // a slide: the next note starts a tick before this one ends
                     ev[n++] = (tMfwEvent){
                         x->slide ? at + 1 : at, 0x80, note, 0
+                    };
+                }
+
+                if (held && x->slide && cc102) {   // notes §8: on at the note slid into, off once the slid one ends
+                    ev[n++] = (tMfwEvent){
+                        at, 0xB0, 102, 127
+                    };
+                    ev[n++] = (tMfwEvent){
+                        at + 1, 0xB0, 102, 0
                     };
                 }
                 ev[n++] = (tMfwEvent){

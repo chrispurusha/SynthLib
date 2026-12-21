@@ -131,6 +131,10 @@ writes two passes so the clip loops. A slide's notes overlap by one tick so a se
 accented ones 120 (`MSEQ_VEL_NORMAL`, `MSEQ_VEL_ACCENT`), which is also what 101Alike's voice is given (a101Plugin.md
 §6). The file is named after the pattern preset loaded, or "Pattern".
 
+With `cc102` (the tab's CC 102 button, monoSeqTab.c.md §3) each slide also carries controller 102: 127 at the tick of
+the note slid into, sorted before it, and 0 a tick later, after the slid note has ended. Some hardware bass lines
+glide between overlapping notes only while that controller is on; our plug-ins ignore it.
+
 ## 9. Parameters
 
 `MSEQ_PARAM_ROWS(f)` gives a plug-in its rows of the parameter table, ids `f + eMseqP*`, in this order: Sync (On),

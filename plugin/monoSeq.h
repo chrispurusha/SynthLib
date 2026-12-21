@@ -209,7 +209,7 @@ void mseqp_end(tMseqPlug * p, uint32_t frames);   // runs the rest of the block;
 void mseqp_reset(tMseqPlug * p);
 size_t mseqp_get_state(tMseqPlug * p, const char magic[4], void * out, size_t len);
 void mseqp_set_state(tMseqPlug * p, const char magic[4], const void * data, size_t len);   // anything else: cleared
-// notes §8: the pattern once through as a Standard MIDI File
-bool mseqp_write_clip(tMseqPlug * p, const tMseqKnobs * k, const char * path, const char * name);
+// notes §8: the pattern once through as a Standard MIDI File; cc102: each slide marked by controller 102 as well
+bool mseqp_write_clip(tMseqPlug * p, const tMseqKnobs * k, const char * path, const char * name, bool cc102);
 
 #endif // MONO_SEQ_H

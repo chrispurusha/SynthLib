@@ -59,7 +59,7 @@ enum {
 
 static const char *const kRowNames[eRows] = {"NOTE", "OCTAVE", "GATE", "ACCENT", "SLIDE"};
 static const char *const kNoteNames[12]   = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
-static const char *const kRandomNames[3]  = {"GEN", "MODIFY", "UNDO"};
+static const char *const kRandomNames[3]  = {"GEN", "MOD", "UNDO"};
 static const char *const kRotateNames[3]  = {"ROT <", "ROT >", "SELECT"};
 static const int         kViews[4]        = {1, 2, 4, 8};
 
@@ -73,6 +73,7 @@ static const char *      gMenuNames[4]    = {gMenuText[0], gMenuText[1], gMenuTe
 static const char *      gScaleNames[MRAND_SCALES];
 static int               gEditVariation;                       // the editor's, shared by every instance in the process
 static int               gView;                                // notes §4: 1, 2, 4 or 8 side by side; 0 not yet read from the prefs
+static bool              gCc102;                               // notes §3: the clip marks slides with controller 102
 static int               gSelLo = -1, gSelHi = -1, gSelAnchor; // notes §4: the steps selected, v * 16 + step
 static double            gKeysX = -1.0, gKeysY;                // the scale keyboard's place, found while drawing
 static int               gKeyHeld         = -1;
@@ -90,7 +91,8 @@ static void read_prefs(void) {
     if (gView == 0) {
         long v = prefs_get_int("seqView", 1);
 
-        gView = ((v == 2) || (v == 4) || (v == 8)) ? (int)v : 1;
+        gView  = ((v == 2) || (v == 4) || (v == 8)) ? (int)v : 1;
+        gCc102 = prefs_get_int("clipCc102", 0) != 0;
     }
 }
 
@@ -173,11 +175,22 @@ static tRectangle random_rect(int k) {
     };
 }
 
-static tRectangle drag_rect(void) {   // notes §3: over GEN, MODIFY and UNDO
+static tRectangle cc_rect(void) {   // notes §3: over GEN, MOD and UNDO, CC 102 first
     return (tRectangle){{
                             gTab->width - GRID_X - 170.0, HEAD_Y - BUTTON_H - 10.0
                         }, {
-                            170.0, BUTTON_H
+                            58.0, BUTTON_H
+                        }
+    };
+}
+
+static tRectangle drag_rect(void) {   // notes §3: beside CC 102
+    tRectangle c = cc_rect();
+
+    return (tRectangle){{
+                            c.coord.x + c.size.w + 4.0, c.coord.y
+                        }, {
+                            170.0 - c.size.w - 4.0, BUTTON_H
                         }
     };
 }
@@ -192,7 +205,7 @@ static tRectangle rotate_rect(int k) {   // notes §4: in the row over START
 }
 
 static tRectangle view_rect(int k) {
-    tRectangle d = drag_rect();
+    tRectangle d = cc_rect();
 
     return (tRectangle){{
                             d.coord.x - 16.0 - (4 - k) * 26.0, d.coord.y
@@ -342,6 +355,7 @@ void mseqt_draw(void * user) {   // notes §1
     }
 
     button(drag_rect(), "DRAG MIDI", false, lit);
+    button(cc_rect(), "CC 102", gCc102, blue);
     button(rotate_rect(0), kRotateNames[0], false, lit);
     button(rotate_rect(1), kRotateNames[1], false, lit);
     button(rotate_rect(2), kRotateNames[2], gSelLo >= 0, blue);
@@ -582,6 +596,14 @@ bool mseqt_press(void * user, tCoord at) {   // notes §1
         return true;
     }
 
+    if (inside(cc_rect(), at)) {
+        if (slhold_act(&gHold, cc_rect(), at)) {
+            gCc102 = !gCc102;
+            prefs_set_int("clipCc102", gCc102 ? 1 : 0);
+        }
+        return true;
+    }
+
     for (int k = 0; k < 4; k++) {
         if (inside(view_rect(k), at)) {
             if (slhold_act(&gHold, view_rect(k), at)) {
@@ -668,7 +690,7 @@ bool mseqt_drag(void * user, tCoord at, const char * name, char * path, size_t l
     }
     gTab->knobs(user, &k);
     snprintf(title, sizeof(title), "%s %s", gTab->product, name);
-    return mfw_temp_path(gTab->product, title, path, len) && mseqp_write_clip(gTab->seq(user), &k, path, title);
+    return mfw_temp_path(gTab->product, title, path, len) && mseqp_write_clip(gTab->seq(user), &k, path, title, gCc102);
 }
 
 // ---- The Custom controls - notes §7 -----------------------------------------------------------------------------

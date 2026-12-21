@@ -9,8 +9,8 @@ contextPress). The code points here as `// notes §k`.
 
 The plug-in's canvas is 900 wide; the editor starts at y 344, under the controls:
 
-- a row with ROT <, ROT >, SELECT, VIEW 1 / 2 / 4 / 8 and DRAG MIDI;
-- a row with START (STOP while running), EDIT A..H, PLAY A..H, then GEN, MODIFY, UNDO;
+- a row with ROT <, ROT >, SELECT, VIEW 1 / 2 / 4 / 8, CC 102 and DRAG MIDI;
+- a row with START (STOP while running), EDIT A..H, PLAY A..H, then GEN, MOD, UNDO;
 - the step numbers and five rows: NOTE, OCTAVE, GATE, ACCENT, SLIDE.
 
 The SCALE NOTES section's four gap controls make room for SynthLib's one-octave scale keyboard (`synthlibScaleKeys`),
@@ -26,8 +26,12 @@ variation playing too, and the last step's number is lit. GATE shows rest (dark)
 ## 3. DRAG MIDI and the randomizer
 
 DRAG MIDI is a drag source: pressing it and dragging out of the window hands the host a `.mid` file
-(monoSeq.c.md §8), written to SynthLib's temporary folder as "<product> <pattern name>.mid". GEN, MODIFY and UNDO
+(monoSeq.c.md §8), written to SynthLib's temporary folder as "<product> <pattern name>.mid". GEN, MOD and UNDO
 (monoRand.c.md) act on the variation EDIT shows, or on the selection (§4).
+
+CC 102, left of DRAG MIDI, adds each slide to the clip as controller 102 as well (monoSeq.c.md §8), for hardware that
+glides between overlapping notes only with it on. It acts on the release over it, is saved in the product's prefs
+(`clipCc102`) like VIEW, and is off at first.
 
 ## 4. Editing
 
