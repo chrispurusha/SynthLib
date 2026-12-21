@@ -149,3 +149,11 @@ press. A Custom control is pressed through `pressControl` first, which takes wha
 steps) by answering true. Otherwise, if the product gives `releaseControl`, the control is held as a button and
 `releaseControl` gets the release point when the release lands on the same control, so a press dragged off it does
 nothing.
+
+## 20. A browser's scroll bar dragged (2026-12-21)
+
+The preset and file browsers drag their scroll bar from the pointer's moves, which G2Alike passes them itself. On a
+panel the drag reaches only `synthlib_panel_ui_pointer()`, which stored the point and passed nothing on, so the
+bar did not follow and only the wheel scrolled (owner, in the x0x preset browser). It now hands the point to
+whichever browser is dragging. The panel view also leaves a press on an open pop-up out of its file drag (§14 of
+`synthlibPanelView.m.md`), so a drag on the browser over the SEQ tab's DRAG MIDI cannot start one.

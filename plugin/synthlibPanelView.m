@@ -491,7 +491,8 @@ static BOOL panel_drag_out(NSView * self, NSEvent * event) {
     tPanelState *    st    = panel_state(self);
     char             path[1024];
 
-    if ((st->panel == NULL) || (st->panel->dragOut == NULL) || st->dragAsked || st->captured || st->following) {
+    if (  (st->panel == NULL) || (st->panel->dragOut == NULL) || st->dragAsked || st->captured || st->following
+       || ((st->panel->menuActive != NULL) && st->panel->menuActive())) { // a press on a pop-up (a scroll bar) is its own
         return NO;
     }
     st->dragAsked = YES;
@@ -529,8 +530,8 @@ static void panel_mouseDragged(NSView * self, SEL _cmd, NSEvent * event) {
 
         panel_state(self)->panel->pointer(p.x, p.y);
 
-        if (!panel_state(self)->following && !panel_state(self)->captured && (panel_state(self)->panel->menuActive != NULL) &&
-            panel_state(self)->panel->menuActive()) {
+        if (  !panel_state(self)->following && !panel_state(self)->captured && (panel_state(self)->panel->menuActive != NULL)
+           && panel_state(self)->panel->menuActive()) {
             panel_redraw(self);
         }
     }

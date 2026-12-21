@@ -50,7 +50,7 @@ typedef struct {                                       // notes §1: one list of
     uint32_t               paramCount;
     const uint32_t *       ids;                        // the parameters a preset holds
     uint32_t               idCount;
-    const tSlpFactory *  factory;
+    const tSlpFactory *    factory;
     uint32_t               factoryCount;
     size_t                 extraSize;                   // the product's own data in a preset (a pattern), 0 none
     void (*extraClear)(void * extra);
@@ -77,6 +77,6 @@ bool slp_recall(const tSlpDesc * d, int slot, void * inst, void (*set)(void * in
 void slp_forget(const tSlpDesc * d, int slot);   // the user's gone: the factory's again, or empty
 // notes §5: the first factory preset as an instance opens - its values into params' defaults (a copy of the
 // plug-in's table, never d->params), its own data into extra; either may be NULL
-void slp_opening(const tSlpDesc * d, tSynthLibParam * params, void * extra);
+bool slp_opening(const tSlpDesc * d, tSynthLibParam * params, void * extra);   // false: no first preset to open on
 
 #endif // SYNTHLIB_PRESETS_H

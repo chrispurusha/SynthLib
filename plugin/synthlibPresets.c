@@ -32,14 +32,14 @@
 
 typedef struct {
     const tSlpDesc * d;
-    pthread_mutex_t    lock;
+    pthread_mutex_t  lock;
     tSlpPreset       slot[SLP_SLOTS];
-    uint8_t *          extra;   // SLP_SLOTS * extraSize
-    int                users;
-    pthread_t          writer;
-    atomic_bool        dirty, stop;
-    time_t             mtime;
-    char               path[1024];
+    uint8_t *        extra;     // SLP_SLOTS * extraSize
+    int              users;
+    pthread_t        writer;
+    atomic_bool      dirty, stop;
+    time_t           mtime;
+    char             path[1024];
 } tBank;
 
 static tBank           gBanks[MAX_BANKS];
@@ -59,21 +59,26 @@ static void * extra_of(tBank * b, int slot) {
     return (b->d->extraSize > 0) ? (b->extra + ((size_t)slot * b->d->extraSize)) : NULL;
 }
 
-static void make_path(tBank * b) {
+static void dir_of(const tSlpDesc * d, char * dir, size_t size) {   // the product's settings folder
     const char * home = getenv("HOME");
-    char         dir[900];
 
 #ifdef __APPLE__
-    snprintf(dir, sizeof(dir), "%s/Library/Application Support/%s", home ? home : ".", b->d->product);
+    snprintf(dir, size, "%s/Library/Application Support/%s", home ? home : ".", d->product);
 #else
     const char * xdg  = getenv("XDG_CONFIG_HOME");
 
     if (xdg && xdg[0]) {
-        snprintf(dir, sizeof(dir), "%s/%s", xdg, b->d->product);
+        snprintf(dir, size, "%s/%s", xdg, d->product);
     } else {
-        snprintf(dir, sizeof(dir), "%s/.config/%s", home ? home : ".", b->d->product);
+        snprintf(dir, size, "%s/.config/%s", home ? home : ".", d->product);
     }
 #endif
+}
+
+static void make_path(tBank * b) {
+    char dir[900];
+
+    dir_of(b->d, dir, sizeof(dir));
 
     for (char * c = dir + 1; *c; c++) {   // and every folder above it
         if (*c == '/') {
@@ -184,27 +189,60 @@ static void factory_slot(tBank * b, int s) {
     parse_factory(b->d, s, &b->slot[s], extra_of(b, s));
 }
 
-void slp_opening(const tSlpDesc * d, tSynthLibParam * params, void * extra) { // notes §5
-    static tSlpPreset p;                                                        // at load and in create: never two at once in one list's plug-in
+static bool user_first(const tSlpDesc * d, tSlpPreset * p, void * extra) {   // notes §5: the file's slot 1, if stored
+    char   dir[900], path[1100], line[256];
+    bool   in = false, found = false;
+    FILE * f;
 
-    if (d->factoryCount == 0) {
-        return;
+    dir_of(d, dir, sizeof(dir));
+    snprintf(path, sizeof(path), "%s/%s", dir, d->file);
+    f = fopen(path, "r");
+
+    if (f == NULL) {
+        return false;
     }
+
+    while (fgets(line, sizeof(line), f)) {
+        int a;
+
+        if (sscanf(line, "slot %d", &a) == 1) {
+            if (in) {
+                break;
+            }
+            in    = (a == 1);
+            found = found || in;
+        } else if (in) {
+            parse_line(d, p, extra, line);
+        }
+    }
+    fclose(f);
+    return found;
+}
+
+bool slp_opening(const tSlpDesc * d, tSynthLibParam * params, void * extra) { // notes §5
+    static tSlpPreset p;                                                      // at load and in create: never two at once in one list's plug-in
 
     for (uint32_t i = 0; i < d->idCount; i++) {
         p.values[i] = NAN;
     }
 
-    if (extra != NULL) {
+    if ((extra != NULL) && (d->extraClear != NULL)) {
         d->extraClear(extra);
     }
-    parse_factory(d, 0, &p, extra);
+
+    if (d->factoryCount > 0) {
+        parse_factory(d, 0, &p, extra);
+    } else if (!user_first(d, &p, extra)) {
+        return false;
+    }
 
     for (uint32_t i = 0; (params != NULL) && (i < d->idCount); i++) {
         if (!isnan(p.values[i])) {
             params[d->ids[i]].defaultNormalized = p.values[i];
         }
     }
+
+    return true;
 }
 
 static void bank_read(tBank * b) {   // the lock held: the factory's, then the file's over them
@@ -360,7 +398,7 @@ int slp_get(const tSlpDesc * d, int slot, bool wait, tSlpPreset * out, void * ex
 }
 
 void slp_store(const tSlpDesc * d, int slot, const char * name, const double * values, const void * extra) {
-    tBank *        b = bank_of(d);
+    tBank *      b = bank_of(d);
 
     if ((b == NULL) || (slot < 0) || (slot >= SLP_SLOTS)) {
         return;
@@ -393,7 +431,7 @@ void slp_forget(const tSlpDesc * d, int slot) {
 
 bool slp_recall(const tSlpDesc * d, int slot, void * inst, void (*set)(void * inst, uint32_t id, double normalized), const double * now) {
     tSlpPreset p;
-    int          kind = slp_get(d, slot, false, &p, NULL);
+    int        kind = slp_get(d, slot, false, &p, NULL);
 
     if (kind < 0) {
         return false;

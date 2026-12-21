@@ -37,6 +37,8 @@
 #include "buttonPress.h"
 #include "inputState.h"
 #include "synthlibPopups.h"
+#include "bankBrowser.h"
+#include "fileBrowser.h"
 #include "prefs.h"
 
 #include <GLFW/glfw3.h>           // the key constants SynthLib's popups speak
@@ -480,6 +482,10 @@ static bool double_clicked(const void * control) {
 void synthlib_panel_ui_pointer(double x, double y) {
     gMouse.x = x;
     gMouse.y = y;
+
+    if (!handle_bank_browser_mouse_move(gMouse)) {   // notes §20: a browser's scroll bar follows the drag
+        handle_file_browser_mouse_move(gMouse);
+    }
 }
 
 bool synthlib_panel_ui_menu_active(void) {

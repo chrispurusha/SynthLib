@@ -48,3 +48,7 @@ plug-in's parameter table, which the plug-in hands the wrapper, and the preset's
 instance's. The list's own table keeps the original defaults, because a preset fills only the values its text names
 and clears the rest to them. The instance's slot starts at 1, and goes back to none when a host restores a saved
 state, which may be anything.
+
+A list with no factory presets (the public plug-ins) opens on the user's own slot 1 instead, when the file has one
+(owner, 2026-12-21): read straight from the file, as the bank is not open yet at load. `slp_opening` answers whether
+there was a first preset, so the plug-in sets its slot to 1 only then.
