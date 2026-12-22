@@ -16,20 +16,19 @@ A long gap may be given places to go by on the way (`synthlib_stretch_by`), for 
 Each bin's phase is carried on from its strongest neighbour, in time or in frequency, strongest first (a heap), so partials keep together
 without peaks being picked. Both channels are turned by the same amount, which keeps the stereo picture.
 
-## 3. Against Rubber Band
+## 3. Measured
 
-Rubber Band's R3 engine did this until 2026-12-22. Measured on 28 drum one-shots, offline, Rubber Band / this:
+On 28 drum one-shots, stretched whole (2026-12-22):
 
 | Length | Colour error, dB | Level error, dB | Decay's shape, dB | First 6 ms, peak error, dB |
 |---|---|---|---|---|
-| x0.5 | 2.48 / 1.73 | 1.81 / 0.89 | 3.27 / 3.63 | 3.54 / 0.52 |
-| x0.8 | 1.25 / 0.58 | 0.84 / 0.27 | 3.89 / 4.72 | 2.09 / 0.22 |
-| x1.25 | 1.06 / 0.69 | 0.55 / 0.34 | 1.86 / 2.06 | 3.17 / 0.43 |
-| x2 | 1.60 / 1.60 | 0.79 / 0.64 | 2.00 / 2.07 | 5.83 / 2.36 |
-| x4 | 2.23 / 2.78 | 1.09 / 1.13 | 2.13 / 2.41 | 8.20 / 2.08 |
+| x0.5 | 1.73 | 0.89 | 3.63 | 0.52 |
+| x0.8 | 0.58 | 0.27 | 4.72 | 0.22 |
+| x1.25 | 0.69 | 0.34 | 2.06 | 0.43 |
+| x2 | 1.60 | 0.64 | 2.07 | 2.36 |
+| x4 | 2.78 | 1.13 | 2.41 | 2.08 |
 
-About 0.9% of real time a sound against 2 to 6%. Over 38 longer recordings stretched there and back this was the closer on all 38. Behind at x4 in
-colour, mostly on kicks: see section 4.
+About 0.9% of real time a sound. Weakest at x4 in colour, mostly on kicks: see section 4.
 
 ## 4. Next
 
