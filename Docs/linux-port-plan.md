@@ -74,19 +74,14 @@ Windows already runs.
 6. **GenBridge and MidiSyncTool's applications** - their CoreAudio `device.c` users onto miniaudio.
 7. **Releases**: `do-release-linux` beside each `do-release-windows`, chained from `do-release` with a
    `*_RELEASE_SKIP_LINUX` switch: one `.tar.gz` holding `Read Me First.txt`, LICENSE and an `x86_64/` and
-   `aarch64/` folder, the VST3 bundles holding both architectures already.
+   `aarch64/` folder, the VST3 bundles holding both architectures already. DONE 2026-12-22 for G2Alike, AllAlike,
+   Osmoser, GenBridge and MidiSyncTool (SynthPatchLibEdit had it); how is in `build.md`, "Linux". Not EmuUtility, which
+   cross-builds but has never been run on Linux.
 
-## The prototype script
+## The scripts
 
-`do-linux-plugin <Product> [x86_64] [aarch64]`, not yet in any repo (kept out until the owner says where; the
-natural place is `AllAlike/tools/` beside `do-windows-plugin`). It reads the product's `do-plugin` for name,
-version, sources and defines, as `do-windows-plugin` and `do-mpc` do, leaves out the editor (`SYNTHLIB_NO_EDITOR`,
-and `*Draw.c`, `*Menu.c`, `*Prefs.c`, `*Hardware.c` for `*HardwareWin.c`), adds SynthLib's plug-in files, the VST3
-wrapper and the six SDK files, a stand-in `synthlib_vst3_create_view()` returning no view, and links with zig
-`-shared -Wl,--gc-sections -Wl,-z,defs` and a version script exporting the three entry points.
-
-A product whose editor-less build uses its own switch (Pulse2Alike's `P2_NO_EDITOR`, from `do-mpc`'s table) takes
-it in `LINUX_FLAGS`. Stage 1 goes away once step 2 lands: the desktop build keeps its editor.
+`tools/do-linux-plugin` and `tools/do-linux-app` in SynthLib (2026-12-22; the owner's choice of place) cross-build every plug-in
+and the applications; `build.md`, "Linux", says how. They replace the prototype `do-linux-plugin` the entries below speak of.
 
 ## Progress
 
@@ -147,3 +142,21 @@ stubs: a plug-in opens no MIDI of its own. SynthPatchLibEdit gained `tools/do-li
 ThirdParty) and `do-release-linux` (one `.tar.gz`, x86_64 and aarch64), run by `do-release` after Windows
 (`SYNTHPATCHLIBEDIT_RELEASE_SKIP_LINUX`). The binaries need glibc 2.29, libGL and libasound; GLFW opens X11 itself.
 The VM session closed here, so the release archive still waits for its first run on Linux.
+
+**2026-12-22, VM: step 5, G2Alike, and the MIDI plug-ins.** Built natively from the Mac checkouts, output outside them.
+Every changed existing file preprocesses as before for the Mac and Windows; nothing has been compiled there yet.
+- **G2Alike, application**: a Linux block in `cmake/platform.cmake`, `platform/linux/` (`linuxCompat.h`, `miscLinux.c`, the
+  udev rule `70-g2alike.rules`), a Linux transport in `src/midiInput.c`, and the Windows build's miniaudio output with
+  Linux branches (PulseAudio/PipeWire, then ALSA). It draws, loads a patch, and plays from ALSA MIDI: 53-58% load for
+  four voices of 02 Big Pad on this VM. No realtime priority for its audio threads yet. A G2 connects, reads and takes a knob edit over USB.
+- **G2Alike, plug-in**: `plugin/g2ViewX11.c`. In REAPER it opens, draws, saves and quits. Its input, and sound from a
+  patch in the plug-in, are untried. A build adds `g2ViewX11.c` and force-includes `linuxCompat.h`.
+- **MidiSyncTool**: `platform/linux/msMidiAlsa.c` (with `swaps.txt`), on SynthLib's new `synthlibMidiTimedAlsa.{c,h}`
+  (MIDI scheduled in the kernel) and `platform/linux/CoreAudio/HostTime.h`, which needs `-I SynthLib/platform/linux`.
+  Clocks through Midi Through: median 0.13 ms late. Opens and draws in REAPER; untried with a real instrument.
+- **MidiSeqTool**: needs no change.
+- **SynthLib**: also `synthlibFontLinux.{c,h}`, the one list of Linux font paths; new ports use it.
+- **Osmoser**: the font list, and `synthlibMidiTimedAlsa.c` left out in `swaps.txt`, as its other ALSA files are.
+- **GenBridge**: `platform/linux/gbMidiAlsa.c` with `swaps.txt`, and SynthLib's new `audio/deviceLinux.c` in place of
+  `audio/device.c` (miniaudio, from `ThirdParty/miniaudio`; `-ldl`). Builds, opens and draws in REAPER. The device code records
+  all eight channels of a USB interface, in the unit's order; GenBridge itself has not bridged one yet.

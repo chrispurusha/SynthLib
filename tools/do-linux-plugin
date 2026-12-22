@@ -1,0 +1,186 @@
+#!/bin/zsh
+#
+# do-linux-plugin - cross-builds VST3 plug-ins for Linux on this Mac, with zig.
+#
+#   tools/do-linux-plugin ../MidiSyncTool                      x86_64 and aarch64
+#   tools/do-linux-plugin ../AllAlike/*Alike aarch64           several plug-ins, one architecture
+#   tools/do-linux-plugin --library                            only build/linux-<arch>/plugin/: SynthLib, FreeType and
+#                                                              libusb as archives, for a product's own script to link
+#
+# A folder is a plug-in's own, holding its do-plugin. THE SOURCE LIST AND DEFINES ARE do-plugin's, read from it, so the
+# two cannot drift. What Linux does differently, found in or above the folder:
+#   platform/linux/swaps.txt    files left out, and platform/linux/*.c added
+#   tools/linux/                AllAlike's: alikeLinux.h given to every file, alikeLinux.c added
+#   platform/linux/linuxCompat.h  given to every file
+#   *Hardware.c -> *HardwareWin.c (no MIDI to the instrument yet), *View.m -> *ViewX11.c
+#
+# Result: <folder>/build/linux/<Name>.vst3, the bundle folder holding both architectures: copy it into ~/.vst3.
+# Needs zig ($ZIG, or the MPC plug-in SDK's), the VST3 SDK, and the X11, GL and ALSA sysroot (SynthLib/Docs/build.md).
+#
+# Environment: ZIG, LINUX_SYSROOT, LINUX_GLIBC (default 2.31), VST3_SDK, SYNTHLIB_DIR, G2AM_DIR, LINUX_VERSION.
+
+set -e
+setopt extended_glob
+zmodload zsh/datetime
+SL=${SYNTHLIB_DIR:-${0:A:h:h}}
+SL=${SL:A}
+SDK=${VST3_SDK:-$HOME/Documents/vst3sdk}
+SYSROOT=${LINUX_SYSROOT:-$HOME/Developer/linux-sysroot}
+GLIBC=${LINUX_GLIBC:-2.31}    # Ubuntu 20.04, Debian 11 and later
+LLVM=${LLVM_MINGW:-$HOME/Developer/llvm-mingw}/bin
+ZIG=${ZIG:-$(whence -p zig || print -l ${MPC_SDK:-$SL/../mpc-plugin-builder-sdk}/.sdk-tools/zigenv/lib/python*/site-packages/ziglang/zig(N) | head -1)}
+ARCHS=(); DIRS=(); LIBRARY=0
+
+for arg in "$@"; do
+    case $arg in
+        arm64|aarch64) ARCHS+=(aarch64) ;;
+        x64|x86_64)    ARCHS+=(x86_64) ;;
+        --library)     LIBRARY=1 ;;
+        *) [[ -f $arg/do-plugin ]] || { echo "usage: ${0:t} <plug-in folder>... [x86_64] [aarch64]" >&2; exit 2; }
+           DIRS+=(${arg:A}) ;;
+    esac
+done
+(( ${#DIRS} > 0 || LIBRARY )) || { echo "usage: ${0:t} <plug-in folder>... [x86_64] [aarch64]" >&2; exit 2; }
+(( ${#ARCHS} > 0 )) || ARCHS=(x86_64 aarch64)
+[[ -x $ZIG ]]                         || { echo "error: no zig - put it on the PATH or set ZIG" >&2; exit 1; }
+[[ -d $SDK/pluginterfaces ]]          || { echo "error: VST3 SDK not found at $SDK" >&2; exit 1; }
+[[ -f $SYSROOT/include/X11/Xlib.h ]]  || { echo "error: no Linux sysroot at $SYSROOT - see SynthLib/Docs/build.md" >&2; exit 1; }
+
+COMMON=(-O2 -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections -Wno-date-time -D_GNU_SOURCE
+        -DSYNTHLIB_PLUGIN_BUILD=1 -I$SL/src -I$SL/audio -I$SL/plugin -I$SL/platform/linux
+        -isystem $SL/ThirdParty/glfw/include -isystem $SL/ThirdParty/freetype/include -isystem $SYSROOT/include -isystem $SDK)
+JOBS=6
+
+# compile <objects folder> <prefix> <flags...> -- <sources...>: sets OBJS
+compile() {
+    local dir=$1 prefix=$2 flags=() src o; shift 2
+    while [[ $1 != -- ]]; do flags+=($1); shift; done; shift
+    OBJS=()
+    mkdir -p $dir
+    for src in "$@"; do
+        while (( ${#jobstates} >= JOBS )); do sleep 0.02; done
+        # zig's cache keeps __TIME__ from an earlier build, so a file using it is given something new each time
+        local stamp=(); grep -qE '__TIME__|SYNTHLIB_(APP_INIT|UPDATE_TICK)' $src && stamp=(-DBUILT_AT=$EPOCHREALTIME)
+        if [[ $src == *.cpp ]]; then
+            o=$dir/$prefix${${src:t}%.*}-cxx.o
+            local quiet=(); [[ $src == $SDK/* ]] && quiet=(-w)    # Steinberg's own files, theirs to warn about
+            $ZIG c++ $TARGET -std=gnu++17 $flags $stamp $quiet -Wno-pragma-pack -c $src -o $o &
+        else
+            o=$dir/$prefix${${src:t}%.*}.o
+            $ZIG cc $TARGET -std=gnu17 $flags $stamp -c $src -o $o &
+        fi
+        OBJS+=($o)
+    done
+    wait
+    for o in $OBJS; do [[ -f $o ]] || { echo "error: compile failed for ${o:t}" >&2; return 1; }; done
+}
+
+# FreeType once; SynthLib and the SDK's few files as an archive, so what a plug-in never calls drops out
+build_library() {
+    local out=$SL/build/linux-$ARCH/plugin ft=$SL/ThirdParty/freetype src
+    FREETYPE=$out/libfreetype.a; LIB=$out/libSynthLib.a
+    if [[ ! -f $FREETYPE ]]; then
+        echo "==> FreeType for $ARCH-linux"
+        local base=(${(f)"$(sed -n '/set(BASE_SRCS/,/)/p' $ft/CMakeLists.txt | grep -o 'src/[^ )]*\.c')"})
+        compile $out/freetype '' -O2 -w -fPIC -fvisibility=hidden -DFT2_BUILD_LIBRARY -I$ft/include -- ${base/#/$ft/} $ft/src/base/ftsystem.c $ft/src/base/ftdebug.c
+        $ZIG ar rcs $FREETYPE $OBJS
+    fi
+    if (( LIBRARY )) && [[ ! -f $out/libusb-1.0.a ]]; then    # over netlink, not udev, so nothing needs libudev
+        echo "==> libusb for $ARCH-linux"
+        local u=$SL/ThirdParty/libusb/libusb
+        mkdir -p $out/libusb-config
+        print -l '#define PLATFORM_POSIX 1' '#define DEFAULT_VISIBILITY' '#define ENABLE_LOGGING 1' '#define HAVE_CLOCK_GETTIME 1' \
+              '#define HAVE_NFDS_T 1' '#define HAVE_PIPE2 1' '#define HAVE_EVENTFD 1' '#define HAVE_TIMERFD 1' '#define HAVE_SYS_TIME_H 1' \
+              '#define HAVE_ASM_TYPES_H 1' '#define PRINTF_FORMAT(a, b) __attribute__ ((format (printf, a, b)))' > $out/libusb-config/config.h
+        print '#define LIBUSB_DESCRIBE ""' > $out/libusb-config/version_describe.h
+        compile $out/usb '' -O2 -w -fPIC -D_GNU_SOURCE -I$out/libusb-config -I$u -I$u/os -- $u/{core,descriptor,hotplug,io,strerror,sync}.c \
+                $u/os/{events_posix,threads_posix,linux_usbfs,linux_netlink}.c
+        $ZIG ar rcs $out/libusb-1.0.a $OBJS
+    fi
+    echo "==> SynthLib for $ARCH-linux"
+    local sources=()
+    for src in $SL/src/*.(c|cpp) $SL/audio/*.c $SL/plugin/*.(c|cpp); do
+        case ${src:t} in    # CoreMIDI, CoreAudio, the Audio Unit, the MPC's VST2, Windows' views
+            synthlibMidi.c|synthlibMidiPorts.c|device.c|synthlibPluginAu.c|synthlibPluginVst2.c|*Win.c|*Win.cpp) ;;
+            *) sources+=($src) ;;
+        esac
+    done
+    sources+=($SDK/pluginterfaces/base/{funknown,coreiids,ustring,conststringtable}.cpp
+              $SDK/public.sdk/source/vst/vstinitiids.cpp $SDK/public.sdk/source/common/commoniids.cpp)
+    rm -rf $out/obj $LIB
+    compile $out/obj '' $COMMON -- $sources
+    $ZIG ar rcs $LIB $OBJS
+}
+
+EXPORTS=$(mktemp -t linux-exports)
+trap 'rm -f $EXPORTS' EXIT
+print '{ global: GetPluginFactory; ModuleEntry; ModuleExit; local: *; };' > $EXPORTS
+
+build_one() {
+    local HERE=$1 PLUGIN_NAME SOURCES CXX_SOURCES OBJC_SOURCES DEFS AU_VERSION VERSION_CORE VERSION_PARTS VERSION_STRING BUNDLE_VERSION src f
+    local G2AM=${G2AM_DIR:-$SL/../G2AlikeMaths}
+    G2AM=${G2AM:A}
+    cd $HERE
+    # Its name, version, sources and defines: one-line settings, and the lists to their closing bracket
+    eval "$(awk '
+        !on && /^(PLUGIN_NAME|AU_VERSION|VERSION_CORE|VERSION_PARTS|[A-Z0-9]+_VERSION)=/ {print; next}
+        !on && /^if \[ -n "\$G2_VERSION_STRING" \]/ && !v {v=1; on=2}
+        !on && /^(SOURCES|CXX_SOURCES|OBJC_SOURCES|DEFS)=\(/ {on=1}
+        on {print}
+        on==1 && /\)[[:space:]]*$/ {on=0}
+        on==2 && /^fi/ {on=0}' do-plugin)"
+    [[ -n $VERSION_STRING && -z $BUNDLE_VERSION ]] && DEFS=(${DEFS:#*BUNDLE_VERSION*} -DG2_BUNDLE_VERSION="\"${${VERSION_STRING#[Vv]}%%-*}\"")
+    [[ -n $LINUX_VERSION ]] && DEFS=(${DEFS/#-D(#b)([A-Z0-9_]#VERSION_STRING)=*/-D$match[1]=\"$LINUX_VERSION\"})
+
+    local INCLUDES=(${${(u)SOURCES:h}/#/-I}) FORCED=()    # every folder a source is in
+    local ALIKE=${HERE:h}/tools/linux LIN=$HERE/platform/linux
+    # The Mac's view and the link to the instrument, swapped for Linux's
+    for src in $OBJC_SOURCES; do [[ -f ${src%.m}X11.c ]] && SOURCES+=(${src%.m}X11.c); done
+    for f in ${(M)SOURCES:#*Hardware.c}; do SOURCES=(${SOURCES:#$f}); [[ -f ${f%.c}Win.c ]] && SOURCES+=(${f%.c}Win.c); done
+    if [[ -f $LIN/swaps.txt ]]; then
+        for f in ${(f)"$(grep -v '^#' $LIN/swaps.txt | awk 'NF {print $1}')"}; do SOURCES=(${SOURCES:#*/$f}); done
+        SOURCES+=($LIN/*.c)
+    fi
+    [[ -f $LIN/linuxCompat.h ]] && FORCED+=(-include $LIN/linuxCompat.h)
+    [[ -f $ALIKE/alikeLinux.h ]] && { FORCED+=(-include $ALIKE/alikeLinux.h); SOURCES+=($ALIKE/alikeLinux.c); }
+
+    local g2am=()
+    if grep -q '^G2AM=' do-plugin; then
+        [[ -f $G2AM/Makefile ]] || { echo "error: G2AlikeMaths not found at $G2AM (set G2AM_DIR)" >&2; return 1; }
+        if [[ -n ${(M)SOURCES:#$G2AM/*} ]]; then INCLUDES+=(-I$G2AM/engine)    # G2Alike compiles the engine itself
+        else INCLUDES+=(-I$G2AM/include); g2am=($G2AM/engine/*.c $G2AM/g2alike/*.c $G2AM/src/*.c); fi
+    fi
+
+    local OUT=$HERE/build/linux OBJ=$HERE/build/linux/obj-$ARCH OBJECTS=() OBJS
+    local BUNDLE=$OUT/$PLUGIN_NAME.vst3/Contents/$ARCH-linux
+    local SO=$BUNDLE/$PLUGIN_NAME.so
+    rm -rf $OBJ; mkdir -p $BUNDLE
+    echo "==> $PLUGIN_NAME for $ARCH-linux (${#SOURCES} files)"
+    compile $OBJ '' $COMMON $FORCED $DEFS $INCLUDES -- $SOURCES $CXX_SOURCES || return 1
+    OBJECTS+=($OBJS)
+
+    if (( ${#g2am} > 0 )); then    # as tools/do-windows-plugin: only g2am_* keeps its name, or it collides with SynthLib's
+        compile $OBJ g2am_ -O2 -fPIC -w -D_GNU_SOURCE -Wno-date-time -DG2AM_ADDITIONS -DG2AM_ENGINE_VERSION="\"$(head -1 $G2AM/g2alike/VERSION)\"" \
+                -I$G2AM/include -I$G2AM/engine -I$G2AM/g2alike -I$G2AM/g2alike/synthlib -- $g2am || return 1
+        $LLVM/llvm-nm -g --defined-only $OBJS | awk 'NF==3 && $3 !~ /^g2am_/ {print $3, "g2amPrivate_" $3}' | sort -u > $OBJ/private.map
+        for f in $OBJS; do $LLVM/llvm-objcopy --redefine-syms=$OBJ/private.map $f || return 1; done
+        OBJECTS+=($OBJS)
+    fi
+
+    # libc++ is zig's, linked in: beside glibc it needs only libX11, libGL, and libasound where it opens MIDI itself.
+    # -z defs: nothing may be left unresolved. The sysroot's own libraries may want a newer glibc than the one aimed at
+    $ZIG c++ $TARGET -shared -s -o $SO $OBJECTS -Wl,-u,GetPluginFactory $LIB $FREETYPE -Wl,--gc-sections -Wl,-z,defs \
+         -Wl,--allow-shlib-undefined -Wl,--version-script=$EXPORTS -L$SYSROOT/lib/$ARCH-linux-gnu -Wl,--as-needed \
+         -lX11 -lGL -lasound -lm -lpthread -ldl || return 1
+    rm -rf $OBJ
+    echo "built: $SO ($(du -h $SO | cut -f1)), needs: $($LLVM/llvm-readobj --needed-libs $SO | grep -o 'lib[^ ]*\.so[^ ]*\|ld-[^ ]*' | tr '\n' ' ')"
+}
+
+FAILED=()
+for d in $DIRS; do rm -rf $d/build/linux; done
+for ARCH in $ARCHS; do
+    TARGET=(-target $ARCH-linux-gnu.$GLIBC)
+    build_library
+    for d in $DIRS; do ( build_one $d ) || FAILED+=("${d:t} $ARCH"); done
+done
+(( ${#FAILED} == 0 )) || { echo "FAILED: ${(j:, :)FAILED}" >&2; exit 1; }

@@ -63,3 +63,15 @@ file in a standalone test program draws correctly on virgl, with or without GTK 
 non-PIE like REAPER. REAPER with Mesa's software renderer (`LIBGL_ALWAYS_SOFTWARE=1`) draws the panel correctly.
 Not changed by LIBGL_DRI3_DISABLE, mesa_glthread=false, the shader cache or the locale. So it is virgl in REAPER's
 process, not this file. To be checked on real hardware.
+
+## 9. The focus a press takes (2026-12-22)
+
+A click makes the window manager focus the top-level window, and the press then moves the focus on to the view. As the
+pointer is inside the view, X sends the view a FocusOut with detail NotifyPointer just before its FocusIn. That is not a
+loss of focus, and ending the drag on it stopped every drag as it began. Any other FocusOut still ends one.
+
+## 10. A right-click (2026-12-22)
+
+Button 3 asks the panel's `contextPress` at the point clicked, as the Mac and Windows views do (Windows notes §7), and a
+right-click during a drag is dropped. One difference: a click the panel does not take goes no further. X gives a button
+event to the innermost window that asked for button presses, which is this one, so the host never sees it.

@@ -295,7 +295,7 @@ void * synthlib_window_create(const tSynthLibWindowConfig * config, const tSynth
     // notes §6
     glfwWindowHint(GLFW_SCALE_FRAMEBUFFER, GLFW_TRUE);
     glfwWindowHint(GLFW_COCOA_GRAPHICS_SWITCHING, GLFW_TRUE);  // Needed for Intel systems with discrete graphics
-#if defined (_WIN32)
+#if defined (_WIN32) || defined (__linux__)
     glfwWindowHint(GLFW_SCALE_TO_MONITOR, GLFW_TRUE);          // notes §9
 #endif
 

@@ -44,6 +44,7 @@ typedef struct {
     HDC                    dc;
     HGLRC                  rc;
     bool                   ticking;
+    bool                   contextUsed; // the panel took this right-click: notes §7
     bool                   tracking;    // TrackMouseEvent armed for the WM_MOUSELEAVE
     bool                   captured;    // press() grabbed a control; the pointer is hidden and held
     bool                   following;   // press() grabbed one that keeps the pointer visible
@@ -462,6 +463,27 @@ static void release(tPanelWin * w, int px, int py) {
     }
 }
 
+// notes §7: a right-click, offered to the panel's contextPress. True if it is not to reach the host
+static bool context(tPanelWin * w, int px, int py) {
+    double k = logical_per_pixel(w);
+
+    if (w->panel->contextPress == NULL) {
+        return false;
+    }
+
+    if (w->captured || w->following) {
+        return true;    // a drag is going on
+    }
+    sync(w);
+
+    if (!w->panel->contextPress(w->user, px * k, py * k)) {
+        return false;
+    }
+    redraw(w);
+    update_timer(w);
+    return true;
+}
+
 static void destroy(tPanelWin * w) {
     KillTimer(w->hwnd, TIMER_TICK);
 
@@ -540,6 +562,23 @@ static LRESULT CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             release(w, GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam));
             redraw(w);
             return 0;
+
+        case WM_RBUTTONDOWN:
+        case WM_RBUTTONDBLCLK:
+            push_modifiers();
+            w->contextUsed = context(w, GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam));
+
+            if (w->contextUsed) {
+                return 0;
+            }
+            break;
+
+        case WM_RBUTTONUP:
+            if (w->contextUsed) {
+                w->contextUsed = false;
+                return 0;    // notes §7: passed on, it would ask the host for its own menu too
+            }
+            break;
 
         case WM_CAPTURECHANGED:
             if (w->captured || w->following) {

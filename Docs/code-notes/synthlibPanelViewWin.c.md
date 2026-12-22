@@ -52,3 +52,10 @@ Now each move counts from the move before it, and the pointer is put back only o
 pixels) from the anchor. A put-back that does not hold shows itself as the next move jumping by more than half
 that radius; that move is dropped and `gWarpIgnored` stops all put-backs for the rest of the process. A real mouse
 keeps its unlimited travel; an absolute one gets plain relative dragging, limited by the screen's edge.
+
+## §7 A right-click (2026-12-22)
+
+As the Mac view's `rightMouseDown:` (synthlibPanelView.m notes §15): the panel's `contextPress` is asked at the point
+clicked, with no `press`, no drag and no keyboard claim. A right-click during a drag is dropped. When the panel takes
+the click, the button's release is kept as well: `DefWindowProc()` turns `WM_RBUTTONUP` into `WM_CONTEXTMENU` and hands
+that to the host's window, which could open a second menu. When it does not, both go on to the host.

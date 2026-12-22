@@ -12,7 +12,7 @@ Shared here rather than written per project, since the `do-release` scripts alre
 - macOS: with no paid developer membership a `.pkg` is stopped by Gatekeeper just as the `.dmg` is. Find out what one
   installed by hand still needs cleared, and whether it saves the user any step.
 - Windows: an unsigned installer meets SmartScreen. Both x64 and arm64.
-- Linux: waits for the Linux port (`Docs/linux-port-plan.md`).
+- Linux: releases are a `.tar.gz` since 2026-12-22 (`tools/releaseLinux.zsh`); a plug-in goes in `~/.vst3`, a program wherever the user likes, and G2Alike needs its udev rule put in `/etc/udev/rules.d` with `sudo`.
 
 ## Undo and redo, everywhere (owner 2026-12-14)
 

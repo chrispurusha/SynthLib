@@ -36,5 +36,5 @@ file into its clip, so the system's temporary folder is enough. The Windows and 
 `contextPress` gives a panel the right-click, and a Control-click with the one-button habit, at the point clicked -
 for a menu of its own, such as a sequencer's Cut/Copy/Paste on a pattern's variation (the panel opens it with
 `synthlib_panel_ui_open_menu()`, and a later left click picks from it). Answering false hands a right-click to the
-host, which may have a menu of its own there, and lets a Control-click go on as a press. Windows and Linux do not ask
-yet.
+host, which may have a menu of its own there, and lets a Control-click go on as a press. Windows and Linux ask too since
+2026-12-22, for the right button only: Control-click is a Mac habit, and there it stays an ordinary press.

@@ -1,0 +1,157 @@
+#!/bin/zsh
+#
+# do-linux-app - cross-builds an application for Linux on this Mac, with zig: SynthPatchLibEdit's tools/do-linux made
+# generic, for Osmoser and G2Alike.
+#
+#   tools/do-linux-app ../Osmoser [x86_64] [aarch64] [--debug] [--clean]
+#
+# Result: <folder>/build-linux-<arch>/<Name>. THE SOURCES ARE src/ AND ../SynthLib/src/, less the files platform/linux/swaps.txt
+# names, plus platform/linux/*.c. G2Alike has no swaps.txt: its list is its CMakeLists.txt, with cmake/platform.cmake's
+# Linux changes made below.
+#
+# Environment: ZIG, LINUX_SYSROOT, LINUX_GLIBC (default 2.31), SYNTHLIB_DIR, G2AM_DIR, LINUX_VERSION.
+
+SCRIPT=${0:A:h}
+ROOT=${1:A}; (( $# > 0 )) && shift
+NAME=${ROOT:t}
+[[ -d $ROOT/platform/linux && -d $ROOT/src && $ROOT != ${SCRIPT:h} ]] || { echo "usage: ${0:t} <application folder> [x86_64] [aarch64] [--debug] [--clean]" >&2; exit 2; }
+set -e
+SL=${SYNTHLIB_DIR:-${SCRIPT:h}}
+SL=${SL:A}
+THIRD=$SL/ThirdParty
+LIN=$ROOT/platform/linux
+SYSROOT=${LINUX_SYSROOT:-$HOME/Developer/linux-sysroot}
+GLIBC=${LINUX_GLIBC:-2.31}    # Ubuntu 20.04, Debian 11 and later
+ZIG=${ZIG:-$(whence -p zig || print -l ${MPC_SDK:-$SL/../mpc-plugin-builder-sdk}/.sdk-tools/zigenv/lib/python*/site-packages/ziglang/zig(N) | head -1)}
+ARCHS=()
+DEBUG=0
+CLEAN=0
+
+for arg in "$@"; do
+    case $arg in
+        arm64|aarch64) ARCHS+=(aarch64) ;;
+        x64|x86_64)    ARCHS+=(x86_64) ;;
+        --debug)       DEBUG=1 ;;
+        --clean)       CLEAN=1 ;;
+        *) echo "usage: do-linux-app <folder> [x86_64] [aarch64] [--debug] [--clean]" >&2; exit 2 ;;
+    esac
+done
+(( ${#ARCHS} > 0 )) || ARCHS=(x86_64 aarch64)
+
+[[ -x $ZIG ]] || { echo "error: no zig - put it on the PATH or set ZIG" >&2; exit 1; }
+[[ -f $SYSROOT/include/X11/Xlib.h && -f $SYSROOT/include/alsa/asoundlib.h ]] \
+    || { echo "error: no Linux sysroot at $SYSROOT - see ../SynthLib/Docs/build.md" >&2; exit 1; }
+
+# --- the sources -----------------------------------------------------------------------------------
+LEFT_OUT=()
+[[ -f $LIN/swaps.txt ]] && for line in ${(f)"$(grep -v '^#' $LIN/swaps.txt | grep -v '^[[:space:]]*$')"}; do
+    p=${${(z)line}[1]}
+    LEFT_OUT+=(${${p/#SynthLib\//$SL/}/#src\//$ROOT/src/})
+done
+SOURCES=(); EXTRA=()
+if [[ $NAME == G2Alike ]]; then
+    G2AM=${G2AM_DIR:-$SL/../G2AlikeMaths}; G2AM=${G2AM:A}
+    for f in ${(f)"$(sed -n '/^set(G2_SOURCES/,/^)/p' $ROOT/CMakeLists.txt | grep -oE '[^ "]+\.(c|cpp)')"}; do
+        f=${${f/#\$\{SYNTHLIB_DIR\}/$SL}/#\$\{G2ALIKEMATHS_DIR\}/$G2AM}
+        [[ $f == /* ]] || f=$ROOT/$f
+        case ${f:t} in audioOutput.c|synthlibMidi.c|synthlibMidiPorts.c) ;; *) SOURCES+=($f) ;; esac
+    done
+    SOURCES+=($ROOT/platform/windows/{audioOutputWin,miniaudioImpl}.c $LIN/*.c)
+    EXTRA=(-include $LIN/linuxCompat.h -I$G2AM/engine -isystem $THIRD/libusb/libusb)
+else
+for src in $ROOT/src/*.(c|cpp)(N) $SL/src/*.(c|cpp)(N) $LIN/*.c; do
+    (( ${LEFT_OUT[(Ie)$src]} )) || SOURCES+=($src)
+done
+fi
+
+WARNINGS=(-Werror=uninitialized -Wunused-function -Wunused-variable -Werror=return-type -Wuninitialized
+          -Wempty-body -Wint-conversion -Wenum-conversion -Wstrict-prototypes -Wshorten-64-to-32 -Wcomma
+          -Wbool-conversion -Wconstant-conversion -Winfinite-recursion -Wunreachable-code -Wdocumentation -Wno-date-time)
+[[ $LINUX_WERROR == ON ]] && WARNINGS+=(-Werror)
+
+if (( DEBUG )); then CONFIG=(-O1 -g -DDEBUG=1 -DENABLE_LOG_DEBUG=1); STRIP=(); else CONFIG=(-Os); STRIP=(-s); [[ $NAME == G2Alike ]] && CONFIG=(-O2); fi    # its sound engine wants the speed
+VERSION=${LINUX_VERSION:-$(git -C $ROOT describe --tags --always --dirty 2>/dev/null || echo 'development build')}
+DEFS=(-DGL_SILENCE_DEPRECATION=1 -D_GNU_SOURCE)
+[[ $VERSION != 'development build' ]] && DEFS+=("-DSYNTHLIB_VERSION_STRING=\"$VERSION\"")
+INCLUDES=($EXTRA -I$SL/src -I$ROOT/src -I$LIN -isystem $THIRD/glfw/include -isystem $THIRD/freetype/include
+          -isystem $SYSROOT/include)
+FLAGS=($CONFIG $DEFS $INCLUDES)
+
+# --- GLFW and FreeType, once per architecture --------------------------------------------------------
+build_library() {    # name, then flags until --, then sources
+    local name=$1; shift
+    local lib=$OUT/deps/lib$name.a objs=() args=()
+    [[ -f $lib ]] && return
+    while [[ $1 != -- ]]; do args+=($1); shift; done; shift
+    echo "==> $name for $ARCH-linux"
+    mkdir -p $OUT/$name-obj
+    for src in "$@"; do
+        objs+=($OUT/$name-obj/${${src:t}%.*}.o)
+        $ZIG cc $TARGET -O2 -w $args -c $src -o $objs[-1] &
+    done
+    wait
+    for o in $objs; do [[ -f $o ]] || { echo "error: $name: ${o:t} failed" >&2; return 1; }; done
+    $ZIG ar rcs $lib $objs
+}
+
+build_deps() {
+    local g=$THIRD/glfw/src ft=$THIRD/freetype
+    # X11 only; GLFW opens libXrandr, libXinerama, libXcursor and libXi itself when it runs
+    build_library glfw3 -D_GLFW_X11 -D_DEFAULT_SOURCE -I$THIRD/glfw/include -isystem $SYSROOT/include -- \
+        $g/{context,init,input,monitor,platform,vulkan,window,egl_context,osmesa_context,null_init,null_monitor,null_window,null_joystick,posix_module,posix_time,posix_thread,posix_poll,x11_init,x11_monitor,x11_window,xkb_unicode,glx_context,linux_joystick}.c
+    local ftsrcs=(${(f)"$(sed -n '/set(BASE_SRCS/,/)/p' $ft/CMakeLists.txt | grep -o 'src/[^ )]*\.c')"})
+    # libusb over netlink, not udev, so the program needs no libudev
+    if [[ $NAME == G2Alike ]]; then
+        local u=$THIRD/libusb/libusb
+        mkdir -p $OUT/libusb-config
+        print -l '#define PLATFORM_POSIX 1' '#define DEFAULT_VISIBILITY __attribute__ ((visibility ("default")))' '#define ENABLE_LOGGING 1' \
+              '#define HAVE_CLOCK_GETTIME 1' '#define HAVE_NFDS_T 1' '#define HAVE_PIPE2 1' '#define HAVE_EVENTFD 1' '#define HAVE_TIMERFD 1' \
+              '#define HAVE_SYS_TIME_H 1' '#define HAVE_ASM_TYPES_H 1' '#define PRINTF_FORMAT(a, b) __attribute__ ((format (printf, a, b)))' > $OUT/libusb-config/config.h
+        print '#define LIBUSB_DESCRIBE ""' > $OUT/libusb-config/version_describe.h
+        build_library usb-1.0 -D_GNU_SOURCE -I$OUT/libusb-config -I$u -I$u/os -- $u/{core,descriptor,hotplug,io,strerror,sync}.c \
+            $u/os/{events_posix,threads_posix,linux_usbfs,linux_netlink}.c
+    fi
+    build_library freetype -DFT2_BUILD_LIBRARY -I$ft/include -- \
+        ${ftsrcs/#/$ft/} $ft/src/base/ftsystem.c $ft/src/base/ftdebug.c
+}
+
+# --- one architecture --------------------------------------------------------------------------------
+for ARCH in $ARCHS; do
+    TARGET=(-target $ARCH-linux-gnu.$GLIBC)
+    OUT=$ROOT/build-linux-$ARCH
+    (( CLEAN )) && rm -rf $OUT
+    mkdir -p $OUT/deps
+    build_deps
+
+    OBJ=$OUT/app-obj
+    rm -rf $OBJ; mkdir -p $OBJ
+    OBJECTS=()
+    echo "==> $NAME for $ARCH-linux (glibc $GLIBC), $( (( DEBUG )) && echo Debug || echo Release) (${#SOURCES} files)"
+
+    for src in $SOURCES; do
+        # zig's cache keeps __TIME__ from an earlier build, so a file using it is given something new each time
+        stamp=(); grep -qE '__TIME__|SYNTHLIB_(APP_INIT|UPDATE_TICK)' $src && stamp=(-DBUILT_AT=$(date +%s))
+        prefix=''; [[ $src == $SL/* ]] && prefix=sl_    # SynthLib and the app may share a file name
+        if [[ $src == *.cpp ]]; then
+            OBJECTS+=($OBJ/$prefix${${src:t}%.*}-cxx.o)
+            $ZIG c++ $TARGET -std=gnu++20 $FLAGS $stamp $WARNINGS ${${(M)src:#*miniaudioImpl.c}:+-w} -c $src -o $OBJECTS[-1] &
+        else
+            OBJECTS+=($OBJ/$prefix${${src:t}%.*}.o)
+            $ZIG cc $TARGET -std=gnu17 $FLAGS $stamp $WARNINGS ${${(M)src:#*miniaudioImpl.c}:+-w} -c $src -o $OBJECTS[-1] &
+        fi
+    done
+    wait
+    for o in $OBJECTS; do [[ -f $o ]] || { echo "error: compile failed for ${o:t}" >&2; exit 1; }; done
+
+    # The sysroot's libraries may come from a newer distribution than the glibc aimed at: what they need
+    # themselves is resolved on the machine that runs this, so it is not checked here
+    EXE=$OUT/$NAME
+    $ZIG c++ $TARGET $STRIP -o $EXE $OBJECTS $OUT/deps/libglfw3.a $OUT/deps/libfreetype.a $OUT/deps/libusb-1.0.a(N) \
+         -L$SYSROOT/lib/$ARCH-linux-gnu -lX11 -lGL -lasound -lpthread -lm -ldl -Wl,--allow-shlib-undefined
+
+    rm -rf $OUT/layouts
+    [[ -d $ROOT/layouts ]] && cp -R $ROOT/layouts $OUT/layouts    # looked for in the working folder
+    cp $LIN/*.rules(N) $OUT/ 2>/dev/null || true
+
+    echo "built: $EXE ($(du -h $EXE | cut -f1))"
+done

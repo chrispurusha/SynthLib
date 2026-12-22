@@ -407,6 +407,21 @@ static void release(tPanelX11 * w, int px, int py) {
     }
 }
 
+// notes §10: a right-click, offered to the panel's contextPress
+static void context(tPanelX11 * w, int px, int py) {
+    double k = logical_per_pixel(w);
+
+    if ((w->panel->contextPress == NULL) || w->captured || w->following) {
+        return;
+    }
+    sync(w);
+
+    if (w->panel->contextPress(w->user, px * k, py * k)) {
+        redraw(w);
+        update_timer(w);
+    }
+}
+
 static void key(tPanelX11 * w, XKeyEvent * event, bool isRepeat) {
     char   text[16];
     KeySym sym = NoSymbol;
@@ -466,6 +481,8 @@ static void handle(tPanelX11 * w, XEvent * event) {
                 press(w, event->xbutton.x, event->xbutton.y);
                 redraw(w);
                 update_timer(w);    // a click may have paused or resumed the panel
+            } else if (event->xbutton.button == Button3) {
+                context(w, event->xbutton.x, event->xbutton.y);
             } else if (((event->xbutton.button == Button4) || (event->xbutton.button == Button5)) && (w->panel->scroll != NULL)) {
                 double k = logical_per_pixel(w);
 
@@ -516,7 +533,8 @@ static void handle(tPanelX11 * w, XEvent * event) {
             break;
 
         case FocusOut:
-            if (w->captured || w->following) {
+            // notes §9: NotifyPointer is only the press's own XSetInputFocus() passing by
+            if ((w->captured || w->following) && (event->xfocus.detail != NotifyPointer)) {
                 end_drag(w);    // notes §3 of the Windows view: a release that never came
                 redraw(w);
             }

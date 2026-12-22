@@ -1,6 +1,6 @@
 # Third-Party Software
 
-SynthLib bundles the following third-party libraries as git submodules in `ThirdParty/`. Not all are used by every consuming project — see each project's README for which apply.
+SynthLib bundles the following third-party libraries in `ThirdParty/`, as git submodules except miniaudio, which is one file. Not all are used by every consuming project — see each project's README for which apply.
 
 ---
 
@@ -35,6 +35,16 @@ SynthLib bundles the following third-party libraries as git submodules in `Third
 - **Used by**: G2-Edit
 
 > libusb is licensed under the GNU Lesser General Public License v2.1, which permits both open-source and proprietary use as long as modifications to the library itself are released under the same license. Applications may link to it without being subject to full GPL copyleft provisions.
+
+---
+
+## miniaudio
+
+- **Description**: A single-file audio playback and capture library.
+- **Website**: [https://miniaud.io](https://miniaud.io)
+- **Source Code**: [https://github.com/mackron/miniaudio](https://github.com/mackron/miniaudio) - vendored as `ThirdParty/miniaudio/miniaudio.h` (0.11.25)
+- **License**: Public domain (Unlicense) or MIT No Attribution, at the user's choice
+- **Used by**: Linux builds, for audio devices
 
 ---
 
