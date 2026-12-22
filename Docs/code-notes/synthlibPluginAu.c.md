@@ -127,3 +127,10 @@ not read one, so a plug-in cannot tell an unrouted aux output from a routed one,
 ## 14. Every input bus
 Each input bus is an element of its own with its own callback or connection (up to 8). All are pulled before the block runs. A
 pull that fails leaves its bus NULL and is not a failed render. Input elements have names only where there is more than one.
+
+## 16. Bypass and pauses (2026-12-22)
+The same fades as the VST3 (synthlibOnOff.h). An effect's `kAudioUnitProperty_BypassEffect` used to cut to the input
+at once and ignored the plug-in's latency; now it crossfades over 10 ms to the input as late as the plug-in says,
+and the plug-in is not run while it is bypassed. An instrument has no such property. The wrapper's Bypass parameter is
+not listed: a host has the property for that. It is still in the saved bytes, so they are the same in both formats.
+A render that comes after a pause fades in; offline renders do not.

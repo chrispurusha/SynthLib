@@ -44,10 +44,11 @@ extern "C" {
 #include "utilsGraphics.h"
 
 // notes §2
-#define GLYPH_ATLAS_PADDING           (2) // transparent gap between glyphs, in atlas pixels
+#define GLYPH_ATLAS_PADDING           (2)  // transparent gap between glyphs, in atlas pixels
 // notes §3
-#define GLYPH_SUPERSAMPLE_BELOW_PX    (12)
-#define GLYPH_SUPERSAMPLE_FACTOR      (2)
+#define GLYPH_SUPERSAMPLE_BELOW_PX    (12) // under this both ways, up to GLYPH_FINE_ACROSS_MAX_PX across only
+#define GLYPH_FINE_ACROSS_MAX_PX      (32)
+#define GLYPH_SUPERSAMPLE_FACTOR      (4)
 
 #define GLYPH_ATLAS_MIN_PX            (4)    // below this there is no glyph left to draw
 #define GLYPH_ATLAS_MAX_PX            (256)
@@ -56,7 +57,8 @@ extern "C" {
 
 typedef struct {
     int       pixelHeight;                   // key: drawn text height this atlas serves, 0 when unused
-    int       supersample;                   // 1 = rasterized at the drawn size and blitted 1:1
+    int       across;                        // atlas pixels per drawn pixel, 1 = blitted 1:1
+    int       down;
     uint32_t  texture;                       // opaque backend handle, not a GLuint — see utilsGraphics.h
     int       width;
     int       height;
@@ -88,24 +90,24 @@ static tSizedAtlas * atlas_for_height(int pixelHeight);             // defined w
 static double         gMaxAscent                             = 0.0; // Used for dealing with preloaded text character height
 static double         gMaxDescent                            = 0.0;
 static double         gMetricsHeight                         = 0.0;
-// One pane of the module canvas — see the module-pane block in utilsGraphics.h. Scroll is per
-// pane; zoom deliberately is not. top/height are fractions of the canvas band, so pane 0's
+// One pane of the module canvas — see the module-pane block in utilsGraphics.h. Scroll and
+// zoom are per pane. top/height are fractions of the canvas band, so pane 0's
 // {0.0, 1.0} is the whole band and reproduces the single-canvas behaviour exactly.
 typedef struct {
     double xScrollPercent;
     double yScrollPercent;
     double top;
     double height;
+    double zoom;
 } tModulePane;
 
 static tModulePane    gModulePane[MAX_MODULE_PANES]          = {
-    {0.0, 0.0, 0.0, 1.0},
-    {0.0, 0.0, 0.0, 0.0},
+    {0.0, 0.0, 0.0, 1.0, NO_ZOOM},
+    {0.0, 0.0, 0.0, 0.0, NO_ZOOM},
 };
 static uint32_t       gModulePaneCount                       = 1;
 static uint32_t       gCurrentModulePane                     = 0;
 
-static double         gZoomFactor                            = NO_ZOOM;
 static int            gRenderWidth                           = 0;
 static int            gRenderHeight                          = 0;
 static tSynthLibTheme gTheme                                 = {0}; // Set once via configure_synthlib_theme() — see utilsGraphics.h
@@ -115,7 +117,7 @@ void configure_synthlib_theme(tSynthLibTheme theme) {
 }
 
 static inline double scale(double value) {
-    return value * gZoomFactor;
+    return value * gModulePane[gCurrentModulePane].zoom;
 }
 
 static inline double global_scale(double value) {
@@ -702,11 +704,10 @@ static void internal_render_text(tRectangle rectangle, const char * text) {
     double        xCharOffset = 0.0;
 
     // notes §16
-    double        glyphScale  = 1.0;
+    double        fit         = (atlas->down > 1) ? (rectangle.size.h / (double)pixelHeight) : 1.0;
+    double        acrossScale = fit / (double)atlas->across;
+    double        downScale   = fit / (double)atlas->down;
 
-    if (atlas->supersample > 1) {
-        glyphScale = (rectangle.size.h / (double)pixelHeight) / (double)atlas->supersample;
-    }
     ch          = text;
 
     while (*ch) {
@@ -722,12 +723,12 @@ static void internal_render_text(tRectangle rectangle, const char * text) {
         double        v2        = glyph->v2;
 
         // notes §17
-        double        xPen      = (glyphScale == 1.0) ? round(originX + xCharOffset)
+        double        xPen      = (atlas->across == 1) ? round(originX + xCharOffset)
                                   : (originX + xCharOffset);
-        double        xPos      = xPen + (glyph->offset_x * glyphScale);
-        double        yPos      = baselineY - (glyph->offset_y * glyphScale);
-        double        w         = glyph->width * glyphScale;
-        double        h         = glyph->height * glyphScale;
+        double        xPos      = xPen + (glyph->offset_x * acrossScale);
+        double        yPos      = baselineY - (glyph->offset_y * downScale);
+        double        w         = glyph->width * acrossScale;
+        double        h         = glyph->height * downScale;
 
         if ((w > 0.0) && (h > 0.0)) {
             batch_quad_uv((float)xPos, (float)yPos, (float)u1, (float)v1,               // Bottom-left
@@ -1387,6 +1388,16 @@ static void render_button_border(tRectangle rectangle, double lineWidth) {
 static bool gButtonPressed;    // notes §38: the next button drawn is held down
 static void render_button_shaded(tRectangle rectangle, tRgb topColour, tRgb bottomColour, bool pressed);
 
+static bool sTextCentred = false;     // notes §50
+
+void set_widget_text_centred(bool centred) {
+    sTextCentred = centred;
+}
+
+bool widget_text_centred(void) {
+    return sTextCentred;
+}
+
 tRectangle draw_power_button(tArea area, tRectangle rectangle, bool active) {
     tRectangle retRectangle = {0};
 
@@ -1487,9 +1498,9 @@ static void render_rounded_band(tRectangle r, double radius, double y0, double y
     int        m     = 0;
     tRectangle shade = {{r.coord.x, y0}, {r.size.w, y1 - y0}};
 
-    for (int i = 0; i < n; i++) {   // keep the outline between y0 and y1, cutting it where it crosses them
+    for (int i = 0; i < n; i++) {               // keep the outline between y0 and y1, cutting it where it crosses them
         int   j       = (i + 1) % n;
-        float edge[2] = {(float)y0, (float)y1};   // notes §49: compared as floats, as the outline is
+        float edge[2] = {(float)y0, (float)y1}; // notes §49: compared as floats, as the outline is
 
         if ((ys[i] >= edge[0]) && (ys[i] <= edge[1])) {
             cx[m] = xs[i];
@@ -1756,6 +1767,14 @@ tRectangle draw_button_face(tArea area, tRectangle rectangle, tRgb colour) {
     return retRectangle;
 }
 
+static double sGrowMinWidth = 0.0;
+static double sGrowBy       = 0.0;
+
+void grow_next_button(double minWidth, double by) {
+    sGrowMinWidth = minWidth;
+    sGrowBy       = by;
+}
+
 tRectangle draw_button_split(tArea area, tRectangle rectangle, const char * text, tRgb topColour, tRgb bottomColour) {
     tRectangle retRectangle    = {0};
     double     borderLineWidth = 1.0;
@@ -1766,6 +1785,20 @@ tRectangle draw_button_split(tArea area, tRectangle rectangle, const char * text
     rectangle.size.h       = rectangle.size.h + (2 * margin);
     textRectangle.coord.x += margin;
     textRectangle.coord.y += margin;
+
+    if (sGrowBy > 0.0) {   // the face only: the text keeps its size and place
+        double growX = fmax(sGrowBy, (sGrowMinWidth - rectangle.size.w) / 2.0);
+
+        rectangle.coord.x -= growX;
+        rectangle.size.w  += 2.0 * growX;
+        rectangle.coord.y -= sGrowBy;
+        rectangle.size.h  += 2.0 * sGrowBy;
+        sGrowBy            = 0.0;
+    }
+
+    if (sTextCentred && (area == moduleArea) && (text != NULL)) {
+        textRectangle.coord.x += fmax(0.0, (textRectangle.size.w - get_text_width(text, textRectangle.size.h, eNoCache)) / 2.0);
+    }
 
     if (area == moduleArea) {
         rectangle     = scale_scroll_adjust_rectangle(rectangle);
@@ -2156,8 +2189,56 @@ static bool layout_glyph_atlas(tGlyphRaster * raster, int * outWidth, int * outH
     return true;
 }
 
+// Averages a glyph over one drawn pixel, with room round it, so a linear sample at any position is its true coverage.
+static bool soften_glyph(tGlyphRaster * glyph, int across, int down) {
+    int             padX   = (across > 1) ? across : 0;
+    int             padY   = (down > 1) ? down : 0;
+    int             width  = glyph->width + (2 * padX);
+    int             height = glyph->height + (2 * padY);
+    unsigned char * out    = (unsigned char *)malloc((size_t)width * (size_t)height);
+
+    if (out == NULL) {
+        return false;
+    }
+
+    // An even count of samples has no middle one: the two at the ends count half each.
+    for (int y = 0; y < height; y++) {
+        for (int x = 0; x < width; x++) {
+            int sum = 0;
+
+            for (int j = -(down / 2); j <= (down / 2); j++) {
+                int row     = y - padY + j;
+                int weightY = ((down > 1) && (abs(j) == (down / 2))) ? 1 : 2;
+
+                if ((row < 0) || (row >= glyph->height)) {
+                    continue;
+                }
+
+                for (int i = -(across / 2); i <= (across / 2); i++) {
+                    int col     = x - padX + i;
+                    int weightX = ((across > 1) && (abs(i) == (across / 2))) ? 1 : 2;
+
+                    if ((col >= 0) && (col < glyph->width)) {
+                        sum += weightX * weightY * glyph->alpha[(row * glyph->width) + col];
+                    }
+                }
+            }
+
+            out[(y * width) + x] = (unsigned char)((sum + (2 * across * down)) / (4 * across * down));
+        }
+    }
+
+    free(glyph->alpha);
+    glyph->alpha    = out;
+    glyph->width    = width;
+    glyph->height   = height;
+    glyph->offsetX -= padX;
+    glyph->offsetY += padY;
+    return true;
+}
+
 // notes §26
-static bool build_glyph_atlas(const char * fontPath, double fontSize, tSizedAtlas * outAtlas, tTextureFilter filter, GlyphInfo * outMetrics, double * outAscent, double * outDescent) {
+static bool build_glyph_atlas(const char * fontPath, double fontSize, int across, int down, tSizedAtlas * outAtlas, tTextureFilter filter, GlyphInfo * outMetrics, double * outAscent, double * outDescent) {
     FT_Library   ftLibrary              = {0};
     FT_Face      face                   = {0};
     tGlyphRaster raster[MAX_GLYPH_CHAR] = {};
@@ -2178,8 +2259,9 @@ static bool build_glyph_atlas(const char * fontPath, double fontSize, tSizedAtla
         FT_Done_FreeType(ftLibrary);
         return false;
     }
+    double       sizeUsed               = (across > 1) ? fontSize : floor(fontSize); // a glyph drawn 1:1 keeps a whole size
 
-    if (FT_Set_Pixel_Sizes(face, 0, (FT_UInt)fontSize)) {
+    if (FT_Set_Char_Size(face, (FT_F26Dot6)lround(sizeUsed * across * 64.0), (FT_F26Dot6)lround(sizeUsed * down * 64.0), 72, 72)) {
         LOG_DEBUG("Failed to set font size.\n");
         FT_Done_Face(face);
         FT_Done_FreeType(ftLibrary);
@@ -2246,6 +2328,14 @@ static bool build_glyph_atlas(const char * fontPath, double fontSize, tSizedAtla
 
             for (unsigned int row = 0; row < bitmap->rows; row++) {
                 memcpy(&raster[charCode].alpha[row * bitmap->width], &bitmap->buffer[row * bitmap->pitch], bitmap->width);
+            }
+
+            if (((across > 1) || (down > 1)) && !soften_glyph(&raster[charCode], across, down)) {
+                LOG_ERROR("Out of memory softening glyph %c\n", charCode);
+                free_glyph_rasters(raster);
+                FT_Done_Face(face);
+                FT_Done_FreeType(ftLibrary);
+                return false;
             }
         }
     }
@@ -2360,7 +2450,7 @@ static tSizedAtlas * atlas_for_height(int pixelHeight) {
     if (pixelHeight > GLYPH_ATLAS_MAX_PX) {
         pixelHeight = GLYPH_ATLAS_MAX_PX;
     }
-    tSizedAtlas * victim      = &gAtlasCache[0];
+    tSizedAtlas * victim   = &gAtlasCache[0];
 
     for (int i = 0; i < GLYPH_ATLAS_CACHE_SIZE; i++) {
         if (gAtlasCache[i].pixelHeight == pixelHeight) {
@@ -2373,28 +2463,29 @@ static tSizedAtlas * atlas_for_height(int pixelHeight) {
         }
     }
 
-    // Small text is rasterized at a multiple of its drawn size and scaled down when it is drawn;
-    // everything else keeps the one-texel-per-pixel blit. See GLYPH_SUPERSAMPLE_BELOW_PX.
-    int           supersample = (pixelHeight < GLYPH_SUPERSAMPLE_BELOW_PX) ? GLYPH_SUPERSAMPLE_FACTOR : 1;
+    // notes §3
+    int           across   = (pixelHeight <= GLYPH_FINE_ACROSS_MAX_PX) ? GLYPH_SUPERSAMPLE_FACTOR : 1;
+    int           down     = (pixelHeight < GLYPH_SUPERSAMPLE_BELOW_PX) ? GLYPH_SUPERSAMPLE_FACTOR : 1;
 
     // FreeType is asked for a pixel size, not an em height, so convert through the ratio the
     // reference rasterization actually produced rather than assuming a relationship between them.
-    double        fontSize    = ((double)(pixelHeight * supersample) * GLYPH_REFERENCE_PX) / gCanonEmPx;
+    double        fontSize = ((double)pixelHeight * GLYPH_REFERENCE_PX) / gCanonEmPx;
 
     if (fontSize < 1.0) {
         fontSize = 1.0;
     }
-    tSizedAtlas   built       = {};
+    tSizedAtlas   built    = {};
 
     built.texture     = victim->texture; // reuse the evicted handle; build_glyph_atlas destroys it
 
-    if (!build_glyph_atlas(gFontPath, fontSize, &built,
-                           (supersample > 1) ? eTextureLinear : eTextureNearest,
+    if (!build_glyph_atlas(gFontPath, fontSize, across, down, &built,
+                           (across > 1) ? eTextureLinear : eTextureNearest,
                            NULL, NULL, NULL)) {
         return NULL;
     }
     built.pixelHeight = pixelHeight;
-    built.supersample = supersample;
+    built.across      = across;
+    built.down        = down;
     built.lastUsed    = ++gAtlasUseCounter;
     *victim           = built;
     return victim;
@@ -2412,7 +2503,7 @@ bool preload_glyph_textures(const char * fontPath, double fontSize) {
         return false;
     }
 
-    if (!build_glyph_atlas(fontPath, GLYPH_REFERENCE_PX, NULL, eTextureNearest, canonInfo, &maxAscent, &maxDescent)) {
+    if (!build_glyph_atlas(fontPath, GLYPH_REFERENCE_PX, 1, 1, NULL, eTextureNearest, canonInfo, &maxAscent, &maxDescent)) {
         return false;
     }
     free_textures();    // drop any atlases built for a previously loaded font
@@ -2661,6 +2752,7 @@ void set_zoom_factor(double newZoom, tCoord mouseCoord) {
     if (newZoom > 2.0) {
         newZoom = 2.0;
     }
+    double     oldZoom     = gModulePane[gCurrentModulePane].zoom;
     tRectangle area        = module_area();
     double     totalWidth  = (double)(MAX_COLUMNS + 1) * MODULE_X_SPAN;
     double     totalHeight = (double)((MAX_ROWS + 1) + (MAX_ROWS_MODULE - 1)) * MODULE_Y_SPAN;
@@ -2688,19 +2780,19 @@ void set_zoom_factor(double newZoom, tCoord mouseCoord) {
     // Content point under cursor in unscaled coords
     double     oldScrollX  = calc_scroll_x();
     double     oldScrollY  = calc_scroll_y();
-    double     cx          = (oldScrollX + mouseRelX) / gZoomFactor;
-    double     cy          = (oldScrollY + mouseRelY) / gZoomFactor;
+    double     cx          = (oldScrollX + mouseRelX) / oldZoom;
+    double     cy          = (oldScrollY + mouseRelY) / oldZoom;
 
     // Apply new zoom
-    gZoomFactor = newZoom;
+    gModulePane[gCurrentModulePane].zoom = newZoom;
 
     // Scroll to keep cx/cy under the cursor
-    double     newScrollX  = cx * gZoomFactor - mouseRelX;
-    double     newScrollY  = cy * gZoomFactor - mouseRelY;
+    double     newScrollX  = cx * newZoom - mouseRelX;
+    double     newScrollY  = cy * newZoom - mouseRelY;
 
     // Max scroll at new zoom
-    double     maxScrollX  = gZoomFactor * totalWidth - area.size.w;
-    double     maxScrollY  = gZoomFactor * totalHeight - area.size.h;
+    double     maxScrollX  = newZoom * totalWidth - area.size.w;
+    double     maxScrollY  = newZoom * totalHeight - area.size.h;
 
     // Clamp
     if (newScrollX < 0.0) {
@@ -2718,9 +2810,7 @@ void set_zoom_factor(double newZoom, tCoord mouseCoord) {
     if (maxScrollY > 0.0 && newScrollY > maxScrollY) {
         newScrollY = maxScrollY;
     }
-    // Convert back to percent. The zoom itself is global — both panes always draw at one scale —
-    // but the scroll it lands on belongs to the pane being zoomed, since keeping the point under
-    // the cursor fixed is a per-pane calculation.
+    // Convert back to percent, in the pane being zoomed
     gModulePane[gCurrentModulePane].xScrollPercent = (maxScrollX > 0.0) ? (newScrollX / maxScrollX) * 100.0 : 0.0;
     gModulePane[gCurrentModulePane].yScrollPercent = (maxScrollY > 0.0) ? (newScrollY / maxScrollY) * 100.0 : 0.0;
 
@@ -2733,7 +2823,7 @@ void set_zoom_factor(double newZoom, tCoord mouseCoord) {
 }
 
 double get_zoom_factor(void) {
-    return gZoomFactor;
+    return gModulePane[gCurrentModulePane].zoom;
 }
 
 void set_render_width(int width) {
@@ -2982,15 +3072,22 @@ void set_dial_text_hidden(bool hidden) {
     sDialTextHidden = hidden;
 }
 
+// The text's left edge, so that it sits in the middle of a widget `width` wide
+static double centred_text_x(double x, double width, const char * text, double textH) {
+    return x + ((width - get_text_width(text, textH, eNoCache)) / 2.0);
+}
+
 tRectangle render_dial_with_text(tArea area, tRectangle rectangle, const char * label, const char * buff, double labelH, uint32_t value, uint32_t range, uint32_t morphRange, tRgb colour) {
+    bool centred = sTextCentred && (area == moduleArea);
+
     set_rgb_colour((tRgb)RGB_BLACK);
 
     if ((buff != NULL) && !sDialTextHidden) {
-        render_text(area, (tRectangle){{rectangle.coord.x, rectangle.coord.y - labelH}, {BLANK_SIZE, labelH}}, buff);
+        render_text(area, (tRectangle){{centred ? centred_text_x(rectangle.coord.x, rectangle.size.w, buff, labelH) : rectangle.coord.x, rectangle.coord.y - labelH}, {BLANK_SIZE, labelH}}, buff);
     }
 
     if ((label != NULL) && !sDialTextHidden) {
-        render_text(area, (tRectangle){{rectangle.coord.x, rectangle.coord.y - (labelH * 2.0)}, {BLANK_SIZE, labelH}}, label);
+        render_text(area, (tRectangle){{centred ? centred_text_x(rectangle.coord.x, rectangle.size.w, label, labelH) : rectangle.coord.x, rectangle.coord.y - (labelH * 2.0)}, {BLANK_SIZE, labelH}}, label);
     }
     return render_dial(area, (tRectangle){{rectangle.coord.x, rectangle.coord.y}, {rectangle.size.w, rectangle.size.w}}, value, range, morphRange, colour);
 }

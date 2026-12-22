@@ -107,6 +107,7 @@ typedef struct {
     tRgb (*colour)(uint32_t paramId, tRgb sectionColour);                                                         // notes §18: a control's own colour
     // notes §19: a Custom control's buttons, on the release over the control pressed; pressControl, if set, is asked first
     bool (*releaseControl)(void * user, const tSynthLibControl * control, double x, double w, tRectangle dial, tCoord at);
+    void (*chose)(void * user, uint32_t paramId, int32_t step);                                                   // notes §22: after a list's pick has been sent
 } tSynthLibPanelUiHooks;
 
 typedef struct {
@@ -116,6 +117,8 @@ typedef struct {
     double                   sectionsTop;        // 0: under the title
     bool                     dimmedRefusesEdits; // notes §3: a dimmed control does nothing, instead of being prepared
     bool                     fitChoices;         // notes §14: a list button as wide as its longest entry, up to two columns
+    bool                     cards;              // notes §21: each section on a card of its own, on one grid of columns
+    bool                     tabsAsTitled;       // notes §21: tabs only as wide as their titles, where a product draws beside them
     const tSynthLibSection * sections;
     uint32_t                 sectionCount;
     uint32_t                 paramCount;         // the parameters sync() reads from the host; 0 when the product syncs
@@ -151,6 +154,7 @@ tRectangle synthlib_panel_ui_tab_rect(uint32_t page);                           
 // notes §14: a product's own list under a rectangle, in columns of cellWidth (0 columns: as a list control's;
 // 0 width: fitted); chosen(user, index) on the release that picks
 void synthlib_panel_ui_open_menu(tRectangle under, const char *const * names, int count, uint32_t columns, double cellWidth, void (*chosen)(void * user, int index), tCoord pressAt);
+void synthlib_panel_ui_draw_card(tRectangle r, const char * title, tRgb colour);                     // notes §21: under what a product draws itself; title NULL for none
 void synthlib_panel_ui_fitted_button(tRectangle r, const char * text, tRgb colour, tRgb textColour); // its text shrunk to fit
 
 // notes §8: the parameters shown are the host's from this id on (a layer's), every paramId in the tables offset by it

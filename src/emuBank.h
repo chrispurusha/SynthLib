@@ -51,14 +51,16 @@ typedef struct {
     bool  seconds;                 // notes §9: an SFZ's - time[0] attack, [1] hold, [2] decay, [4] release in seconds, level[2] the sustain
 } tEmuEnvelope;
 
-#define EMU_CORDS    (18)        // notes §10
+#define EMU_CORDS     (18)       // notes §10
+#define EMU_MORPHS    (6)        // notes §14
 
 // notes §10: a voice's filter as the bank stores it - E-mu's own numbers, interpreted by the player
 typedef struct {
-    bool    present;   // false for a bank format that holds none (Emulator X, SFZ for now)
-    uint8_t type;      // E-mu's filter id (0x00 4-pole, 0x01 2-pole, 0x02 6-pole lowpass ...)
-    uint8_t freq;      // 0..255
-    uint8_t q;         // 0..127
+    bool    present;           // false for a bank format that holds none (Emulator X, SFZ for now)
+    uint8_t type;              // E-mu's filter id (0x00 4-pole, 0x01 2-pole, 0x02 6-pole lowpass ...)
+    uint8_t freq;              // 0..255
+    uint8_t q;                 // 0..127
+    uint8_t morph[EMU_MORPHS]; // notes §14: the morphing types' own settings, 0..127
 } tEmuFilter;
 
 // notes §10: one of a voice's two LFOs as the bank stores it, E-mu's own numbers
@@ -77,6 +79,32 @@ typedef struct {
     uint8_t destination;
     int8_t  amount;    // -127..127, shown as -100..100 %
 } tEmuCord;
+
+// notes §14: a window with its fades - the lowest value, how far the fade in reaches, how far the fade out, the highest
+typedef struct {
+    uint8_t low, lowFade, highFade, high;
+} tEmuWindow;
+
+// notes §14: how an EOS voice starts and is doubled, E-mu's own numbers; all 0 (and the windows unused) for other formats
+typedef struct {
+    bool       fixedPitch;    // Non-Transpose: every key at the root's pitch
+    uint8_t    solo;          // 0..8
+    uint16_t   delayMs;
+    uint8_t    startOffset;   // 0..127, of the whole sample
+    uint8_t    glideRate;     // 0..127
+    uint8_t    chorusAmount;  // 0..127
+    int8_t     chorusWidth;   // -128..0, 0 the widest
+    int8_t     chorusDelay;   // -32..32
+    tEmuWindow key[2];        // the voice's, then the zone's
+    tEmuWindow velocity[2];
+    tEmuWindow fade;          // moved by a cord (AmpXfd)
+} tEmuVoiceStart;
+
+// notes §14: a preset's two effects, algorithm 0 the instrument's own master setting, which no bank holds
+typedef struct {
+    uint8_t algorithmA, decay, damp, bIntoA, sendA[4];     // the sends are the main output's, then the three subs'
+    uint8_t algorithmB, feedback, rate, delay, sendB[4];
+} tEmuEffects;
 
 // notes §2: a sample mapped to keys and velocities
 typedef struct {
@@ -97,14 +125,16 @@ typedef struct {
     uint8_t            lag[2];          // notes §10: the two lag processors' amounts, 0 none
     tEmuCord           cord[EMU_CORDS]; // notes §10
     tEmuLfo            lfo[2];          // notes §10
+    tEmuVoiceStart     start;           // notes §14
 } tEmuZone;
 
 #define EMU_CONTROLLERS    (16)   // notes §13: MIDI A..P
 
 typedef struct {
-    int16_t  controller[EMU_CONTROLLERS];   // notes §13: the preset's initial MIDI A..P, 0..127, -1 none
-    uint32_t zoneCount;
-    tEmuZone zone[EMU_BANK_MAX_ZONES];
+    int16_t     controller[EMU_CONTROLLERS]; // notes §13: the preset's initial MIDI A..P, 0..127, -1 none
+    uint32_t    zoneCount;
+    tEmuZone    zone[EMU_BANK_MAX_ZONES];
+    tEmuEffects effects;                    // notes §14
 } tEmuPreset;
 
 typedef struct tEmuBank tEmuBank;

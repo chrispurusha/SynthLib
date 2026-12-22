@@ -119,3 +119,8 @@ dlclose()s the plug-in kept the destructors on its exit list, and exit() later c
 crashed on every quit (found in the VM, 2026-12-19). This destructor does crtbeginS's job. It runs at dlclose, or at
 exit if the object was never unloaded, and is harmless beside a real crtbeginS: `__cxa_finalize` takes each entry
 off the list as it runs it. Here rather than in a wrapper, so the VST3 and the MPC's VST2 both have it.
+
+## 9. The wrapper's own parameter (2026-12-22)
+With `wantsBypass` the count is one more than the plug-in's, and the last one is described here. It comes after the
+plug-in's, so none of their indices move, and `synthlib_params_index()` still finds an id that is its own index at
+once. Every place that hands a value to the plug-in or asks for one checks `synthlib_param_is_wrapper()` first.

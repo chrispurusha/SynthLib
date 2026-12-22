@@ -120,7 +120,7 @@ static double double_of(uint64_t b) {
 }
 
 static void apply_now(tVst2 * v, uint32_t id, double normalized) {
-    if (synthlib_params_set(&v->params, id, normalized) && (v->desc->cb.setParam != NULL)) {
+    if (synthlib_params_set(&v->params, id, normalized) && (v->desc->cb.setParam != NULL) && !synthlib_param_is_wrapper(id)) {
         v->desc->cb.setParam(v->inst, id, synthlib_param_clamp(normalized));
     }
 }
@@ -548,6 +548,9 @@ static VstIntPtr set_chunk(tVst2 * v, const void * data, size_t len) {
 
         if (d->cb.getParam != NULL) {
             for (uint32_t i = 0; i < v->params.count; i++) {
+                if (synthlib_param_is_wrapper(v->params.ids[i])) {
+                    continue;
+                }
                 (void)synthlib_params_set(&v->params, v->params.ids[i], d->cb.getParam(v->inst, v->params.ids[i]));
             }
         }
@@ -862,7 +865,7 @@ struct AEffect * VSTPluginMain(audioMasterCallback master) {
     for (uint32_t i = 0; i < v->params.count; i++) {
         tSynthLibParamDesc p;
 
-        if ((v->params.flags[i] & SYNTHLIB_PARAM_HIDDEN) == 0u) {
+        if (((v->params.flags[i] & SYNTHLIB_PARAM_HIDDEN) == 0u) && !synthlib_param_is_wrapper(v->params.ids[i])) {
             v->shown[v->shownCount++] = i;
         }
 

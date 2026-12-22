@@ -122,8 +122,9 @@ them. With no hook every section is shown.
 ## 16. Undo and redo
 Every panel has an Edit menu, put in after File (first, where a product has no File menu), so every Alike gets it in
 the same place with no change of its own: "Undo Cutoff" and "Redo Cutoff", or "Can't Undo" greyed out of use. Cmd-Z
-undoes and Shift-Cmd-Z redoes (Ctrl-Z, Ctrl-Shift-Z and Ctrl-Y on Windows) where the host lets the keys reach the
-panel; Live keeps Cmd-Z for its own undo. The stack is `synthlibUndo.c`'s: each press opens a step and its release
+undoes and Shift-Cmd-Z redoes (Ctrl-Z, Ctrl-Shift-Z and Ctrl-Y on Windows and Linux) where the host lets the keys reach the
+panel; Live keeps Cmd-Z for its own undo. The letter is looked for in the codepoint: no view sends one as a GLFW key, and
+until 2026-12-22 that was where it was looked for, so the keys did nothing. The stack is `synthlibUndo.c`'s: each press opens a step and its release
 commits it, and each key does both around its handling, so a drag, a double-click back to the default, a list's
 choice or a preset loaded from a menu is one step. A step is named for the control shown for the parameter it changed.
 Undoing sends the old values through `synthlib_panel_ui_edit()`, so the host sees an undo as an edit like any other. The
@@ -157,3 +158,28 @@ panel the drag reaches only `synthlib_panel_ui_pointer()`, which stored the poin
 bar did not follow and only the wheel scrolled (owner, in the x0x preset browser). It now hands the point to
 whichever browser is dragging. The panel view also leaves a press on an open pop-up out of its file drag (§14 of
 `synthlibPanelView.m.md`), so a drag on the browser over the SEQ tab's DRAG MIDI cannot start one.
+
+## 21. Cards (2026-12-22)
+`cards` in the descriptor gives a product the AllAlike look: each section on a card of its own, all on one grid.
+- **The grid.** The width between the margins (13 either side) holds as many whole columns as `controlWidth` allows, and
+  the columns share what is left, so a control stands under the one above it whatever sections they are in. Sections
+  meet without a gap; a card stands 3 inside its columns, which leaves 6 between cards both ways. The last card of a row
+  runs to the right edge.
+- **Text is centred** over and under its dial, and in its button. A button stands clear of its column's edges.
+- **The divider** under a title is in the section's colour, grey where the section is unavailable. A title too long for a
+  narrow card is drawn smaller.
+- **A section with no title carries on the card before it:** under it, in its own columns, one heading shorter. Where it
+  has no room there it takes a card of its own.
+- **List buttons** in a section of one or two controls take up to two columns, as `fitChoices` does everywhere; widths are
+  whole halves of a column.
+- **Tabs** share the width, all as wide as each other where the longest title allows, else each padded alike.
+  `tabsAsTitled` keeps them as wide as their titles, for a product that draws beside them (a second preset row).
+- **What a product draws itself** (a step grid, a pad) goes on `synthlib_panel_ui_draw_card()`, first. A Custom control's
+  column is given to its hooks already inset. An area inside a row can be a titled section of Gap controls.
+A row is 101 high, so four rows under one row of tabs need a canvas of about 500, five under two rows 612.
+Off, nothing changes: a product that does not ask for it draws as before.
+
+## 22. After a list's pick (2026-12-22)
+`chose` is called once a player has picked an entry from a list control, after the edit has gone to the host: for a list
+whose entries bring settings of their own (an effect's algorithm and its decay), which must not be sent when a preset or
+the host's automation moves the same parameter.

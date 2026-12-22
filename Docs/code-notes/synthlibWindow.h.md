@@ -80,5 +80,5 @@ The pointer's shape over the app's window: the arrow, or a left-right or up-down
 drags. The app sets it from its cursor-position handler, from the same tests its press handler uses, so the shape
 always says what a press there would do. The resize shapes are made once, on first use, and the call does nothing
 when the shape is already the one shown, so it is cheap to call on every move. The arrow is GLFW's default cursor
-(NULL). First user: Emma's session view (2026-12-19).
+(NULL). First used 2026-12-19.
 

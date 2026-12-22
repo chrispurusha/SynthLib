@@ -168,7 +168,7 @@ void set_x_scroll_percent(double percent);
 void set_y_scroll_percent(double percent);
 double get_x_scroll_percent(void);
 double get_y_scroll_percent(void);
-void set_zoom_factor(double zoomFactor, tCoord mouseCoord);
+void set_zoom_factor(double zoomFactor, tCoord mouseCoord);   // the current pane's, as get_zoom_factor() is
 //void set_x_end_max(double xEndMax);
 //void set_y_end_max(double yEndMax);
 //double get_x_end_max(void);
@@ -196,6 +196,10 @@ tRectangle render_dial(tArea area, tRectangle rectangle, uint32_t value, uint32_
 tRectangle render_dial_with_text(tArea area, tRectangle rectangle, const char * label, const char * buff, double labelH, uint32_t value, uint32_t range, uint32_t morphRange, tRgb colour);
 // Draw a dial without its name and value rows - for a caller that places that text itself, and puts it back
 void set_dial_text_hidden(bool hidden);
+void set_widget_text_centred(bool centred);   // utilsGraphics.c notes §50 - the module area only; off unless asked for
+// The next button's face is grown about its centre: by this much on every side, and to at least minWidth across
+void grow_next_button(double minWidth, double by);
+bool widget_text_centred(void);
 
 // notes §14
 tRectangle list_scrollbar_thumb_rect(tRectangle listRect, int32_t totalRows, int32_t visibleRows, double scrollOffset);

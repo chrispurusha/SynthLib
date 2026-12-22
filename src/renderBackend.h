@@ -44,7 +44,7 @@ typedef struct {
 // How a texture is sampled. Declared here, above the backend table that names it — see the
 // Textures section below for why there is a choice at all.
 typedef enum {
-    eTextureNearest = 0,   // one texel per pixel — the glyph atlas at normal sizes, and the LCD
+    eTextureNearest = 0,   // one texel per pixel — the glyph atlas at large sizes, and the LCD
     eTextureLinear  = 1,   // sampled at a scale that is not 1:1 — the supersampled small-text atlas
 } tTextureFilter;
 

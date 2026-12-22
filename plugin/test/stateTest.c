@@ -206,6 +206,26 @@ int main(void) {
     }
     synthlib_params_free(&store);
 
+    // THE WRAPPER'S BYPASS: after the plug-in's own, whose ids and indices stay as they were
+    desc.params      = gTable;
+    desc.numParams   = 4;
+    desc.wantsBypass = true;
+    assert(synthlib_params_init(&store, &desc, NULL));
+    assert((store.count == 5) && !store.identity);
+    assert((synthlib_params_index(&store, 3) == 3) && (synthlib_params_index(&store, 4) == -1));
+    assert(synthlib_params_index(&store, SYNTHLIB_BYPASS_PARAM_ID) == 4);
+    {
+        tSynthLibParamDesc p;
+
+        assert(synthlib_param_describe(&desc, NULL, 4, &p) && (p.id == SYNTHLIB_BYPASS_PARAM_ID) && (p.flags == SYNTHLIB_PARAM_BYPASS));
+        assert(!synthlib_param_describe(&desc, NULL, 5, &p) && synthlib_param_is_wrapper(p.id | SYNTHLIB_BYPASS_PARAM_ID));
+    }
+    assert(synthlib_params_set(&store, SYNTHLIB_BYPASS_PARAM_ID, 1.0));
+    wrote = synthlib_state_write(&desc, NULL, &store, buf, sizeof(buf));
+    assert(synthlib_state_read(&store, buf, wrote, vals, 8, &n, &pd, &pl));
+    assert((n == 4) && (vals[3].id == SYNTHLIB_BYPASS_PARAM_ID) && (vals[3].value == 1.0));
+    synthlib_params_free(&store);
+
     printf("state tests passed\n");
     return 0;
 }

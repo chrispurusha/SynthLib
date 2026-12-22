@@ -65,7 +65,10 @@ typedef enum {
 // THE HOST'S BYPASS (one per plug-in, two steps, 1 = bypassed): VST3 kIsBypass, so a host's own bypass button
 // drives it and the plug-in, not the host, decides what bypassed sounds like. The plug-in acts on it in process().
 // An Audio Unit host bypasses through kAudioUnitProperty_BypassEffect instead, which the wrapper handles itself.
+// Rather than its own, a plug-in may take the wrapper's - see wantsBypass.
 #define SYNTHLIB_PARAM_BYPASS       (1u << 5)
+// notes §31: the wrapper's own bypass, never handed to a callback
+#define SYNTHLIB_BYPASS_PARAM_ID    (0x42595053u)
 // SETTING IT MOVES OTHER PARAMETERS, a macro knob: an Audio Unit has to say so (kAudioUnitParameterFlag_IsGlobalMeta).
 #define SYNTHLIB_PARAM_META         (1u << 6)
 
@@ -325,6 +328,10 @@ struct tSynthLibPluginDesc {
     // IProcessContextRequirements, which is how a host knows it need not fill in a ProcessContext
     // nobody reads; an Audio Unit installs its HostCallbacks on the strength of it.
     bool wantsTransport;
+
+    // notes §31: the wrapper adds a Bypass parameter for the hosts with a bypass button, and does the work: a short
+    // fade to the input (an effect) or silence (an instrument), then process() is not called until it comes back.
+    bool wantsBypass;
 
     // notes §23
     bool controllerAppliesParams;

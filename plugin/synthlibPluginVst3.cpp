@@ -42,6 +42,7 @@
 #include "pluginterfaces/vst/ivstprocesscontext.h"
 
 #include "synthlibFpu.h"
+#include "synthlibOnOff.h"
 #include "synthlibPlugin.h"
 #include "synthlibUndo.h"
 #include "synthlibPluginState.h"
@@ -272,6 +273,7 @@ public:
         }
         inst = nullptr;
         synthlib_params_free(&params);
+        synthlib_on_off_free(&onOff);
 
         if (hostApp != nullptr) {
             hostApp->release();
@@ -528,7 +530,8 @@ public:
         synthlib_log_line("vst3 setActive(%d)\n", (int)state);   // notes §14
 
         if (state != 0) {
-            fadeIn = 0;
+            synthlib_on_off_prepare(&onOff, sampleRate, (desc->wantsBypass && !desc->isInstrument && (desc->numInputs > 0u)) ? desc->inputs[0].channels : 0u,
+                                    getLatencySamples(), maxFrames);
         }
 
         if (desc->cb.setActive != nullptr) {
@@ -611,6 +614,8 @@ public:
 
     tresult PLUGIN_API setupProcessing(ProcessSetup & setup) SMTG_OVERRIDE {
         sampleRate = setup.sampleRate;
+        maxFrames  = (setup.maxSamplesPerBlock > 0) ? (uint32_t)setup.maxSamplesPerBlock : 0u;
+        offline    = (setup.processMode == kOffline);
 
         if (inst == nullptr) {
             return kResultOk;
@@ -638,7 +643,7 @@ public:
         synthlib_log_line("vst3 setProcessing(%d)\n", (int)state);   // notes §14
 
         if (state != 0) {
-            fadeIn = 0;
+            synthlib_on_off_resume(&onOff);
         }
 
         if (desc->cb.setProcessing != nullptr) {
@@ -670,11 +675,16 @@ public:
         // FIRST, so every parameter change and note below lands in a block the plug-in already knows
         // the position of. numSamples may be 0 here: a host flushing parameter changes while stopped
         // calls process() with no audio at all.
+        bool off = desc->wantsBypass && onOff.settled && (onOff.wet <= 0.0f);   // notes §16: bypassed, and faded out
+
         if (desc->cb.blockBegin != nullptr) {
-            desc->cb.blockBegin(inst, (data.numSamples > 0) ? (uint32_t)data.numSamples : 0u, &transport);
+            desc->cb.blockBegin(inst, ((data.numSamples > 0) && !off) ? (uint32_t)data.numSamples : 0u, &transport);
         }
-        apply_automation(data);
-        apply_events(data);
+        apply_automation(data, off);
+
+        if (!off) {
+            apply_events(data);
+        }
 
         if ((data.numSamples <= 0) || (desc->cb.process == nullptr)) {
             return kResultOk;
@@ -721,8 +731,26 @@ public:
                 data.outputs[b].silenceFlags = 0;
             }
         }
-        desc->cb.process(inst, in, numIn, (numOut > 0u) ? outs : nullptr, numOut, (uint32_t)data.numSamples, &transport);
-        resume_fade(outs, numOut, (uint32_t)data.numSamples);
+        uint32_t frames   = (uint32_t)data.numSamples;
+        bool     bypassed = desc->wantsBypass && (synthlib_params_get(&params, SYNTHLIB_BYPASS_PARAM_ID) >= 0.5);
+
+        look_for_pause(data);
+
+        // off as the block began: it was given no events, so it is not run before the next one
+        bool     runs     = synthlib_on_off_runs(&onOff, bypassed || off, in, numIn, frames);
+
+        if (runs) {
+            desc->cb.process(inst, synthlib_on_off_input(&onOff, bypassed, in, numIn, frames), numIn, (numOut > 0u) ? outs : nullptr, numOut, frames, &transport);
+        }
+
+        if (synthlib_on_off_apply(&onOff, bypassed || off, runs, (numOut > 0u) ? outs : nullptr, numOut, (numOut > 0u) ? desc->outputs[0].channels : 0u, frames,
+                                  desc->wantsBypass ? getLatencySamples() : 0u)) {
+            synthlib_plugin_silence(desc, inst);   // notes §16: nothing left sounding for the way back
+        }
+
+        if (off && !bypassed) {
+            onOff.wet = 0.5f / (float)(SYNTHLIB_ON_OFF_FADE * sampleRate);   // the next block runs, fading in from nothing
+        }
         silence_flags(data);
         return kResultOk;
     }
@@ -804,36 +832,14 @@ private:
     }
 
     // notes §14: calls that stop for a while and start again (a host switching the plug-in off and on
-    // stops calling process(), with no word) come back from 0 over FADE_SECONDS rather than with a click
-    static constexpr double FADE_SECONDS = 0.01;
+    // stops calling process(), with no word) come back from 0 rather than with a click
+    void look_for_pause(const ProcessData & data) {
+        double                 now     = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        const ProcessContext * ctx     = data.processContext;
+        bool                   playing = (ctx != nullptr) && ((ctx->state & ProcessContext::kPlaying) != 0);
 
-    void resume_fade(float * const * outs, uint32_t numOut, uint32_t frames) {
-        auto   now     = std::chrono::steady_clock::now();
-        double since   = std::chrono::duration<double>(now - lastCall).count();
-        double block   = (double)frames / sampleRate;
-        bool   resumed = (callCount > 0) && (since > ((4.0 * block > 0.05) ? 4.0 * block : 0.05));
-
-        lastCall = now;
-        callCount++;
-
-        if (resumed) {
-            synthlib_log_line("vst3 process() again after %.3f s: fading in\n", since);
-            fadeIn = 0;
-        }
-        uint32_t length = (uint32_t)(FADE_SECONDS * sampleRate);
-
-        if ((outs == nullptr) || (fadeIn >= length)) {
-            return;
-        }
-
-        for (uint32_t i = 0; (i < frames) && (fadeIn < length); i++, fadeIn++) {
-            float g = (float)fadeIn / (float)length;
-
-            for (uint32_t c = 0; c < numOut; c++) {
-                if (outs[c] != nullptr) {
-                    outs[c][i] *= g;
-                }
-            }
+        if (synthlib_on_off_called(&onOff, now, (uint32_t)data.numSamples, offline, playing, playing ? (double)ctx->projectTimeSamples : 0.0)) {
+            synthlib_log_line("vst3 process() again after a pause: fading in\n");
         }
     }
 
@@ -855,7 +861,7 @@ private:
         }
     }
 
-    void apply_automation(ProcessData & data) {
+    void apply_automation(ProcessData & data, bool off) {
         if (data.inputParameterChanges == nullptr) {
             return;
         }
@@ -876,7 +882,7 @@ private:
 
             // WITHOUT paramPoints() ONLY THE LAST POINT IS TAKEN: an engine with no notion of a
             // parameter moving within a block would only be handed a resolution it cannot use.
-            if (desc->cb.paramPoints == nullptr) {
+            if ((desc->cb.paramPoints == nullptr) || off || synthlib_param_is_wrapper(id)) {
                 int32      offset = 0;
                 ParamValue value  = 0.0;
 
@@ -964,7 +970,7 @@ private:
             return;
         }
 
-        if ((inst != nullptr) && (desc->cb.setParam != nullptr)) {
+        if ((inst != nullptr) && (desc->cb.setParam != nullptr) && !synthlib_param_is_wrapper(id)) {
             desc->cb.setParam(inst, id, clamped);
         }
     }
@@ -1005,7 +1011,9 @@ private:
         // saved any. Without this the stored copy goes on reporting defaults the plug-in is not at.
         if ((inst != nullptr) && (desc->cb.getParam != nullptr)) {
             for (uint32_t i = 0; i < params.count; i++) {
-                synthlib_params_set(&params, params.ids[i], desc->cb.getParam(inst, params.ids[i]));
+                if (!synthlib_param_is_wrapper(params.ids[i])) {
+                    synthlib_params_set(&params, params.ids[i], desc->cb.getParam(inst, params.ids[i]));
+                }
             }
         }
         synthlib_params_arm_pickup(&params, desc, inst);   // state notes §7: the wheel where it was, until it is moved there
@@ -1017,9 +1025,9 @@ private:
     int64                       serial = 0;
     tSynthLibParamStore         params;
     double                      sampleRate;
-    std::chrono::steady_clock::time_point lastCall;     // notes §14
-    uint64_t                    callCount = 0;
-    uint32_t                    fadeIn    = 0;          // samples into the fade, from 0
+    uint32_t                    maxFrames  = 0;
+    bool                        offline    = false;
+    tSynthLibOnOff              onOff      = {};        // notes §14, §16
     std::atomic<uint32_t>       activeIn{0};            // a bit per input bus the host has activated
     IConnectionPoint *          peer    = nullptr;
     IHostApplication *          hostApp = nullptr;
@@ -1387,7 +1395,7 @@ public:
         // AND STRAIGHT INTO THE INSTANCE TOO, for a plug-in that asked - see controllerAppliesParams.
         // With a host that routes properly this is the same value the processor is about to be given
         // anyway; with one that does not, it is the only way a move on the host's own panel is heard.
-        if ((desc->controllerAppliesParams == true) && (desc->cb.setParam != nullptr)) {
+        if ((desc->controllerAppliesParams == true) && (desc->cb.setParam != nullptr) && !synthlib_param_is_wrapper((uint32_t)id)) {
             void * inst = instance();
 
             if (inst != nullptr) {

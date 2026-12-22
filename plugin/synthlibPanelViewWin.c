@@ -576,14 +576,17 @@ static LRESULT CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
 
         case WM_KEYDOWN:
         case WM_SYSKEYDOWN: {
-            int key = glfw_key_for_vk(wParam);
+            int          key    = glfw_key_for_vk(wParam);
+            // A letter with Ctrl comes as a control code in WM_CHAR, which is dropped there. AltGr is Ctrl and Alt
+            bool         ctrl   = ((GetKeyState(VK_CONTROL) & 0x8000) != 0) && ((GetKeyState(VK_MENU) & 0x8000) == 0);
+            unsigned int letter = (ctrl && (wParam >= 'A') && (wParam <= 'Z')) ? ((unsigned int)wParam | 0x20u) : 0u;
 
             push_modifiers();
 
-            if ((w->panel->key != NULL) && (key != KEY_UNKNOWN)) {
+            if ((w->panel->key != NULL) && ((key != KEY_UNKNOWN) || (letter != 0u))) {
                 sync(w);
 
-                if (w->panel->key(w->user, key, 0u, (lParam & (1L << 30)) != 0)) {
+                if (w->panel->key(w->user, key, letter, (lParam & (1L << 30)) != 0)) {
                     redraw(w);
                     return 0;
                 }

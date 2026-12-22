@@ -147,9 +147,18 @@ back: the engine resumes from where it was frozen. When process() comes again af
 logged (`synthlibLog`). And a bus whose block is all zeros sets its silenceFlags, which lets a host skip work
 downstream; it cost one comparison per sample.
 
+The fade itself moved to synthlibOnOff.h on 2026-12-22, shared with the Audio Unit; its notes §1 say what counts as a
+pause and what is not faded.
+
 ## 15. IProcessContextRequirements for every plug-in (2026-12-20)
 
 Steinberg's validator fails a plug-in without the interface ("mandatory since VST SDK 3.7"). It used to be claimed
 only by a plug-in with wantsTransport; now every one claims it, and one without wantsTransport returns 0 - it needs
 nothing - which still lets a host skip filling a context nobody reads. A plug-in that does read the transport must
 set wantsTransport: without it the Audio Unit wrapper never asks the host for tempo or play state at all.
+
+## 16. Bypassed by the host (2026-12-22)
+`wantsBypass` (synthlibPlugin.h notes §31) shows as a parameter with kIsBypass. Once it has faded out, a block brings
+no events and parameters go through `setParam` rather than `paramPoints`, since no block will use the points. The
+block in which the bypass is lifted was begun that way, so the plug-in runs from the next one: one block late, and
+faded in. The output buses then say they are silent, through the same silenceFlags as any other block of zeros.

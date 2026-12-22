@@ -179,3 +179,16 @@ what the converted ones (§11) lost:
   stays shut. E4B and SFZ presets have none yet.
 - `E5LF` holds a rate in hertz and a shape from Emulator X's own list (numbers up to 25, past the E4's); not read,
   as no reference maps the shapes.
+
+## 14. How an EOS voice starts, its morph settings, and a preset's effects (2026-12-22)
+Offsets in an E4B voice's header: the voice's delay in ms 0x1a (u16), sample start 0x1e (u16, 0..127), glide rate 0x23,
+Non-Transpose 0x24, solo mode 0x25, chorus width 0x27 (-128..0), amount 0x28, delay 0x2a (-32..32), and the six
+settings of a morphing filter 0x3e. Three windows of four bytes - low, fade in, fade out, high - stand at 0x0c: keys,
+velocities, and one moved by a cord. A zone begins with a key and a velocity window of the same form; `start.key[0]` is
+the voice's, `[1]` the zone's.
+
+In the preset's header: the initial MIDI A..D at 0x36, into `controller`; then effect A at 0x3a (algorithm, decay, HF
+damping, B into A, four sends in percent) and B at 0x42 (algorithm, feedback, LFO rate, delay in 5 ms steps, four
+sends). Algorithm 0 is Master: the instrument's own setting, which the bank does not hold. Other formats leave all of
+this at 0, windows included, which a player takes as unused. An Emulator X voice's morph
+settings are not read either and stand at 64, which is flat.

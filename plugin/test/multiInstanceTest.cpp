@@ -10,6 +10,7 @@
 #include <map>
 #include <string>
 
+#include "pluginterfaces/base/ibstream.h"
 #include "pluginterfaces/base/funknown.h"
 #include "pluginterfaces/base/ipluginbase.h"
 #include "pluginterfaces/vst/ivstcomponent.h"
@@ -60,10 +61,13 @@ static void fake_set(void * inst, uint32_t id, double v) {
 static double fake_get(void * inst, uint32_t id) { return (id < 2) ? ((Fake *)inst)->values[id] : 0.0; }
 static uint32_t fake_latency(void * inst) { return (uint32_t)(((Fake *)inst)->tag * 100); }
 static float gLevel = 1.0f;   // what the fake renders: a constant
+static int      gProcessCalls = 0, gResets = 0;
+static void fake_reset(void *) { gResets++; }
 static uint32_t gHeardCount = 0;       // what it was fed: how many channels, and which were there
 static uint32_t gHeard      = 0;
 static void fake_process(void *, const float * const * in, uint32_t numIn, float ** out, uint32_t numOut, uint32_t frames,
                          const tSynthLibTransport *) {
+    gProcessCalls++;
     gHeardCount = (in != nullptr) ? numIn : 0;
     gHeard      = 0;
     for (uint32_t c = 0; c < gHeardCount; c++) { gHeard |= (in[c] != nullptr) ? (1u << c) : 0u; }
@@ -96,12 +100,13 @@ static tSynthLibPluginDesc make_desc(void) {
     d.inputs = gIn; d.numInputs = 3;
     d.wantsMidiIn = true;
     d.controllerAppliesParams = true;
+    d.wantsBypass = true;
     d.vst3ProcessorUid = gProc; d.vst3ControllerUid = gCtrl;
     d.params = gParams; d.numParams = 2;
     d.cb.create = fake_create; d.cb.destroy = fake_destroy;
     d.cb.setParam = fake_set; d.cb.getParam = fake_get;
     d.cb.latencySamples = fake_latency; d.cb.message = fake_message;
-    d.cb.process = fake_process;
+    d.cb.process = fake_process; d.cb.reset = fake_reset;
     return d;
 }
 static const tSynthLibPluginDesc gDesc = make_desc();
@@ -119,6 +124,37 @@ SYNTHLIB_PLUGIN_REGISTER(test_variants, "synthlib-test")
 extern "C" IPluginFactory * PLUGIN_API GetPluginFactory(void);
 
 // ---- a minimal host ----------------------------------------------------------------------------
+
+class BytesStream : public IBStream {
+public:
+    explicit BytesStream(const std::vector<uint8_t> & b) : bytes(b) {}
+    std::vector<uint8_t> bytes;
+    size_t               at = 0;
+    tresult PLUGIN_API queryInterface(const TUID, void ** o) override { *o = nullptr; return kNoInterface; }
+    uint32 PLUGIN_API addRef(void) override { return 1; }
+    uint32 PLUGIN_API release(void) override { return 1; }
+    tresult PLUGIN_API read(void * to, int32 want, int32 * got) override {
+        size_t n = (bytes.size() - at < (size_t)want) ? (bytes.size() - at) : (size_t)want;
+        memcpy(to, bytes.data() + at, n);
+        at += n;
+        if (got != nullptr) { *got = (int32)n; }
+        return kResultOk;
+    }
+    tresult PLUGIN_API write(void *, int32, int32 *) override { return kResultFalse; }
+    tresult PLUGIN_API seek(int64 pos, int32, int64 *) override { at = (size_t)pos; return kResultOk; }
+    tresult PLUGIN_API tell(int64 * pos) override { *pos = (int64)at; return kResultOk; }
+};
+
+// a saved project's bytes with the bypass in them and nothing else
+static std::vector<uint8_t> bypass_state(double value) {
+    std::vector<uint8_t> b(24, 0);
+    uint32_t             one = 1, id = SYNTHLIB_BYPASS_PARAM_ID;
+    memcpy(&b[0], "SLP2", 4);
+    memcpy(&b[4], &one, 4);
+    memcpy(&b[8], &id, 4);
+    memcpy(&b[12], &value, 8);
+    return b;
+}
 
 class Attributes : public IAttributeList {
 public:
@@ -343,6 +379,10 @@ int main(void) {
     data.processMode = kRealtime; data.symbolicSampleSize = kSample32; data.numSamples = 512;
     data.numOutputs = 1; data.outputs = &bus;
     audio->process(data);
+    check("the first block of all is untouched", (left[0] == 1.0f) && (left[511] == 1.0f));
+    audio->setProcessing(false);
+    audio->setProcessing(true);
+    audio->process(data);
     check("the first block after setProcessing fades in from 0", (left[0] == 0.0f) && (left[479] < 1.0f) && (left[480] == 1.0f));
     audio->process(data);
     check("the next is untouched", (left[0] == 1.0f) && (right[511] == 1.0f));
@@ -379,6 +419,28 @@ int main(void) {
     data.numInputs = 2;
     audio->process(data);
     check("a host that offers two of them", (gHeardCount == 5) && (gHeard == 0x7));
+
+    printf("bypassed by the host\n");   // synthlibPluginVst3.cpp notes §16
+    gLevel = 1.0f;
+    check("the wrapper's own parameter comes last", p3.ctrl->getParameterCount() == 3);
+    ParameterInfo info = {};
+    p3.ctrl->getParameterInfo(2, info);
+    check("... and says what it is", (info.id == SYNTHLIB_BYPASS_PARAM_ID) && ((info.flags & ParameterInfo::kIsBypass) != 0) && (info.stepCount == 1));
+    audio->process(data);
+    BytesStream on(bypass_state(1.0)), out(bypass_state(0.0));
+    int         resets = gResets;
+    int         sets  = gCreated[gCreatedCount - 1]->sets, calls = gProcessCalls;
+    p3.proc->setState(&on);
+    check("the plug-in is not told", gCreated[gCreatedCount - 1]->sets == sets);
+    audio->process(data);
+    check("it fades out", (left[0] > 0.99f) && (fabsf(left[240] - 0.5f) < 0.01f) && (left[511] == 0.0f) && (gResets == resets + 1));
+    calls = gProcessCalls;
+    audio->process(data);
+    check("then is not run, and says it is silent", (gProcessCalls == calls) && (left[0] == 0.0f) && (bus.silenceFlags == 3));
+    p3.proc->setState(&out);
+    audio->process(data);
+    audio->process(data);
+    check("and fades back in", (gProcessCalls == calls + 1) && (left[0] < 0.01f) && (left[511] == 1.0f));
 
     audio->setProcessing(false);
     p3.proc->setActive(false);

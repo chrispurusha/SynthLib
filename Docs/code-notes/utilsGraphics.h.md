@@ -125,11 +125,9 @@ canvas that came before it — the structure exists so the Patch Window Split Ba
 Voice Area and the FX Area at once (see G2-Edit's todo.md) without every drawing call having to
 learn which half it is drawing into.
 
-A pane owns its SCROLL POSITION and its slice of the canvas band. It does NOT own the zoom:
-gZoomFactor stays global, so both panes always draw at the same scale. That is deliberate —
-matched scale is what makes two areas comparable side by side, and it keeps scale() a plain
-global multiply for the many callers that have no idea panes exist. Promoting zoom into the pane
-later is a contained change if it turns out to be wanted.
+A pane owns its SCROLL POSITION, its ZOOM (since 2026-12-22; one zoom served every pane before) and its slice of the canvas
+band. `set_zoom_factor()`, `get_zoom_factor()` and `scale()` act on the current pane, so code that measures something on the
+canvas must have its pane set first.
 
 The rendering transform reads the CURRENT pane, in the same "mode rather than argument" style
 that set_param_render_area() already uses for the parameter renderers: draw one pane's worth of
@@ -195,6 +193,6 @@ Marks the next button drawn as held down, which Shaded Look draws pressed in (ut
 A clip rectangle for any caller, in window units (as `mainArea` draws), where `module_pane_clip_begin()` clips only
 to a module pane. Both flush what is queued first, so nothing drawn before the clip is cut by it and nothing inside
 it escapes when it ends. It leaves the click regions alone: it clips drawing only. Not nested: `render_clip_end()`
-turns clipping off. First user: Emma's session grid, whose last row shows in part so the mixer's top edge can follow
+turns clipping off. First used by a grid whose last row shows in part, so the mixer's top edge can follow
 the mouse (2026-12-19).
 

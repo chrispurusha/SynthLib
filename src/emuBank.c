@@ -391,6 +391,7 @@ static void walk(tWalk * w, const uint8_t * d, uint32_t from, uint32_t to) {
                 .type    = type,
                 .freq    = none ? 255u : (uint8_t)lround(exb_cutoff(type, read_f32_be(body + E5FL_CUTOFF))),
                 .q       = (uint8_t)lround(fmax(0.0, fmin(127.0, q))),
+                .morph   = {64, 64, 64, 64, 64, 64},   // notes §14: not read, so flat
             };
         } else if (!w->inVoice && (memcmp(d + p, "E5IC", 4) == 0) && (n >= (E5_VERSION_BYTES + EMU_CONTROLLERS))) {
             for (int c = 0; c < EMU_CONTROLLERS; c++) {   // notes §13: 0xFF none
@@ -486,35 +487,45 @@ static void preset_name(const uint8_t * body, uint32_t length, uint32_t number, 
 
 // ---- E-mu EOS banks (.E4B) - notes §8 -------------------------------------------------------------------------
 
-#define E4_PRESET_VOICES       (0x12)  // in an E4P1 body, after its 2-byte index
-#define E4_PRESET_HEADER       (0x52)
-#define E4_VOICE_HEADER        (0x11c)
-#define E4_ZONE_BYTES          (22)
-#define E4_VOICE_KEYS          (0x0c)  // low at +0, high at +3; velocities at 0x10 and 0x13
-#define E4_VOICE_TRANSPOSE     (0x20)  // then coarse tune, then fine tune
-#define E4_VOICE_AMP_ENV       (0x6c)  // six stages of a rate and a level, bytes
-#define E4_VOICE_FILTER        (0x38)  // notes §10: type, then a spare byte, frequency, Q
-#define E4_VOICE_FILTER_ENV    (0x7a)  // notes §10: as the amplifier's, the levels signed
-#define E4_VOICE_AUX_ENV       (0x88)  // notes §10: as the filter envelope
-#define E4_VOICE_LAGS          (0xa5)  // notes §10: lag 0, a spare byte, lag 1
-#define E4_VOICE_LFO1          (0x96)  // notes §10: rate, shape, delay, variation, free-run; LFO 2 at 0x9e
-#define E4_VOICE_LFO2          (0x9e)
-#define E4_VOICE_CORDS         (0xbc)  // notes §10: 18 of source, destination, amount and a spare byte
-#define E4_ZONE_SAMPLE         (0x08)
-#define E4_ZONE_FINE           (0x0a)  // 1/64 semitone, big-endian signed
-#define E4_ZONE_ROOT           (0x0c)
-#define E4_ZONE_VOLUME         (0x0d)  // then pan
-#define E4_VOICE_VOLUME        (0x34)  // then pan
-#define E4_SAMPLE_START_L      (0x14)  // little-endian byte offsets from the sample's name: start L and R, end L and R,
-#define E4_SAMPLE_LOOP_L       (0x24)  // loop start L and R, loop end L and R
-#define E4_SAMPLE_RATE         (0x34)
-#define E4_SAMPLE_PITCH        (0x38)  // the sample's pitch word, 1/64 semitone; untuned: trunc(768 log2(rate / 44053))
-#define E4_SAMPLE_FLAGS        (0x3a)
-#define E4_FLAG_LOOP           (0x0001)
-#define E4_FLAG_LEFT           (0x0020)
-#define E4_FLAG_RIGHT          (0x0040)
-#define E4_PITCH_REFERENCE     (44053.0)
-#define E4_RATE_SCALE          (254.0) // notes §8: a rate handed on as Emulator X stores it, 0.5 for 127
+#define E4_PRESET_VOICES         (0x12) // in an E4P1 body, after its 2-byte index
+#define E4_PRESET_HEADER         (0x52)
+#define E4_VOICE_HEADER          (0x11c)
+#define E4_ZONE_BYTES            (22)
+#define E4_VOICE_KEYS            (0x0c) // low at +0, high at +3; velocities at 0x10 and 0x13
+#define E4_VOICE_TRANSPOSE       (0x20) // then coarse tune, then fine tune
+#define E4_VOICE_AMP_ENV         (0x6c) // six stages of a rate and a level, bytes
+#define E4_VOICE_FILTER          (0x38) // notes §10: type, then a spare byte, frequency, Q
+#define E4_VOICE_FILTER_ENV      (0x7a) // notes §10: as the amplifier's, the levels signed
+#define E4_VOICE_AUX_ENV         (0x88) // notes §10: as the filter envelope
+#define E4_VOICE_LAGS            (0xa5) // notes §10: lag 0, a spare byte, lag 1
+#define E4_VOICE_LFO1            (0x96) // notes §10: rate, shape, delay, variation, free-run; LFO 2 at 0x9e
+#define E4_VOICE_LFO2            (0x9e)
+#define E4_VOICE_CORDS           (0xbc) // notes §10: 18 of source, destination, amount and a spare byte
+#define E4_VOICE_DELAY           (0x1a) // notes §14, to E4_PRESET_EFFECTS
+#define E4_VOICE_OFFSET          (0x1e)
+#define E4_VOICE_GLIDE           (0x23)
+#define E4_VOICE_FIXED           (0x24)
+#define E4_VOICE_SOLO            (0x25)
+#define E4_VOICE_CHORUS          (0x27) // width, amount, a spare byte, delay
+#define E4_VOICE_MORPH           (0x3e)
+#define E4_PRESET_CONTROLLERS    (0x36)
+#define E4_CONTROLLERS           (4)
+#define E4_PRESET_EFFECTS        (0x3a)
+#define E4_ZONE_SAMPLE           (0x08)
+#define E4_ZONE_FINE             (0x0a) // 1/64 semitone, big-endian signed
+#define E4_ZONE_ROOT             (0x0c)
+#define E4_ZONE_VOLUME           (0x0d) // then pan
+#define E4_VOICE_VOLUME          (0x34) // then pan
+#define E4_SAMPLE_START_L        (0x14) // little-endian byte offsets from the sample's name: start L and R, end L and R,
+#define E4_SAMPLE_LOOP_L         (0x24) // loop start L and R, loop end L and R
+#define E4_SAMPLE_RATE           (0x34)
+#define E4_SAMPLE_PITCH          (0x38) // the sample's pitch word, 1/64 semitone; untuned: trunc(768 log2(rate / 44053))
+#define E4_SAMPLE_FLAGS          (0x3a)
+#define E4_FLAG_LOOP             (0x0001)
+#define E4_FLAG_LEFT             (0x0020)
+#define E4_FLAG_RIGHT            (0x0040)
+#define E4_PITCH_REFERENCE       (44053.0)
+#define E4_RATE_SCALE            (254.0) // notes §8: a rate handed on as Emulator X stores it, 0.5 for 127
 
 static uint16_t read_u16_be(const uint8_t * p) {
     return (uint16_t)(((uint32_t)p[0] << 8) | p[1]);
@@ -601,18 +612,63 @@ static int32_t clamp_i(int32_t v, int32_t lo, int32_t hi) {
     return (v < lo) ? lo : ((v > hi) ? hi : v);
 }
 
+static tEmuWindow e4_window(const uint8_t * b) {
+    return (tEmuWindow){
+        b[0], b[1], b[2], b[3]
+    };
+}
+
+// notes §14: how a voice starts and is doubled
+static tEmuVoiceStart e4_voice_start(const uint8_t * vh) {
+    return (tEmuVoiceStart){
+        .fixedPitch   = vh[E4_VOICE_FIXED] != 0u,
+        .solo         = vh[E4_VOICE_SOLO],
+        .delayMs      = (uint16_t)read_u16_be(vh + E4_VOICE_DELAY),
+        .startOffset  = vh[E4_VOICE_OFFSET + 1] & 0x7Fu,
+        .glideRate    = vh[E4_VOICE_GLIDE] & 0x7Fu,
+        .chorusAmount = vh[E4_VOICE_CHORUS + 1] & 0x7Fu,
+        .chorusWidth  = (int8_t)vh[E4_VOICE_CHORUS],
+        .chorusDelay  = (int8_t)vh[E4_VOICE_CHORUS + 3],
+        .key          = {e4_window(vh + E4_VOICE_KEYS)},
+        .velocity     = {e4_window(vh + E4_VOICE_KEYS + 4)},
+        .fade         = e4_window(vh + E4_VOICE_KEYS + 8),
+    };
+}
+
+// notes §14: the preset's two effects
+static void e4_effects(const uint8_t * body, tEmuEffects * out) {
+    const uint8_t * a = body + E4_PRESET_EFFECTS;
+    const uint8_t * b = a + 8;
+
+    *out = (tEmuEffects){
+        .algorithmA = a[0], .decay = a[1], .damp = a[2], .bIntoA = a[3], .sendA = {a[4], a[5], a[6], a[7]},
+        .algorithmB = b[0], .feedback = b[1], .rate = b[2], .delay = b[3], .sendB = {b[4], b[5], b[6], b[7]},
+    };
+}
+
 // notes §8: a preset's voices, each a header and its zones; a zone plays within its own and its voice's ranges
 static void e4_preset(tEmuBank * bank, const uint8_t * body, uint32_t length, tEmuPreset * out) {
     uint32_t voices = (length > E4_PRESET_VOICES + 2u) ? read_u16_be(body + E4_PRESET_VOICES) : 0u;
     uint32_t pos    = E4_PRESET_HEADER;
+
+    if (length >= E4_PRESET_HEADER) {
+        e4_effects(body, &out->effects);
+
+        for (int c = 0; c < E4_CONTROLLERS; c++) {   // notes §14: the initial MIDI A..D
+            out->controller[c] = (int8_t)body[E4_PRESET_CONTROLLERS + c];
+        }
+    }
 
     for (uint32_t v = 0; (v < voices) && (pos + E4_VOICE_HEADER <= length); v++) {
         const uint8_t * vh     = body + pos;
         uint32_t        size   = read_u16_be(vh);
         uint32_t        zones  = vh[2];
         tEmuEnvelope    amp = {.present = true}, filterEnv = {.present = true}, auxEnv = {.present = true};
-        tEmuFilter      filter = {true, vh[E4_VOICE_FILTER], vh[E4_VOICE_FILTER + 2], vh[E4_VOICE_FILTER + 3]};
+        tEmuFilter      filter = {true, vh[E4_VOICE_FILTER], vh[E4_VOICE_FILTER + 2], vh[E4_VOICE_FILTER + 3], {0}};
+        tEmuVoiceStart  start  = e4_voice_start(vh);
         tEmuCord        cord[EMU_CORDS];
+
+        memcpy(filter.morph, vh + E4_VOICE_MORPH, sizeof(filter.morph));
 
         for (int c = 0; c < EMU_CORDS; c++) {
             cord[c] = (tEmuCord){
@@ -647,22 +703,25 @@ static void e4_preset(tEmuBank * bank, const uint8_t * body, uint32_t length, tE
             }
             tEmuZone *         zone   = &out->zone[out->zoneCount++];
 
-            zone->sample    = sample;
-            zone->rootNote  = zb[E4_ZONE_ROOT];
-            zone->keyLow    = clamp_i(zb[0], vh[E4_VOICE_KEYS], 127);
-            zone->keyHigh   = clamp_i(zb[3], 0, vh[E4_VOICE_KEYS + 3]);
-            zone->velLow    = clamp_i(zb[4], vh[E4_VOICE_KEYS + 4], 127);
-            zone->velHigh   = clamp_i(zb[7], 0, vh[E4_VOICE_KEYS + 7]);
-            zone->voice     = v;
-            zone->tune      = tune + ((double)(int16_t)read_u16_be(zb + E4_ZONE_FINE) / 64.0);
-            zone->volume    = (double)(int8_t)vh[E4_VOICE_VOLUME] + (double)(int8_t)zb[E4_ZONE_VOLUME];  // notes §8: dB, the voice's and the zone's
-            zone->pan       = fmax(-1.0, fmin(1.0, ((double)(int8_t)vh[E4_VOICE_VOLUME + 1] + (double)(int8_t)zb[E4_ZONE_VOLUME + 1]) / 64.0));
-            zone->amp       = amp;
-            zone->filter    = filter;
-            zone->filterEnv = filterEnv;
-            zone->auxEnv    = auxEnv;
-            zone->lag[0]    = vh[E4_VOICE_LAGS];
-            zone->lag[1]    = vh[E4_VOICE_LAGS + 2];
+            zone->sample            = sample;
+            zone->rootNote          = zb[E4_ZONE_ROOT];
+            zone->keyLow            = clamp_i(zb[0], vh[E4_VOICE_KEYS], 127);
+            zone->keyHigh           = clamp_i(zb[3], 0, vh[E4_VOICE_KEYS + 3]);
+            zone->velLow            = clamp_i(zb[4], vh[E4_VOICE_KEYS + 4], 127);
+            zone->velHigh           = clamp_i(zb[7], 0, vh[E4_VOICE_KEYS + 7]);
+            zone->voice             = v;
+            zone->tune              = tune + ((double)(int16_t)read_u16_be(zb + E4_ZONE_FINE) / 64.0);
+            zone->volume            = (double)(int8_t)vh[E4_VOICE_VOLUME] + (double)(int8_t)zb[E4_ZONE_VOLUME]; // notes §8: dB, the voice's and the zone's
+            zone->pan               = fmax(-1.0, fmin(1.0, ((double)(int8_t)vh[E4_VOICE_VOLUME + 1] + (double)(int8_t)zb[E4_ZONE_VOLUME + 1]) / 64.0));
+            zone->amp               = amp;
+            zone->filter            = filter;
+            zone->filterEnv         = filterEnv;
+            zone->auxEnv            = auxEnv;
+            zone->lag[0]            = vh[E4_VOICE_LAGS];
+            zone->lag[1]            = vh[E4_VOICE_LAGS + 2];
+            zone->start             = start;
+            zone->start.key[1]      = e4_window(zb);
+            zone->start.velocity[1] = e4_window(zb + 4);
 
             for (int l = 0; l < 2; l++) {
                 const uint8_t * lb = vh + ((l == 0) ? E4_VOICE_LFO1 : E4_VOICE_LFO2);

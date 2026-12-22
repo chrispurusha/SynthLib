@@ -37,20 +37,23 @@ it stay on one canonical set of metrics (gCanonInfo, taken once at a reference s
 widths remain continuous and proportional and boxes fit exactly as before. Only the glyph
 images and their final pixel positions come from the sized atlas.
 
-## 3. `GLYPH_SUPERSAMPLE_BELOW_PX`
+## 3. `GLYPH_SUPERSAMPLE_BELOW_PX` and `GLYPH_FINE_ACROSS_MAX_PX`
 
-SMALL TEXT IS RASTERIZED BIG AND SCALED DOWN. Below this drawn height the 1:1 blit costs more
-than it buys: the atlas em is an INTEGER, and the glyph bitmaps that come out of it are integers
-too, so at an em of 6 one pixel of rounding is 17% of the text's height. Measured on a 1280x720
-display, the same button's text filled 0.385 of its box where the Retina build gives 0.526 — the
-14% CT could see. Rasterizing at twice the size and drawing at the true fractional height puts
-the quantisation back under a few percent, at the cost of softer stems, which is the better
-trade this small. Above the threshold nothing changes and the crisp 1:1 path is untouched.
+SMALL TEXT IS RASTERIZED FINER THAN IT IS DRAWN (2026-12-22). Up to 32 pixels high, four times as fine across; under 12, four
+times as fine both ways; above 32, one texel to a pixel.
 
-THE TRIGGER IS THE DRAWN HEIGHT, NOT THE DISPLAY. "Retina or not" is a proxy and a leaky one:
-gGlobalGuiScale runs continuously with the window size (0.69, 0.88 and 2.37 were all measured on
-one machine in one afternoon), so a zoomed-out canvas on a Retina display draws 6px text too and
-wants exactly the same treatment.
+Across, because letters land between pixels. Snapped to whole ones, the gaps between them differ by up to a pixel, which shows in a
+small word ("TiA like"). Down it stays at the drawn size from 12 pixels up, so the hinter's sharp tops and baselines are kept.
+
+Down too under 12 pixels, because a glyph's height there is a whole number of very few pixels: at 6, one pixel of rounding is 17% of
+the text's height. The glyphs are then drawn at the true fractional height.
+
+Each glyph is averaged over one drawn pixel when the atlas is made (`soften_glyph()`), with room left round it. One linear sample
+is then the letter's true coverage of that pixel, wherever it falls. Before this, twice the size was sampled with nothing averaged and
+no room, so thin strokes came and went with their position and the outermost ones were cut. No renderer needs mipmaps for it.
+
+THE TRIGGER IS THE DRAWN HEIGHT, NOT THE DISPLAY. gGlobalGuiScale runs continuously with the window's size, so a small window on a
+Retina display draws 6 pixel text too, and wants the same as a 1x display.
 
 ## 4. in `module_area_for_pane()`
 
@@ -178,17 +181,13 @@ alignment — the right trade at these sizes.
 
 ## 16. in `internal_render_text()`
 
-How much to shrink this atlas's bitmaps by when drawing them. 1.0 for a 1:1 atlas. For a
-supersampled one it is 1/factor, CORRECTED by the ratio between the height actually asked
-for and the integer the atlas was built for — which is what removes the last of the
-quantisation rather than merely reducing it.
+How much to shrink this atlas's bitmaps by when drawing them, across and down apart (§3); 1.0 for a 1:1 atlas. Where the atlas is finer
+down as well, both are corrected by the ratio between the height asked for and the whole number the atlas was built for.
 
 ## 17. in `internal_render_text()`
 
-Placement. In the 1:1 case the pen is snapped to a whole pixel so the glyph lands on
-exact texels — the crisp path, unchanged. In the supersampled case the bitmap is being
-scaled anyway, so snapping buys nothing and costs the even letter spacing that made the
-text look wrong in the first place: the position stays fractional.
+Placement. In a 1:1 atlas the pen is snapped to a whole pixel, so the glyph lands on exact texels. In a finer one the position stays
+fractional, which keeps the letter spacing even.
 
 ## 18. `render_backend_texture_create()`
 
@@ -453,3 +452,10 @@ The outline's points are floats; the band's limits came in as doubles. At a scal
 float (G2Alike's plug-in draws at 2.236) a corner on the band's own top edge rounded to just above the double and
 was dropped, the crossing test (in floats) found no crossing, and a square bar's fill lost its corners and drew
 nothing - the topbar's grey never reached the plug-in (2026-12-12). Both sides of the test are floats now.
+
+## 50. Centred widget text and larger buttons
+`set_widget_text_centred(true)` centres a dial's name and value over it instead of starting them at its left edge;
+`widget_text_centred()` lets a product place its own captions to match. Off unless a product asks.
+`grow_next_button(minWidth, by)` enlarges the next button's face by `by` on every side, and widens it further if that
+leaves it narrower than `minWidth`. The text keeps its size and place; the returned rectangle is the enlarged one, so
+the click area grows with it. One call, one button.

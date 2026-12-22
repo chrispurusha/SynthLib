@@ -366,3 +366,14 @@ For a canvas that copes with any height - G2Alike's, whose module area simply sh
 aspect is only the shape the editor opens at: the width is held to its limits, the height to at least the minimum
 width's height at that aspect, and nothing ties the two. A fixed panel (the AllAlikes) leaves it false and keeps §25.
 All three wrappers honour it: the VST3 views (macOS, Windows) in `checkSizeConstraint()`, the AU in its container.
+
+## 31. `wantsBypass` (2026-12-22)
+For hosts with a bypass button. The wrapper adds one parameter after the plug-in's own, "Bypass", and does the work
+itself: 10 ms to silence (an instrument) or to the input, as late as the plug-in's latency (an effect), then
+`process()` is not called until it comes back (synthlibOnOff notes). The parameter is saved with the project. It is
+never handed to `setParam`, `getParam`, `paramPoints` or `paramText`, and its id is far above any plug-in's own.
+- When the fade out ends the voices are silenced with `reset()`, or with `setActive(true)` where there is no
+  `reset()`: notes that end while it is bypassed are not delivered, so nothing may be left holding.
+- Parameters and `blockBegin()` (0 frames) still arrive while bypassed; notes do not.
+- A plug-in that decides for itself what bypassed sounds like declares its own `SYNTHLIB_PARAM_BYPASS` parameter
+  instead. Not both.

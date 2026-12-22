@@ -32,6 +32,8 @@
 #include <string.h>
 
 #include "synthlibFpu.h"
+#include "synthlibLog.h"
+#include "synthlibOnOff.h"
 #include "synthlibPlugin.h"
 #include "synthlibUndo.h"
 #include "synthlibPluginAu.h"
@@ -115,6 +117,7 @@ typedef struct {
     bool                offline;
     bool                bypassed;           // an effect's input handed straight through - see au_render()
     bool                initialized;
+    tSynthLibOnOff      onOff;              // notes §16: the fades of a bypass and of a host's pause
 
     tSynthLibParamStore params;
 
@@ -380,7 +383,7 @@ static void apply_param(tSynthLibAu * au, AudioUnitParameterID id, double normal
         return;
     }
 
-    if ((au->inst != NULL) && (d->cb.setParam != NULL)) {
+    if ((au->inst != NULL) && (d->cb.setParam != NULL) && !synthlib_param_is_wrapper((uint32_t)id)) {
         d->cb.setParam(au->inst, (uint32_t)id, clamped);
     }
 }
@@ -407,7 +410,9 @@ static void sync_from_plugin(tSynthLibAu * au) {
     }
 
     for (uint32_t i = 0; i < au->params.count; i++) {
-        synthlib_params_set(&au->params, au->params.ids[i], d->cb.getParam(au->inst, au->params.ids[i]));
+        if (!synthlib_param_is_wrapper(au->params.ids[i])) {
+            synthlib_params_set(&au->params, au->params.ids[i], d->cb.getParam(au->inst, au->params.ids[i]));
+        }
     }
 }
 
@@ -592,11 +597,16 @@ static bool is_global_only(AudioUnitPropertyID id) {
 
 // The parameters a host is shown: all of them but the hidden ones, which exist only to be delivered
 // to - a GenBridge pass-through arrives here as MIDI and is mapped by us, never set by a host.
+// notes §16: not the wrapper's Bypass - a host has kAudioUnitProperty_BypassEffect for that
+static bool is_visible(const tSynthLibAu * au, uint32_t index) {
+    return ((au->params.flags[index] & SYNTHLIB_PARAM_HIDDEN) == 0u) && !synthlib_param_is_wrapper(au->params.ids[index]);
+}
+
 static uint32_t visible_count(const tSynthLibAu * au) {
     uint32_t count = 0;
 
     for (uint32_t i = 0; i < au->params.count; i++) {
-        if ((au->params.flags[i] & SYNTHLIB_PARAM_HIDDEN) == 0u) {
+        if (is_visible(au, i)) {
             count++;
         }
     }
@@ -838,7 +848,7 @@ static OSStatus au_get_property(void * self, AudioUnitPropertyID id, AudioUnitSc
             uint32_t               n   = 0;
 
             for (uint32_t i = 0; i < au->params.count; i++) {
-                if ((au->params.flags[i] & SYNTHLIB_PARAM_HIDDEN) == 0u) {
+                if (is_visible(au, i)) {
                     ids[n++] = (AudioUnitParameterID)au->params.ids[i];
                 }
             }
@@ -1561,7 +1571,7 @@ static void deliver_points(tSynthLibAu * au, uint32_t id, const tSynthLibParamPo
     memcpy(points, given, count * sizeof(points[0]));
     count = synthlib_params_pick_up_points(&au->params, id, points, count);   // state notes §7: a controller waiting to be picked up
 
-    if ((count == 0u) || (synthlib_params_set(&au->params, id, points[count - 1].value) == false)) {
+    if ((count == 0u) || (synthlib_params_set(&au->params, id, points[count - 1].value) == false) || synthlib_param_is_wrapper(id)) {
         return;
     }
 
@@ -1883,14 +1893,22 @@ static void fill_transport(tSynthLibAu * au, const AudioTimeStamp * ts, tSynthLi
 
 // ONE BLOCK OF THE PLUG-IN into the channels given: the input pulled, then where the block is, what
 // happened in it, and the audio - the same order as the VST3 wrapper's process().
+static uint32_t latency_samples(const tSynthLibAu * au) {
+    return ((au->inst != NULL) && (au->desc->cb.latencySamples != NULL)) ? au->desc->cb.latencySamples(au->inst) : 0u;
+}
+
+static bool offline_render(const tSynthLibAu * au, const AudioUnitRenderActionFlags * flags) {
+    return au->offline || ((flags != NULL) && ((*flags & kAudioOfflineUnitRenderAction_Render) != 0u));
+}
+
 static void run_block(tSynthLibAu * au, AudioUnitRenderActionFlags * ioActionFlags, const AudioTimeStamp * inTimeStamp,
                       UInt32 inNumberFrames, float ** channels, uint32_t numChannels) {
-    const tSynthLibPluginDesc * d     = au->desc;
+    const tSynthLibPluginDesc * d        = au->desc;
     // A FAILED PULL IS NOT A FAILED RENDER. The plug-in is told nothing arrived - numIn stays 0 -
     // and produces whatever it produces with no input, which for every plug-in here
     // is exactly what it produces anyway.
-    uint32_t                    numIn = pull_inputs(au, ioActionFlags, inTimeStamp, inNumberFrames);
-    tSynthLibTransport transport;
+    uint32_t                    numIn    = pull_inputs(au, ioActionFlags, inTimeStamp, inNumberFrames);
+    tSynthLibTransport          transport;
 
     fill_transport(au, inTimeStamp, &transport);
 
@@ -1899,26 +1917,25 @@ static void run_block(tSynthLibAu * au, AudioUnitRenderActionFlags * ioActionFla
     }
     drain_events(au, inNumberFrames);
 
-    if (au->bypassed == true) {
-        // BYPASSED: the input straight through, which is what a host's bypass button promises. The
-        // plug-in still hears where the block is and what changed in it above - its state stays
-        // current - it simply does not get to touch the audio. No input connected is silence, and
-        // so is every output bus past the first.
-        uint32_t main = output_channels(d);
-        uint32_t have = (numIn < input_channels(d)) ? numIn : input_channels(d);
+    // notes §16: bypassed, an effect's input goes through and every other output bus is silent. The plug-in still hears
+    // where the block is and what changed in it, above
+    bool                        bypassed = au->bypassed;
+    double                      now      = (double)AudioConvertHostTimeToNanos(AudioGetCurrentHostTime()) * 1e-9;
+    bool                        placed   = (inTimeStamp != NULL) && ((inTimeStamp->mFlags & kAudioTimeStampSampleTimeValid) != 0u);
+    const float * const *       in       = (numIn > 0u) ? au->inputChannels : NULL;
 
-        for (uint32_t c = 0; c < numChannels; c++) {
-            const float * source = ((have > 0u) && (c < main)) ? au->inputChannels[(c < have) ? c : (have - 1u)] : NULL;
+    if (synthlib_on_off_called(&au->onOff, now, inNumberFrames, offline_render(au, ioActionFlags), placed, placed ? inTimeStamp->mSampleTime : 0.0)) {
+        synthlib_log_line("au render again after a pause: fading in\n");
+    }
+    bool                        runs     = synthlib_on_off_runs(&au->onOff, bypassed, in, numIn, inNumberFrames);
 
-            if (source == NULL) {
-                memset(channels[c], 0, (size_t)inNumberFrames * sizeof(float));
-            } else if (source != channels[c]) {
-                memcpy(channels[c], source, (size_t)inNumberFrames * sizeof(float));
-            }
-        }
-    } else if (d->cb.process != NULL) {
-        d->cb.process(au->inst, (numIn > 0u) ? au->inputChannels : NULL, numIn,
-                      channels, numChannels, inNumberFrames, &transport);
+    if (runs && (d->cb.process != NULL)) {
+        d->cb.process(au->inst, synthlib_on_off_input(&au->onOff, bypassed, in, numIn, inNumberFrames), numIn, channels, numChannels, inNumberFrames, &transport);
+    }
+
+    if (synthlib_on_off_apply(&au->onOff, bypassed, runs, channels, numChannels, output_channels(d), inNumberFrames, latency_samples(au))
+        && d->wantsBypass) {
+        synthlib_plugin_silence(d, au->inst);
     }
 }
 
@@ -2106,6 +2123,7 @@ static OSStatus au_initialize(void * self) {
         d->cb.setSampleRate(au->inst, au->sampleRate);
     }
     send_prepare(au);
+    synthlib_on_off_prepare(&au->onOff, au->sampleRate, d->isInstrument ? 0u : input_channels(d), latency_samples(au), au->maxFrames);
 
     // GOING ACTIVE IS WHERE THE ENGINE STARTS, not where the instance was made - see the note on
     // setActive in synthlibPlugin.h. Doing this at construction time is the mistake that had the
@@ -2249,6 +2267,7 @@ static OSStatus au_close(void * self) {
         CFRelease(au->currentPreset.presetName);
     }
     synthlib_params_free(&au->params);
+    synthlib_on_off_free(&au->onOff);
     free(au->channels);
     free(au->ownedSamples);
     free(au->busChannels);

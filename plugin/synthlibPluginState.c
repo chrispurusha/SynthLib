@@ -47,11 +47,19 @@ __attribute__((destructor)) static void synthlib_finalize(void) {
 // Describing a parameter
 // ------------------------------------------------------------------------------------------------
 
-uint32_t synthlib_param_count(const tSynthLibPluginDesc * desc, void * inst) {
-    if (desc == NULL) {
-        return 0u;
+void synthlib_plugin_silence(const tSynthLibPluginDesc * desc, void * inst) {
+    if (desc->cb.reset != NULL) {
+        desc->cb.reset(inst);
+    } else if (desc->cb.setActive != NULL) {
+        desc->cb.setActive(inst, true);
     }
+}
 
+bool synthlib_param_is_wrapper(uint32_t id) {
+    return id == SYNTHLIB_BYPASS_PARAM_ID;
+}
+
+static uint32_t own_count(const tSynthLibPluginDesc * desc, void * inst) {
     // The dynamic form wins when it is there. A descriptor should not fill in both, but if it does,
     // the callback is the one that can answer for THIS instance and the table cannot.
     if (desc->cb.paramCount != NULL) {
@@ -60,12 +68,33 @@ uint32_t synthlib_param_count(const tSynthLibPluginDesc * desc, void * inst) {
     return desc->numParams;
 }
 
+uint32_t synthlib_param_count(const tSynthLibPluginDesc * desc, void * inst) {
+    return (desc == NULL) ? 0u : (own_count(desc, inst) + (desc->wantsBypass ? 1u : 0u));
+}
+
+// notes §9: after the plug-in's own, so no index of theirs moves
+static bool describe_wrapper(tSynthLibParamDesc * out) {
+    out->id          = SYNTHLIB_BYPASS_PARAM_ID;
+    out->unit        = eSynthLibUnitBoolean;
+    out->plainMax    = 1.0;
+    out->stepCount   = 1;
+    out->midiControl = SYNTHLIB_MIDI_NONE;
+    out->flags       = SYNTHLIB_PARAM_BYPASS;
+    strncpy(out->title, "Bypass", sizeof(out->title) - 1u);
+    strncpy(out->shortTitle, "Bypass", sizeof(out->shortTitle) - 1u);
+    return true;
+}
+
 bool synthlib_param_describe(const tSynthLibPluginDesc * desc, void * inst, uint32_t index,
                              tSynthLibParamDesc * out) {
     if ((desc == NULL) || (out == NULL)) {
         return false;
     }
     memset(out, 0, sizeof(*out));
+
+    if (desc->wantsBypass && (index == own_count(desc, inst))) {
+        return describe_wrapper(out);
+    }
 
     if (desc->cb.paramInfo != NULL) {
         return desc->cb.paramInfo(desc, inst, index, out);
@@ -139,7 +168,7 @@ bool synthlib_param_text(const tSynthLibPluginDesc * desc, void * inst,
         return false;
     }
 
-    if ((desc->cb.paramText != NULL) &&
+    if ((desc->cb.paramText != NULL) && !synthlib_param_is_wrapper(param->id) &&
         (desc->cb.paramText(desc, inst, param->id, normalized, out, len) == true)) {
         return true;
     }
@@ -287,9 +316,13 @@ int32_t synthlib_params_index(const tSynthLibParamStore * store, uint32_t id) {
         return -1;
     }
 
-    // A STATIC TABLE'S IDS ARE ITS INDICES, so for G2Alike this is all there is.
+    // A STATIC TABLE'S IDS ARE ITS INDICES, so for most plug-ins this is all there is.
+    if ((id < store->count) && (store->ids[id] == id)) {
+        return (int32_t)id;
+    }
+
     if (store->identity == true) {
-        return (id < store->count) ? (int32_t)id : -1;
+        return -1;
     }
     uint32_t lo = 0;
     uint32_t hi = store->count;

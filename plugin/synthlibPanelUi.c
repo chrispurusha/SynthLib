@@ -62,6 +62,18 @@
 #define LABEL_MIN_H             (7.0)
 #define HEADING_TO_DIAL         (34.0)
 #define BUTTON_H                (12.0)
+#define CARD_MARGIN_X           (13.0)   // notes §21: the grid's edges; a card stands CARD_INSET inside its columns
+#define CARD_INSET              (3.0)
+#define CARD_ROW_H              (101.0)
+#define CARD_TOP                (5.0)    // above the heading
+#define CARD_H                  (95.0)
+#define CARD_UNTITLED           (16.0)   // a row that carries a card on has no heading, and is this much shorter
+#define CARD_HEADING_TO_DIAL    (31.0)
+#define CARD_VALUE_GAP          (4.0)
+#define CARD_COLOUR             {0.235, 0.235, 0.25, 1.0}
+#define CARD_BUTTON_INSET       (4.5)    // clear of its column, so of the card's edge
+#define CARD_TAB_MAX_W          (130.0)
+#define CARD_TAB_MAX_PAD        (14.0)
 #define MENU_BG                 {0.22, 0.22, 0.25}
 #define MENU_ITEM               (tRgb)RGB_GREY_3
 #define MENU_MAX                (128)
@@ -95,13 +107,14 @@ typedef struct {
     const tSynthLibSection * section;
     double                   x, y, w;
     tRectangle               envelope; // notes §10: its drawing, when the section has one
+    int32_t                  card;     // notes §21: the card it stands on
 } tPlacedSection;
 
 // notes §5: one panel per process, filled from the host before every frame and click
 static const tSynthLibPanelUi * gUi;
 static const tSynthLibSection * gSections;   // notes §9: the page shown; the descriptor's until a product switches
 static uint32_t                 gSectionCount;
-static tDialMode                gDialMode   = eDialModeVertical;
+static tDialMode                gDialMode = eDialModeVertical;
 static double                   gValue[SYNTHLIB_PANEL_UI_MAX_PARAMS]; // normalized, as the host holds them
 static uint32_t                 gBase;                                // notes §8
 static void *                   gUser;                                // the instance last synced, for the hooks
@@ -111,10 +124,10 @@ static int32_t                  gSteps[SYNTHLIB_PANEL_UI_MAX_PARAMS];     // 0: 
 static int32_t                  gUnityStep[SYNTHLIB_PANEL_UI_MAX_PARAMS]; // notes §12: 0 for none
 static uint32_t                 gPage;                                    // notes §9
 static tRectangle               gTabs[MAX_PAGES];
-static uint32_t                 gTabRows    = 1;
+static uint32_t                 gTabRows  = 1;
 static tEnvValues               gEnvValues;                               // notes §10
 static const tPlacedSection *   gEnvGrabbed;                              // the envelope whose point is held, and which
-static int                      gEnvPoint   = -1;
+static int                      gEnvPoint = -1;
 static tCoord                   gEnvGrabAt;
 static const void *             gLastPressed;                         // notes §1: the dial pressed last, and when
 static double                   gLastPressAt;
@@ -125,6 +138,8 @@ static tPlaced                  gPlaced[MAX_PLACED];
 static uint32_t                 gPlacedCount;
 static tPlacedSection           gPlacedSections[MAX_PLACED];
 static uint32_t                 gPlacedSectionCount;
+static tRectangle               gCard[MAX_PLACED];   // notes §21
+static uint32_t                 gCardCount;
 
 // the dial being dragged; its value runs unrounded while it moves
 static const tSynthLibControl * gGrabbed;
@@ -375,7 +390,14 @@ static int32_t steps_of(const tSynthLibControl * c) {
 }
 
 static double control_w(void) {
-    return (gUi->controlWidth > 0.0) ? gUi->controlWidth : CONTROL_W;
+    double w = (gUi->controlWidth > 0.0) ? gUi->controlWidth : CONTROL_W;
+
+    if (gUi->cards) {   // notes §21: as many whole columns as fit, filling the width
+        double room = gUi->canvasWidth - (2.0 * CARD_MARGIN_X);
+
+        w = room / floor((room / w) + 0.001);
+    }
+    return w;
 }
 
 uint32_t synthlib_panel_ui_page(void) {
@@ -507,8 +529,8 @@ static bool is_off_on(const tSynthLibControl * c) {
     return (c->kind == eSynthLibControlToggle) || (is_toggle(c) && (off_name(c->names[0]) || off_name(c->names[1])));
 }
 
-void synthlib_panel_ui_fitted_button(tRectangle r, const char * text, tRgb colour, tRgb textColour) {
-    double h = r.size.h;
+static void fitted_button(tRectangle r, const char * text, tRgb colour, tRgb textColour, bool centred) {
+    double h  = r.size.h;
 
     while ((h > LABEL_MIN_H) && (get_text_width(text, h, eNoCache) > r.size.w)) {
         h -= 0.5;
@@ -516,7 +538,13 @@ void synthlib_panel_ui_fitted_button(tRectangle r, const char * text, tRgb colou
     // where draw_button puts its own label: the box grows by its margin all round, the text starts a margin in
     draw_button(mainArea, r, "", colour);
     set_rgb_colour(textColour);
-    render_text(mainArea, (tRectangle){{r.coord.x + DRAW_BUTTON_MARGIN, r.coord.y + DRAW_BUTTON_MARGIN + ((r.size.h - h) / 2.0)}, {0.0, h}}, text);
+    double in = centred ? fmax(0.0, (r.size.w - get_text_width(text, h, eNoCache)) / 2.0) : 0.0;
+
+    render_text(mainArea, (tRectangle){{r.coord.x + DRAW_BUTTON_MARGIN + in, r.coord.y + DRAW_BUTTON_MARGIN + ((r.size.h - h) / 2.0)}, {0.0, h}}, text);
+}
+
+void synthlib_panel_ui_fitted_button(tRectangle r, const char * text, tRgb colour, tRgb textColour) {
+    fitted_button(r, text, colour, textColour, false);
 }
 
 static int32_t step_of(const tSynthLibControl * c) {
@@ -572,34 +600,82 @@ static const char * const * names_of(const tSynthLibControl * c) {
 }
 
 // notes §14: a list button as wide as its longest entry needs, from one column to two; worked out once per control
-static double width_of(const tSynthLibControl * c) {
+static double width_of(const tSynthLibSection * section, const tSynthLibControl * c) {
     static double width[SYNTHLIB_PANEL_UI_MAX_PARAMS];
 
-    if (!gUi->fitChoices || (c->kind != eSynthLibControlChoice) || is_toggle(c) || (c->names == NULL) || (c->paramId >= SYNTHLIB_PANEL_UI_MAX_PARAMS)) {
+    bool          fit = gUi->fitChoices || (gUi->cards && (section->count <= 2));   // notes §21
+
+    if (!fit || (c->kind != eSynthLibControlChoice) || (is_toggle(c) && !gUi->cards) || (c->names == NULL) || (c->paramId >= SYNTHLIB_PANEL_UI_MAX_PARAMS)) {
         return control_w();
     }
 
     if (width[c->paramId] <= 0.0) {
         double need = 0.0;
 
-        for (int32_t i = 0; i <= c->steps; i++) {
+        for (int32_t i = 0; i <= steps_of(c); i++) {
             if (c->names[i] != NULL) {
                 need = fmax(need, get_text_width(c->names[i], BUTTON_H, eNoCache));
             }
         }
 
         width[c->paramId] = fmin(fmax(ceil(need + 6.0 + (2.0 * DRAW_BUTTON_MARGIN)), control_w()), 2.0 * control_w());
+
+        if (gUi->cards) {   // notes §21: whole halves of a column
+            double half = control_w() / 2.0;
+
+            width[c->paramId] = half * ceil((width[c->paramId] / half) - 0.001);
+        }
     }
     return width[c->paramId];
 }
 
 // Sections flow left to right; one marked newRow, or one that would not fit, starts the next row
+static double row_height(void) {
+    return gUi->cards ? CARD_ROW_H : ROW_H;
+}
+
+static double heading_to_dial(void) {
+    return gUi->cards ? CARD_HEADING_TO_DIAL : HEADING_TO_DIAL;
+}
+
+// notes §21: the untitled section s carries on the card before it, from `under` when it starts a row
+static bool carries_on(uint32_t s) {
+    return gUi->cards && (gCardCount > 0) && ((gSections[s].title == NULL) || (gSections[s].title[0] == '\0'));
+}
+
+static void place_card(bool carried, double x, double y, double w) {
+    tRectangle   r     = {{x + CARD_INSET, y - CARD_TOP}, {w - (2.0 * CARD_INSET), CARD_H}};
+
+    if (!carried) {
+        gCard[gCardCount++] = r;
+        return;
+    }
+    tRectangle * card  = &gCard[gCardCount - 1];
+    double       right = fmax(card->coord.x + card->size.w, r.coord.x + r.size.w);
+
+    card->coord.x = fmin(card->coord.x, r.coord.x);
+    card->size.w  = right - card->coord.x;
+    card->size.h  = (r.coord.y + r.size.h) - card->coord.y;
+}
+
+// the last card of a row reaches the grid's right edge
+static void close_row(void) {
+    if (gUi->cards && (gCardCount > 0)) {
+        tRectangle * card = &gCard[gCardCount - 1];
+
+        card->size.w = gUi->canvasWidth - CARD_MARGIN_X - CARD_INSET - card->coord.x;
+    }
+}
+
 static void layout(void) {
-    double x = MARGIN_X;
-    double y = ((gUi->sectionsTop > 0.0) ? gUi->sectionsTop : SECTIONS_TOP) + ((gUi->pages != NULL) ? ((gTabRows - 1) * (TAB_H + TAB_GAP)) : 0.0); // notes §9
+    const double margin = gUi->cards ? CARD_MARGIN_X : MARGIN_X;
+    double       from   = margin;                                                                                                                             // where the section before began
+    double       x      = margin;
+    double       y      = ((gUi->sectionsTop > 0.0) ? gUi->sectionsTop : SECTIONS_TOP) + ((gUi->pages != NULL) ? ((gTabRows - 1) * (TAB_H + TAB_GAP)) : 0.0); // notes §9
 
     gPlacedCount        = 0;
     gPlacedSectionCount = 0;
+    gCardCount          = 0;
 
     for (uint32_t s = 0; (s < gSectionCount) && (gPlacedSectionCount < MAX_PLACED); s++) {
         const tSynthLibSection * section = &gSections[s];
@@ -611,26 +687,41 @@ static void layout(void) {
         double                   w       = columns * control_w();
 
         for (uint32_t i = 0; i < section->count; i++) {
-            w += width_of(&section->controls[i]);
+            w += width_of(section, &section->controls[i]);
         }
 
-        if ((x > MARGIN_X) && (section->newRow || ((x + w) > (gUi->canvasWidth - MARGIN_X)))) {
-            x  = MARGIN_X;
-            y += ROW_H;
+        bool                     carried = carries_on(s);
+
+        if ((x > margin) && (section->newRow || ((x + w) > (gUi->canvasWidth - margin + 0.01)))) {
+            close_row();
+            y += row_height();
+
+            if (carried) {   // under the section it carries on, or a card of its own where that has no room
+                carried = (from <= margin) || ((from + w) <= (gUi->canvasWidth - margin + 0.01));
+                x       = carried ? from : margin;
+                y      -= carried ? CARD_UNTITLED : 0.0;
+            } else {
+                x = margin;
+            }
+        }
+
+        if (gUi->cards) {
+            place_card(carried, x, y, w);
+            from = carried ? from : x;
         }
         gPlacedSections[gPlacedSectionCount++] = (tPlacedSection){
-            section, x, y, w, {{
-                                   x, y + 22.0
-                               }, {
-                                   (columns * control_w()) - 10.0, HEADING_TO_DIAL + DIAL_SIZE + 12.0 - 22.0
-                               }
-            }
+            section, x + (gUi->cards ? (3.0 * CARD_INSET) : 0.0), y, w, {{
+                                                                             x + (gUi->cards ? (3.0 * CARD_INSET) : 0.0), y + (gUi->cards ? 18.0 : 22.0)
+                                                                         }, {
+                                                                             (columns * control_w()) - (gUi->cards ? 14.0 : 10.0), 64.0
+                                                                         }
+            }, (int32_t)gCardCount - 1
         };
 
-        double                   cx      = x + (columns * control_w());
+        double cx = x + (columns * control_w());
 
         for (uint32_t i = 0; (i < section->count) && (gPlacedCount < MAX_PLACED); i++) {
-            double cw = width_of(&section->controls[i]);
+            double cw = width_of(section, &section->controls[i]);
 
             if (section->controls[i].kind == eSynthLibControlGap) {
                 cx += cw;
@@ -639,18 +730,25 @@ static void layout(void) {
             gPlaced[gPlacedCount++] = (tPlaced){
                 &section->controls[i], section,
                 {{
-                     cx + ((cw - DIAL_SIZE) / 2.0), y + HEADING_TO_DIAL
+                     cx + ((cw - DIAL_SIZE) / 2.0), y + heading_to_dial()
                  }, {
                      DIAL_SIZE, DIAL_SIZE
                  }
                 },
                 cx, cw
             };
+
+            if (gUi->cards && (section->controls[i].kind == eSynthLibControlCustom)) {   // notes §21: what a product draws, clear of the card's edge
+                gPlaced[gPlacedCount - 1].x += CARD_INSET;
+                gPlaced[gPlacedCount - 1].w -= CARD_INSET + 1.0;
+            }
             cx                     += cw;
         }
 
-        x += w + SECTION_GAP;
+        x += w + (gUi->cards ? 0.0 : SECTION_GAP);
     }
+
+    close_row();
 }
 
 static void value_text(const tSynthLibControl * c, char * out, size_t len) {
@@ -718,10 +816,22 @@ static void draw_tabs(void) {
 
         if ((total + (2.0 * pad * (last - first))) > width) {
             pad = fmax(0.0, (width - total) / (2.0 * (last - first)));
+        } else if (gUi->cards && !gUi->tabsAsTitled) {
+            pad = fmin((width - total) / (2.0 * (last - first)), CARD_TAB_MAX_PAD);
+        }
+        double   even  = 0.0;   // notes §21: every tab as wide as the next, where the longest title allows it
+
+        if (gUi->cards && !gUi->tabsAsTitled) {
+            even = fmin(((width + TAB_GAP - (2.0 * DRAW_BUTTON_MARGIN)) / perRow) - TAB_GAP, CARD_TAB_MAX_W);
+
+            for (uint32_t p = 0; p < count; p++) {
+                even = ((textW[p] + (2.0 * TAB_MIN_PAD)) > even) ? 0.0 : even;
+            }
         }
 
         for (uint32_t p = first; p < last; p++) {
-            double w      = textW[p] + (2.0 * pad);
+            double inset  = (even > 0.0) ? ((even - textW[p]) / 2.0) : pad;
+            double w      = textW[p] + (2.0 * inset);
             tRgb   colour = (p == gPage) ? (tRgb)RGB_GREEN_ON : (tRgb)RGB_GREY_7;
 
             gTabs[p] = (tRectangle){{
@@ -732,20 +842,46 @@ static void draw_tabs(void) {
             };
             draw_button(mainArea, gTabs[p], "", synthlib_button_held(&gTabs[p]) ? synthlib_button_held_colour(colour) : colour);
             set_rgb_colour(contrasting_text_colour(colour));
-            render_text(mainArea, (tRectangle){{x + DRAW_BUTTON_MARGIN + pad, y + DRAW_BUTTON_MARGIN}, {0.0, TAB_H}}, gUi->pages[p].title);
+            render_text(mainArea, (tRectangle){{x + DRAW_BUTTON_MARGIN + inset, y + DRAW_BUTTON_MARGIN}, {0.0, TAB_H}}, gUi->pages[p].title);
             x       += w + TAB_GAP;
         }
     }
 }
 
 // A label or a value, drawn smaller where it would run into the next control's
-static void fitted_text(double x, double y, const char * text) {
+static void fitted_text(double x, double w, double y, const char * text) {
     double h = LABEL_H;
 
     while ((h > LABEL_MIN_H) && (get_text_width(text, h, eNoCache) > (control_w() - LABEL_CLEAR))) {
         h -= 0.5;
     }
+
+    if (gUi->cards) {   // notes §21: over and under the middle of its dial
+        x += (w - get_text_width(text, h, eNoCache)) / 2.0;
+    }
     render_text(mainArea, (tRectangle){{x, y + (LABEL_H - h)}, {0.0, h}}, text);
+}
+
+// notes §21: a card's title, smaller where its card is narrow, over a line in the section's colour
+static void card_heading(tRectangle card, double x, double y, const char * title, tRgb text, tRgb edge) {
+    double right = card.coord.x + card.size.w - (2.0 * CARD_INSET);
+    double h     = 12.0;
+
+    while ((h > LABEL_MIN_H) && (get_text_width(title, h, eNoCache) > (right - x))) {
+        h -= 0.5;
+    }
+    set_rgb_colour(text);
+    render_text(mainArea, (tRectangle){{x, y + (12.0 - h)}, {0.0, h}}, title);
+    set_rgb_colour(edge);
+    render_line(mainArea, (tCoord){x, y + 13.5}, (tCoord){right, y + 13.5}, 1.0);
+}
+
+void synthlib_panel_ui_draw_card(tRectangle r, const char * title, tRgb colour) {
+    render_panel_overlay(mainArea, r, (tRgba)CARD_COLOUR);
+
+    if (title != NULL) {
+        card_heading(r, r.coord.x + (2.0 * CARD_INSET), r.coord.y + CARD_TOP, title, (tRgb)RGB_WHITE, colour);
+    }
 }
 
 void synthlib_panel_ui_frame(void * user, int pixelWidth, int pixelHeight) {
@@ -783,18 +919,31 @@ void synthlib_panel_ui_frame(void * user, int pixelWidth, int pixelHeight) {
     }
     layout();
 
+    for (uint32_t k = 0; k < gCardCount; k++) {
+        render_panel_overlay(mainArea, gCard[k], (tRgba)CARD_COLOUR);
+    }
+
     for (uint32_t s = 0; s < gPlacedSectionCount; s++) {
         tPlacedSection * ps  = &gPlacedSections[s];
         bool             lit = lit_when(ps->section->lit);
 
-        set_rgb_colour(lit ? (tRgb)RGB_WHITE : (tRgb)RGB_GREY_5);
-        render_text(mainArea, (tRectangle){{ps->x, ps->y}, {0.0, 12.0}}, ps->section->title);
+        if (!gUi->cards) {
+            set_rgb_colour(lit ? (tRgb)RGB_WHITE : (tRgb)RGB_GREY_5);
+            render_text(mainArea, (tRectangle){{ps->x, ps->y}, {0.0, 12.0}}, ps->section->title);
+        } else if ((ps->section->title != NULL) && (ps->section->title[0] != '\0')) {
+            card_heading(gCard[ps->card], ps->x, ps->y, ps->section->title, lit ? (tRgb)RGB_WHITE : (tRgb)RGB_GREY_5,
+                         lit ? (tRgb){ps->section->colour[0], ps->section->colour[1], ps->section->colour[2]}
+                                                                                                              : (tRgb)RGB_PANEL_UNAVAILABLE);
+        }
 
         if (gUi->hooks.drawHeading != NULL) {
             gUi->hooks.drawHeading(user, ps->section, ps->x, ps->y);
         }
-        set_rgb_colour((tRgb)RGB_GREY_5);
-        render_line(mainArea, (tCoord){ps->x, ps->y + 15.0}, (tCoord){ps->x + ps->w - 6.0, ps->y + 15.0}, 1.0);
+
+        if (!gUi->cards) {
+            set_rgb_colour((tRgb)RGB_GREY_5);
+            render_line(mainArea, (tCoord){ps->x, ps->y + 15.0}, (tCoord){ps->x + ps->w - 6.0, ps->y + 15.0}, 1.0);
+        }
 
         if (ps->section->envelope != NULL) {   // notes §10
             int  hover = -1;
@@ -819,9 +968,13 @@ void synthlib_panel_ui_frame(void * user, int pixelWidth, int pixelHeight) {
         }
         tRectangle               button = {{pc->x, pc->dial.coord.y + ((DIAL_SIZE - BUTTON_H) / 2.0)}, {pc->w - 6.0, BUTTON_H}};
 
+        if (gUi->cards) {   // notes §21: the same clearance either side
+            button.coord.x += CARD_BUTTON_INSET;
+            button.size.w   = pc->w - (2.0 * (CARD_BUTTON_INSET + DRAW_BUTTON_MARGIN));
+        }
         colour = lit ? colour : (tRgb)RGB_PANEL_UNAVAILABLE;   // notes §4: grey means only this
         set_rgb_colour(lit ? (tRgb)RGB_GREY_7 : (tRgb)RGB_GREY_5);
-        fitted_text(pc->x, pc->dial.coord.y - 14.0, c->label);
+        fitted_text(pc->x, pc->w, pc->dial.coord.y - 14.0, c->label);
         value_text(c, text, sizeof(text));
         int32_t                  shown  = step_of(c);
 
@@ -847,9 +1000,9 @@ void synthlib_panel_ui_frame(void * user, int pixelWidth, int pixelHeight) {
                 snprintf(text, sizeof(text), "%s", warn);
             }
             face = synthlib_button_held(pc) ? synthlib_button_held_colour(face) : face;
-            synthlib_panel_ui_fitted_button(button, text, face, (on && lit) ? (tRgb)RGB_BLACK : (tRgb)RGB_PANEL_OFF_TEXT);
+            fitted_button(button, text, face, (on && lit) ? (tRgb)RGB_BLACK : (tRgb)RGB_PANEL_OFF_TEXT, gUi->cards);
         } else if (c->kind == eSynthLibControlChoice) {
-            synthlib_panel_ui_fitted_button(button, text, synthlib_button_held(pc) ? synthlib_button_held_colour(colour) : colour, (tRgb)RGB_BLACK);
+            fitted_button(button, text, synthlib_button_held(pc) ? synthlib_button_held_colour(colour) : colour, (tRgb)RGB_BLACK, gUi->cards);
         } else {
             if ((c->paramId < SYNTHLIB_PANEL_UI_MAX_PARAMS) && (gUnityStep[c->paramId] > 0) && (shown == gUnityStep[c->paramId])) {
                 colour = (tRgb)UNITY_COLOUR;   // notes §12
@@ -860,7 +1013,7 @@ void synthlib_panel_ui_frame(void * user, int pixelWidth, int pixelHeight) {
                 gUi->hooks.drawDial(user, c->paramId, pc->dial, shown, (uint32_t)steps_of(c) + 1u, colour);
             }
             set_rgb_colour(lit ? (tRgb)RGB_WHITE : (tRgb)RGB_GREY_5);
-            fitted_text(pc->x, pc->dial.coord.y + DIAL_SIZE + 6.0, text);
+            fitted_text(pc->x, pc->w, pc->dial.coord.y + DIAL_SIZE + (gUi->cards ? CARD_VALUE_GAP : 6.0), text);
         }
 
         if (gUi->hooks.drawBeside != NULL) {   // notes §17
@@ -1125,6 +1278,10 @@ static void release_gesture(void * user, double x, double y) {
 
     if (synthlib_popups_dispatch_click((tCoord){x, y}, mouseButtonLeftUp) && (gMenuChoice >= 0) && (gMenuFor != NULL)) {
         edited(user, gMenuFor->paramId, (double)gMenuChoice / steps_of(gMenuFor));
+
+        if (gUi->hooks.chose != NULL) {   // notes §22
+            gUi->hooks.chose(user, gMenuFor->paramId, gMenuChoice);
+        }
     } else if ((gMenuChoice >= 0) && (gMenuChosen != NULL)) {   // notes §14: chosen in a product's own list
         gMenuChosen(user, gMenuChoice);
         gMenuChosen = NULL;
@@ -1146,6 +1303,14 @@ void synthlib_panel_ui_scroll(void * user, double x, double y, double dy) {
     }
 }
 
+static bool command_held(void) {
+#if defined (__APPLE__)
+    return cmd_modifier_held();
+#else
+    return ctrl_modifier_held();
+#endif
+}
+
 static bool key_gesture(void * user, int glfwKey, unsigned int codepoint, bool isRepeat) {
     int action = isRepeat ? GLFW_REPEAT : GLFW_PRESS;
 
@@ -1162,7 +1327,7 @@ static bool key_gesture(void * user, int glfwKey, unsigned int codepoint, bool i
     if (glfwKey != GLFW_KEY_UNKNOWN) {
         return synthlib_popups_dispatch_key(glfwKey, 0, action);
     }
-    return (codepoint >= 0x20u) && (codepoint != 0x7Fu) && synthlib_popups_dispatch_char(codepoint);
+    return (codepoint >= 0x20u) && (codepoint != 0x7Fu) && !command_held() && synthlib_popups_dispatch_char(codepoint);   // a command is not text
 }
 
 // notes §16: a press opens a step, its release closes it, so a drag, a menu's choice or a preset loaded is one
@@ -1179,20 +1344,16 @@ void synthlib_panel_ui_release(void * user, double x, double y) {
 bool synthlib_panel_ui_key(void * user, int glfwKey, unsigned int codepoint, bool isRepeat) {
     gUser = user;
 
-    // Cmd-Z, Shift-Cmd-Z (Ctrl on Windows, and Ctrl-Y), where the host lets the keys through
-#if defined (_WIN32)
-    bool command = ctrl_modifier_held();
-#else
-    bool command = cmd_modifier_held();
-#endif
+    // Cmd-Z, Shift-Cmd-Z (Ctrl elsewhere, and Ctrl-Y), where the host lets the keys through: notes §16
+    unsigned int letter = codepoint | 0x20u;
 
-    if (command && !synthlib_popups_modal_active() && ((glfwKey == GLFW_KEY_Z) || (glfwKey == GLFW_KEY_Y))) {
-        undo_or_redo((glfwKey == GLFW_KEY_Y) || shift_modifier_held());
+    if (command_held() && !synthlib_popups_modal_active() && ((letter == 'z') || (letter == 'y'))) {
+        undo_or_redo((letter == 'y') || shift_modifier_held());
         return true;
     }
     synthlib_undo_open(user);
 
-    bool taken   = key_gesture(user, glfwKey, codepoint, isRepeat);
+    bool         taken  = key_gesture(user, glfwKey, codepoint, isRepeat);
 
     synthlib_undo_commit(user);
     return taken;

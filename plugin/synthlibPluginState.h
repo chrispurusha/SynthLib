@@ -110,7 +110,13 @@ bool synthlib_param_text(const tSynthLibPluginDesc * desc, void * inst,
 // field directly. Shared so the two cannot disagree about what a percentage is called.
 const char * synthlib_param_units(tSynthLibParamUnit unit);
 
-// HOW MANY PARAMETERS THIS PLUG-IN HAS, from whichever of the two sources it uses.
+// notes §9: reset(), or setActive() for a plug-in without one
+void synthlib_plugin_silence(const tSynthLibPluginDesc * desc, void * inst);
+
+// notes §9: one the wrapper added itself, which the plug-in's callbacks must not be asked about
+bool synthlib_param_is_wrapper(uint32_t id);
+
+// HOW MANY PARAMETERS THIS PLUG-IN HAS, from whichever of the two sources it uses, and the wrapper's own.
 uint32_t synthlib_param_count(const tSynthLibPluginDesc * desc, void * inst);
 
 // ONE PARAMETER BY INDEX, RESOLVED, whether it came from the static table or from the plug-in's own
