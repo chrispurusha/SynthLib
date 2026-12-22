@@ -58,7 +58,7 @@ release_begin() {
     VERSION_CLEAN=${VERSION#[Vv]}
     SYNTHLIB_COMMIT=$(git -C $RELEASE_TOOLS describe --always --dirty --abbrev=12)
     print "==> SynthLib $SYNTHLIB_COMMIT"
-    ARCHIVE="$PRODUCT-$VERSION_CLEAN-linux"
+    ARCHIVE="$PRODUCT-$VERSION_CLEAN-${RELEASE_PLATFORM:-linux}"    # AllAlike's do-release-mpc shares this part
     STAGE=$(mktemp -d)
     mkdir -p "$STAGE/$ARCHIVE"
 }
