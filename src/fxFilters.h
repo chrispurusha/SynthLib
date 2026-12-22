@@ -140,6 +140,36 @@ static inline float fx_glide_coef(double ms, double rate) {
     return (float)(1.0 - exp(-1.0 / (fx_clamp(ms, 0.01, 10000.0) * 0.001 * rate)));
 }
 
+// A gain on its way to another, evenly in decibels over a set time: two that move together never swell (notes §S3).
+#define FX_RAMP_FLOOR    (1e-4f)
+
+typedef struct {
+    float now, target, step;
+    int   left;
+} tFxRamp;
+
+static inline void fx_ramp_at(tFxRamp * r, float gain) {   // there at once
+    r->now  = r->target = gain;
+    r->left = 0;
+}
+
+static inline void fx_ramp_to(tFxRamp * r, float gain, int samples) {
+    if (gain == r->target) {
+        return;
+    }
+    r->target = gain;
+    r->left   = (samples > 1) ? samples : 1;
+    r->now    = (r->now > FX_RAMP_FLOOR) ? r->now : FX_RAMP_FLOOR;
+    r->step   = expf(logf(((gain > FX_RAMP_FLOOR) ? gain : FX_RAMP_FLOOR) / r->now) / (float)r->left);
+}
+
+static inline float fx_ramp(tFxRamp * r) {
+    if (r->left > 0) {
+        r->now = (--r->left == 0) ? r->target : r->now * r->step;
+    }
+    return r->now;
+}
+
 // Triangle from a phase in [0, 1): 0 at 0, +1 at 0.25, -1 at 0.75, as a sine runs.
 static inline float fx_triangle(double phase) {
     double p = phase - floor(phase);

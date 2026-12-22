@@ -22,13 +22,16 @@
 #include "fxFilters.h"
 
 #define FX_VOICE_DRIVE_CEILING    (1.0)   // notes §V2: in the caller's units; set it
+#define FX_VOICE_DRIVE_GLIDE_S    (0.010) // notes §V1: glide a Level after it over the same time
 
 typedef struct {
-    int   gain;                 // the panel's 0..255
-    float g, gTarget, glide;    // linear gain, smoothed
-    float ceiling, inv;
-    bool  antialias;            // notes §V3
-    float x1, F1;               // the previous input and its antiderivative
+    int     gain;               // the panel's 0..255
+    tFxRamp g;                  // linear gain, gliding
+    int     glide;              // samples
+    float   ceiling, inv;
+    bool    antialias;          // notes §V3
+    float   x1, F1;             // the previous input and its antiderivative
+    float   y1;                 // notes §V3: the top put back
 } tFxVoiceDrive;
 
 void fx_voice_drive_init(tFxVoiceDrive * v, double rate);

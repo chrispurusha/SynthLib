@@ -84,7 +84,7 @@ uint32_t read_bit_stream(uint8_t * buff, uint32_t * bitPos, uint32_t numBits) {
     }
 
     for (i = 0; i < numBits; i++) {
-        val |= ((buff[((*bitPos) >> 3)] >> ((7 - *bitPos) & 0x07)) & 0x01) << ((numBits - 1) - i);
+        val |= (uint32_t)((buff[((*bitPos) >> 3)] >> ((7 - *bitPos) & 0x07)) & 0x01) << ((numBits - 1) - i);
         (*bitPos)++;
     }
 

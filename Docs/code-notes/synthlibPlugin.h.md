@@ -165,7 +165,10 @@ with one bus sees exactly what it always did. The Audio Unit offers every bus as
 since 2026-12-20 (synthlibPluginAu.c.md §13), and passes every bus as real buffers, as it cannot tell
 which a host reads.
 
-`in` is the first input bus, or NULL for a plug-in that declared none - and also NULL when the
+`in` is EVERY INPUT BUS in the same way for a plug-in that declared more than one (2026-12-22): a bus nobody feeds is
+NULL channels, the main one included, and `in` is NULL with `numIn` 0 when none is fed. `numIn` may stop short of what was
+declared - a VST2 host is offered the main bus only - so such a plug-in checks both. In VST3 a later bus counts as fed
+once the host has activated it. For a plug-in with one input bus nothing changed: `in` is that bus, or NULL for a plug-in that declared none - and also NULL when the
 host has not connected one, which is a thing a host may legitimately do to a bus the plug-in
 said was auxiliary. `in` and `out` may be the SAME buffers: a host is entitled to process in
 place. `transport` is never NULL, but its `valid` is often false; see above.

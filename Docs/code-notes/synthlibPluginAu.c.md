@@ -124,3 +124,6 @@ goes near any of it: it renders straight into the host's buffers as it always di
 Every bus reaches the plug-in as real buffers here: an Audio Unit has no activation to say a host will
 not read one, so a plug-in cannot tell an unrouted aux output from a routed one, as it can on VST3.
 
+## 14. Every input bus
+Each input bus is an element of its own with its own callback or connection (up to 8). All are pulled before the block runs. A
+pull that fails leaves its bus NULL and is not a failed render. Input elements have names only where there is more than one.

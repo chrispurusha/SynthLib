@@ -66,6 +66,8 @@ typedef enum {
 // drives it and the plug-in, not the host, decides what bypassed sounds like. The plug-in acts on it in process().
 // An Audio Unit host bypasses through kAudioUnitProperty_BypassEffect instead, which the wrapper handles itself.
 #define SYNTHLIB_PARAM_BYPASS       (1u << 5)
+// SETTING IT MOVES OTHER PARAMETERS, a macro knob: an Audio Unit has to say so (kAudioUnitParameterFlag_IsGlobalMeta).
+#define SYNTHLIB_PARAM_META         (1u << 6)
 
 // notes §3
 #define SYNTHLIB_MIDI_NONE          (-1)

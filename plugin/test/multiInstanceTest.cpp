@@ -60,8 +60,13 @@ static void fake_set(void * inst, uint32_t id, double v) {
 static double fake_get(void * inst, uint32_t id) { return (id < 2) ? ((Fake *)inst)->values[id] : 0.0; }
 static uint32_t fake_latency(void * inst) { return (uint32_t)(((Fake *)inst)->tag * 100); }
 static float gLevel = 1.0f;   // what the fake renders: a constant
-static void fake_process(void *, const float * const *, uint32_t, float ** out, uint32_t numOut, uint32_t frames,
+static uint32_t gHeardCount = 0;       // what it was fed: how many channels, and which were there
+static uint32_t gHeard      = 0;
+static void fake_process(void *, const float * const * in, uint32_t numIn, float ** out, uint32_t numOut, uint32_t frames,
                          const tSynthLibTransport *) {
+    gHeardCount = (in != nullptr) ? numIn : 0;
+    gHeard      = 0;
+    for (uint32_t c = 0; c < gHeardCount; c++) { gHeard |= (in[c] != nullptr) ? (1u << c) : 0u; }
     for (uint32_t c = 0; c < numOut; c++) {
         for (uint32_t i = 0; i < frames; i++) { out[c][i] = gLevel; }
     }
@@ -80,12 +85,15 @@ static const tSynthLibBus gOut[1] = { { "Out", 2, false, true } };
 static const uint8_t gProc[16] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16 };
 static const uint8_t gCtrl[16] = { 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1 };
 
+static const tSynthLibBus gIn[3] = { { "In", 2, false, true }, { "Side", 1, true, false }, { "Return", 2, true, false } };
+
 static tSynthLibPluginDesc make_desc(void) {
     tSynthLibPluginDesc d;
     memset(&d, 0, sizeof(d));
     d.name = "Fake"; d.vendor = "Test"; d.version = "0";
     d.isInstrument = true;
     d.outputs = gOut; d.numOutputs = 1;
+    d.inputs = gIn; d.numInputs = 3;
     d.wantsMidiIn = true;
     d.controllerAppliesParams = true;
     d.vst3ProcessorUid = gProc; d.vst3ControllerUid = gCtrl;
@@ -345,6 +353,33 @@ int main(void) {
     gLevel = 0.0f;
     audio->process(data);
     check("an all-zero block sets both silenceFlags", bus.silenceFlags == 3);
+    printf("more than one input bus\n");
+    float           side[2][64] = {}, * mainIn[2] = { side[0], side[1] }, * oneIn[1] = { side[0] };
+    AudioBusBuffers ins[3]      = {};
+    IComponent *    comp        = p3.proc;
+
+    ins[0].numChannels = 2; ins[0].channelBuffers32 = mainIn;
+    ins[1].numChannels = 1; ins[1].channelBuffers32 = oneIn;
+    ins[2].numChannels = 2; ins[2].channelBuffers32 = mainIn;
+    check("three are declared", comp->getBusCount(kAudio, kInput) == 3);
+    audio->process(data);
+    check("no buses at all: nothing", gHeardCount == 0);
+    data.numInputs = 3; data.inputs = ins;
+    audio->process(data);
+    check("buses not activated are NULL channels", (gHeardCount == 5) && (gHeard == 0x3));
+    comp->activateBus(kAudio, kInput, 2, true);
+    audio->process(data);
+    check("one activated is heard in its own place", (gHeardCount == 5) && (gHeard == 0x1b));
+    ins[0].channelBuffers32 = nullptr;
+    audio->process(data);
+    check("without the main one", (gHeardCount == 5) && (gHeard == 0x18));
+    ins[0].channelBuffers32 = mainIn;
+    comp->activateBus(kAudio, kInput, 2, false);
+    comp->activateBus(kAudio, kInput, 1, true);
+    data.numInputs = 2;
+    audio->process(data);
+    check("a host that offers two of them", (gHeardCount == 5) && (gHeard == 0x7));
+
     audio->setProcessing(false);
     p3.proc->setActive(false);
     audio->release();

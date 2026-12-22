@@ -30,6 +30,10 @@ response to zero at half the rate, which is what the echo's darkening needs.
 DC and one above, a high shelf one at DC and the gain above. A tone control built from them, whose gain is linear in
 the knob, has a corner that moves with the amount, as a passive tone stage's does.
 
+**§S3 Ramp.** `tFxRamp`: a gain on its way to another in a set number of samples, evenly in decibels (from or to a floor of
+-80 dB when one end is silence), then exactly there. Two gains in series that change together and take the same time
+keep their product between its two ends; a pair of one-pole glides, one up and one down, swells between them.
+
 ## fxDelay
 
 `fx_delay_set(type, time, level, sync)`, `fx_delay_set_tempo(bpm)`, `fx_delay_set_voice()`,
@@ -135,15 +139,18 @@ breaks up the metallic ring a fixed network has on long sustained notes. It does
 **§V1** `fx_voice_drive_set(gain)`: the panel's Gain 0..255. The gain applied is twice the dB the panel shows:
 `(g - 128) x 80/128` dB below the centre and `(g - 128) x 40/128` above, so +39.7 dB at 255; 0 is silence. Then
 a soft ceiling: linear up to 0.7 of it, a quadratic knee to 1.3, flat above. Static, so it is cheap enough for
-eleven voices. Gains glide over 5 ms.
+eleven voices. A new gain is reached over 10 ms
+(`FX_VOICE_DRIVE_GLIDE_S`, §S3); a level after it that can change with it should take the same time.
 
 **§V2** `fx_voice_drive_set_ceiling()`: the ceiling in the caller's units. Measured, it is 0.351 of full scale at
 the plug-in's output with the voice's Level at 255 and centre pan (0.210 at the default Level): the stage sits
 before Level and Pan, so set the ceiling to the level in the voice's own units that comes out as 0.351 at Level 255.
 
 **§V3** Anti-alias (on by default): the ceiling is evaluated in its first-order antiderivative form, which removes
-most of the folding of a hard-driven voice at no extra rate and costs half a sample of delay. Off is the plain
-curve.
+most of the folding of a hard-driven voice at no extra rate. By itself it averages neighbouring samples even where the
+curve is straight, -2 dB at 20 kHz at 96 kHz, so a one-pole inverse (`TOP_POLE`) puts the top back there: within 0.16 dB to
+20 kHz. It fades out over the knee, and the result is held at the ceiling, which the inverse would otherwise overshoot by up to
+6 dB on a hard-driven edge. Folding of a 5 kHz sine at Gain 255: -34.6 dB, against -15.2 dB with it off (the plain curve).
 
 ## Order and rates
 

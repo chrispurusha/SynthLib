@@ -113,6 +113,9 @@ typedef struct {
     int                                scissorY;
     int                                scissorW;
     int                                scissorH;
+    id<MTLBuffer>                      page;       // the vertices being gathered. notes §10
+    id<MTLCommandBuffer>               pageFor;    // ... for this command buffer alone
+    size_t                             pageUsed;
 } tMetalWindow;
 
 static tMetalWindow   gWindows[MAX_METAL_WINDOWS];
@@ -141,6 +144,40 @@ static tTextureFilter  gTextureFilter[MAX_TEXTURES] = {eTextureNearest};
 // Forward declaration: mtl_texture_alloc() fills a new texture through this, and now that the
 // entry points are file-local there is no header declaring them.
 static void mtl_texture_write(uint32_t texture, int x, int y, int width, int height, const uint8_t * rgba);
+
+#define VERTEX_PAGE_BYTES    ((size_t)256 * 1024)
+#define VERTEX_PAGES_KEPT    (16)
+static NSMutableArray<id<MTLBuffer>> * gFreePages = nil;   // under its own lock: the GPU's thread hands them back
+
+// A page the GPU has finished with, or a new one; it comes back when the current command buffer is done. notes §10
+static id<MTLBuffer> metal_vertex_page(void) {
+    id<MTLBuffer>                    page = nil;
+    NSMutableArray<id<MTLBuffer>> * pages = gFreePages;
+
+    @synchronized (pages) {
+        page = [pages lastObject];
+
+        if (page != nil) {
+            [pages removeLastObject];
+        }
+    }
+
+    if (page == nil) {
+        page = [gDevice newBufferWithLength:VERTEX_PAGE_BYTES options:MTLResourceStorageModeShared];
+    }
+
+    if (page != nil) {
+        [gCommands addCompletedHandler:^(id<MTLCommandBuffer> done) {
+            (void)done;
+            @synchronized (pages) {
+                if ([pages count] < VERTEX_PAGES_KEPT) {
+                    [pages addObject:page];
+                }
+            }
+        }];
+    }
+    return page;
+}
 
 static void metal_end_pass(void) {
     if (gEncoder != nil) {
@@ -236,7 +273,8 @@ static void mtl_init(void) {
         LOG_ERROR("Metal: no device\n");
         return;
     }
-    gQueue = [gDevice newCommandQueue];
+    gQueue     = [gDevice newCommandQueue];
+    gFreePages = [NSMutableArray array];
 
     NSError *      error   = nil;
     id<MTLLibrary> library = [gDevice newLibraryWithSource:kShaderSource options:nil error:&error];
@@ -414,6 +452,19 @@ static void mtl_submit(const tVertex * verts, size_t count, uint32_t texture) {
 
     if (bytes <= 4096u) {
         [gEncoder setVertexBytes:verts length:bytes atIndex:0];
+    } else if (bytes <= VERTEX_PAGE_BYTES) {
+        if ((gW->page == nil) || (gW->pageFor != gCommands) || (gW->pageUsed + bytes > VERTEX_PAGE_BYTES)) {
+            gW->page     = metal_vertex_page();
+            gW->pageFor  = gCommands;
+            gW->pageUsed = 0;
+        }
+
+        if (gW->page == nil) {
+            return;
+        }
+        memcpy((uint8_t *)[gW->page contents] + gW->pageUsed, verts, bytes);
+        [gEncoder setVertexBuffer:gW->page offset:gW->pageUsed atIndex:0];
+        gW->pageUsed += (bytes + 255u) & ~(size_t)255u;
     } else {
         id<MTLBuffer> buffer = [gDevice newBufferWithBytes:verts
                                                     length:bytes

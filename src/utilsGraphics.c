@@ -51,7 +51,7 @@ extern "C" {
 
 #define GLYPH_ATLAS_MIN_PX            (4)    // below this there is no glyph left to draw
 #define GLYPH_ATLAS_MAX_PX            (256)
-#define GLYPH_ATLAS_CACHE_SIZE        (6)    // distinct drawn text heights kept resident
+#define GLYPH_ATLAS_CACHE_SIZE        (24)   // distinct drawn text heights kept resident: more than a window draws, or each frame rebuilds them
 #define GLYPH_REFERENCE_PX            (72.0) // size the canonical layout metrics are taken at
 
 typedef struct {

@@ -45,7 +45,8 @@ typedef struct {
     tRgb   line;
     tRgb   point;
     tRgb   activePoint;
-    double axisY; // a horizontal reference line at this height (0..1), e.g. a bipolar level's zero; < 0 for none
+    double axisY;  // a horizontal reference line at this height (0..1), e.g. a bipolar level's zero; < 0 for none
+    bool   screen; // Shaded look: a sunken screen in place of the frame (notes §3)
 } tGraphStyle;
 
 // Draws the frame, the reference line, the points joined in order, and a handle on every movable point

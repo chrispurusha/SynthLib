@@ -46,8 +46,7 @@ double dial_drag_pixels_for_full_range(uint32_t range) {
 
 double value_to_angle(uint32_t value, uint32_t range) {
     if (range < 2) {
-        fprintf(stderr, "value_to_angle: can't deal with a range of %u\n", range);
-        exit(1);
+        return -135.0;    // one position: a library must not end its host for it
     }
     return ((double)value * (135.0 * 2.0) / (double)(range - 1)) - 135.0;
 }

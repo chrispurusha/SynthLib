@@ -29,6 +29,9 @@ two or three: G2-Edit at a 700px window on a 1x display draws text at just 6.6px
 The height is the drawn height rather than anything derived from gGlobalGuiScale, because
 module text is additionally scaled by gZoomFactor and only the drawn height sees both.
 
+The cache must hold every height one frame draws. It held 6 until 2026-12-22; a panel with more than that rebuilt several atlases in
+every frame, most of its drawing time. An unused place costs nothing.
+
 Layout is deliberately NOT driven by these atlases. get_text_width() and everything built on
 it stay on one canonical set of metrics (gCanonInfo, taken once at a reference size), so text
 widths remain continuous and proportional and boxes fit exactly as before. Only the glyph

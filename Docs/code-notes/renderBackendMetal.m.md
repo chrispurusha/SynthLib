@@ -140,6 +140,11 @@ buffer of its own. MEASURED in tools/vst3host: idle CPU of the continuously repa
 fell from 3.5% to 2.9% (GenBridge) and 4.8% to 3.6% (MidiSyncTool). It did NOT change their
 memory: the ~400 MB of GPU memory a plug-in editor shows there is not this file's (see todo).
 
+LARGER ONES SHARE A PAGE (2026-12-22). A run of text is over 4 KB, so an application full of labels still made a buffer for
+each. Up to 256 KB is now copied into a page, one after another; a page belongs to one command buffer of one window, and goes back to
+be used again only when the GPU has finished with that command buffer. Measured in an application drawing about 60 such runs a
+frame: its window thread fell from 5% to 3.7% of a core.
+
 ## 11. in `mtl_read_pixels_rgb()`
 
 TWO CONVERSIONS, and both are the contract's doing rather than Metal's. renderBackend.h

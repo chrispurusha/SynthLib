@@ -28,6 +28,12 @@
 #define PC_WAKE_A        (1e-6)     // or less, where its junction would carry this
 #define PC_SLEEP_GAP     (0.05)     // and every junction this far under that, carrying under PC_SLEEP_A, sends it to sleep
 #define PC_SLEEP_A       (1e-9)
+#define PC_KEEP          (0.01)     // notes §16
+#define PC_STRIDE        (0.004)    // and the shortest stride worth taking
+#define PC_CHOKE_DC      (1e3)      // notes §15: siemens, a coil at rest
+#define PC_GRID_G        (6.177e-4) // notes §13: a 12AX7's grid
+#define PC_GRID_X        (1.314)
+#define PC_GRID_C        (9.901)
 
 void pc_init(tPcCircuit * c, int nodes, double rate) {
     memset(c, 0, sizeof(*c));
@@ -49,8 +55,22 @@ int pc_add(tPcCircuit * c, ePcKind kind, int a, int b, int cc, double value) {
     e->n     = (kind == ePcDiode) ? 1.752 : 1.0;
     e->bf    = 200.0;
     e->br    = 2.0;
+
+    if (kind == ePcTriode) {         // notes §13: a 12AX7
+        pc_model(c, c->elems, 2.242e-3, 1.26, 103.2, 3.4);
+    } else if (kind == ePcPentode) { // notes §14: a 6L6GC
+        pc_model(c, c->elems, 1460.0, 1.35, 8.7, 48.0);
+        pc_screen(c, c->elems, 4500.0, 12.0);
+    }
     c->dirty = true;
     return c->elems++;
+}
+
+int pc_add4(tPcCircuit * c, ePcKind kind, int a, int b, int cc, int d, double value) {
+    int e = pc_add(c, kind, a, b, cc, value);
+
+    c->elem[e].d = d;
+    return e;
 }
 
 void pc_model(tPcCircuit * c, int elem, double is, double n, double bf, double br) {
@@ -58,6 +78,11 @@ void pc_model(tPcCircuit * c, int elem, double is, double n, double bf, double b
     c->elem[elem].n  = n;
     c->elem[elem].bf = bf;
     c->elem[elem].br = br;
+}
+
+void pc_screen(tPcCircuit * c, int elem, double kg2, double kvb) {
+    c->elem[elem].kg2 = kg2;
+    c->elem[elem].kvb = kvb;
 }
 
 void pc_input(tPcCircuit * c, int elem, int input) {
@@ -220,6 +245,14 @@ static void build(tPcCircuit * c, bool dc) {   // notes §1: G with the capacito
                 stamp(c->lu, e->a, e->b, dc ? 1e-12 : 2.0 * e->value / c->dt);
                 break;
 
+            case ePcL: // notes §15
+                stamp(c->lu, e->a, e->b, dc ? PC_CHOKE_DC : c->dt / (2.0 * e->value));
+                break;
+
+            case ePcIdeal:
+                e->branch        = branch++;
+                break;
+
             case ePcV: // the branch current leaves a through the source
                 e->branch        = branch++;
                 break;
@@ -263,6 +296,36 @@ static void build(tPcCircuit * c, bool dc) {   // notes §1: G with the capacito
                 c->pq[ports++]   = e->b;
                 break;
 
+            case ePcTriode: // notes §13: grid-cathode and plate-cathode, always in the solve
+                e->port          = ports;
+                c->pelem[ports]  = k;
+                c->pblock[ports] = c->pblock[ports + 1] = ports;
+                c->pcount[ports] = c->pcount[ports + 1] = 2;
+                c->pis[ports]    = c->pis[ports + 1] = 0.0;
+                c->pnvt[ports]   = c->pnvt[ports + 1] = 0.0;
+                c->pp[ports]     = e->b;
+                c->pq[ports++]   = e->c;
+                c->pp[ports]     = e->a;
+                c->pq[ports++]   = e->c;
+                break;
+
+            case ePcPentode: // notes §14: grid, screen and plate, each to the cathode, always in the solve
+                e->port          = ports;
+
+                for (int i = 0; i < 3; i++) {
+                    c->pelem[ports + i]  = k;
+                    c->pblock[ports + i] = ports;
+                    c->pcount[ports + i] = 3;
+                    c->pis[ports + i]    = c->pnvt[ports + i] = 0.0;
+                    c->pq[ports + i]     = e->c;
+                }
+
+                c->pp[ports++]   = e->b;
+                c->pp[ports++]   = e->d;
+                c->pp[ports++]   = e->a;
+                c->valves        = true;
+                break;
+
             case ePcPnp: // emitter-base and collector-base
                 e->port          = ports;
                 c->pelem[ports]  = k;
@@ -291,6 +354,16 @@ static void build(tPcCircuit * c, bool dc) {   // notes §1: G with the capacito
             if (e->b > 0) {
                 c->lu[e->b - 1][r] -= 1.0;
                 c->lu[r][e->b - 1] -= 1.0;
+            }
+        } else if (e->kind == ePcIdeal) {   // notes §15: the current into a leaves c, value times over
+            const int    node[4] = {e->a, e->b, e->c, e->d};
+            const double turn[4] = {1.0, -1.0, -e->value, e->value};
+
+            for (int i = 0; i < 4; i++) {
+                if (node[i] > 0) {
+                    c->lu[node[i] - 1][r] += turn[i];
+                    c->lu[r][node[i] - 1] += turn[i];
+                }
             }
         } else if (e->kind == ePcOpamp) {   // v(out) - A (v(+) - v(-)) = 0, or v(out) = a rail; the current into out
             if (e->c > 0) {
@@ -328,11 +401,12 @@ static void build(tPcCircuit * c, bool dc) {   // notes §1: G with the capacito
         double    col[PC_N] = {0};
         int       at;
 
-        if ((e->kind == ePcC) && !dc) {   // its history, a current into a
-            at         = c->states++;
-            e->slot    = at;
-            c->cap[at] = k;
-            c->gc[at]  = 2.0 * e->value / c->dt;
+        if (((e->kind == ePcC) || (e->kind == ePcL)) && !dc) {   // its history, a current into a
+            at          = c->states++;
+            e->slot     = at;
+            c->cap[at]  = k;
+            c->gc[at]   = (e->kind == ePcL) ? c->dt / (2.0 * e->value) : 2.0 * e->value / c->dt;
+            c->coil[at] = (e->kind == ePcL);
 
             if (e->a > 0) {
                 col[e->a - 1] = 1.0;
@@ -413,6 +487,27 @@ static void build(tPcCircuit * c, bool dc) {   // notes §1: G with the capacito
     }
 
 #undef DIFF
+
+    for (int p = 0; p < ports; p++) {   // notes §18
+        for (int i = 0; i < zs + zn; i++) {
+            c->dpt[i][p] = c->dp[p][i];
+        }
+
+        for (int q = 0; q < ports; q++) {
+            c->kt[q][p] = c->k[p][q];
+        }
+
+        for (int i = 0; i < zs; i++) {
+            c->fct[p][i] = c->fc[i][p];
+        }
+    }
+
+    for (int i = 0; i < zs; i++) {
+        for (int k = 0; k < zs + zn; k++) {
+            c->dct[k][i] = c->dc[i][k];
+        }
+    }
+
     c->dirty  = dc;   // the DC build is temporary
     c->jaGood = false;
 }
@@ -426,6 +521,89 @@ static double junction(double is, double nvt, double v, double * g) {
     return is * (e - 1.0) + PC_GMIN * v;
 }
 
+static double valve(double g, double x, double k, double v, double * slope) {   // notes §13: g (ln(1 + exp(k v)) / k)^x
+    double u = k * v, soft = ((u > 40.0) ? u : log1p(exp(u))) / k, i = g * pow(soft, x);
+
+    *slope = (soft > 0.0) ? i * x / soft / (1.0 + exp(-u)) : 0.0;
+    return i;
+}
+
+static double read_curve(const tPcCurve * t, double v, double * slope) {   // notes §17: a cubic through both ends' values and slopes
+    double at = (v - t->from) * t->per;
+    int    i  = (int)at;
+    double x = at - i, h = 1.0 / t->per, a = t->y[i], b = t->d[i] * h, up = t->y[i + 1] - a, end = t->d[i + 1] * h;
+    double c = 3.0 * up - 2.0 * b - end, e = b + end - 2.0 * up;
+
+    *slope = (b + x * (2.0 * c + 3.0 * e * x)) * t->per;
+    return a + x * (b + x * (c + e * x));
+}
+
+static bool on_curve(const tPcCurve * t, double v) {
+    return (t != NULL) && (v >= t->from) && (v < t->to);
+}
+
+static void curve_span(tPcCurve * t, double from, double to) {
+    t->from = from;
+    t->to   = to;
+    t->per  = PC_CURVE / (to - from);
+}
+
+void pc_valve_curve(tPcCurve * t, double g, double x, double k, double from, double to) {
+    curve_span(t, from, to);
+
+    for (int i = 0; i <= PC_CURVE; i++) {
+        t->y[i] = valve(g, x, k, from + i / t->per, &t->d[i]);
+    }
+}
+
+void pc_grid_curve(tPcCurve * t) {
+    pc_valve_curve(t, PC_GRID_G, PC_GRID_X, PC_GRID_C, -8.0, 24.0);
+}
+
+void pc_power_curve(tPcCurve * t, double x, double to) {   // v^x, for a pentode's cathode
+    curve_span(t, 0.0, to);
+
+    for (int i = 0; i <= PC_CURVE; i++) {
+        t->y[i] = pow(i / t->per, x);
+        t->d[i] = x * pow(i / t->per, x - 1.0);
+    }
+}
+
+void pc_curves(tPcCircuit * c, int elem, const tPcCurve * cathode, const tPcCurve * grid) {
+    c->elem[elem].curves = (tPcCurves){
+        cathode, grid
+    };
+}
+
+static double grid_current(const tPcElem * e, double v, double * slope) {
+    return on_curve(e->curves.grid, v) ? read_curve(e->curves.grid, v, slope) : valve(PC_GRID_G, PC_GRID_X, PC_GRID_C, v, slope);
+}
+
+static void pentode(const tPcElem * e, const double * v, double * j, double jac[PC_PORTS][PC_PORTS], int p) {   // notes §14
+    double vg = v[p], vs = fmax(v[p + 1], 1.0), vp = v[p + 2], gg;
+    double u = e->br * (1.0 / e->bf + vg / vs), up = exp(fmin(u, 40.0)), soft = (u > 40.0) ? u : log1p(up), on = up / (1.0 + up);
+    double drive = vs * soft / e->br, perScreen = (v[p + 1] > 1.0) ? soft / e->br - on * vg / vs : 0.0;
+    double rise, power = on_curve(e->curves.cathode, drive) ? read_curve(e->curves.cathode, drive, &rise) : pow(drive, e->n);
+    double cathode = 2.0 * power / e->is, bend = vp / e->kvb, knee = (bend > 0.0) ? atan(bend) : bend;   // straight below nothing: Newton needs a slope there
+    double plate = cathode * knee, slope;
+    double screen = drive * sqrt(drive) / e->kg2, screenSlope = 1.5 * sqrt(drive) / e->kg2;
+
+    if (!on_curve(e->curves.cathode, drive)) {
+        rise = (drive > 1e-100) ? power * e->n / drive : 0.0;
+    }
+    slope             = 2.0 * rise * knee / e->is;
+    j[p]              = grid_current(e, vg, &gg) + PC_GMIN * vg;
+    j[p + 1]          = screen + PC_GMIN * v[p + 1];
+    j[p + 2]          = plate + PC_GMIN * vp;
+    jac[p][p]         = gg + PC_GMIN;
+    jac[p][p + 1]     = jac[p][p + 2] = jac[p + 1][p + 2] = 0.0;
+    jac[p + 1][p]     = screenSlope * on;
+    jac[p + 1][p + 1] = screenSlope * perScreen + PC_GMIN;
+    jac[p + 2][p]     = slope * on;
+    jac[p + 2][p + 1] = slope * perScreen;
+    jac[p + 2][p + 2] = cathode / (e->kvb * ((bend > 0.0) ? 1.0 + bend * bend : 1.0)) + PC_GMIN;
+}
+
 static void currents(const tPcCircuit * c, const double * v, double * j, double jac[PC_PORTS][PC_PORTS]) {   // notes §12
     for (int p = 0; p < c->ports; p += c->pcount[p]) {
         const tPcElem * e = &c->elem[c->pelem[p]];
@@ -437,6 +615,19 @@ static void currents(const tPcCircuit * c, const double * v, double * j, double 
         if (e->kind == ePcG) {
             j[p]      = e->value * v[p];
             jac[p][p] = e->value;
+        } else if (e->kind == ePcTriode) {
+            double gk, gg;
+            double drive = v[p] + v[p + 1] / e->bf, grid = grid_current(e, v[p], &gg);
+            double all = on_curve(e->curves.cathode, drive) ? read_curve(e->curves.cathode, drive, &gk) : valve(e->is, e->n, e->br, drive, &gk);
+
+            j[p]              = grid + PC_GMIN * v[p];
+            j[p + 1]          = all - grid + PC_GMIN * v[p + 1];
+            jac[p][p]         = gg + PC_GMIN;
+            jac[p][p + 1]     = 0.0;
+            jac[p + 1][p]     = gk - gg;
+            jac[p + 1][p + 1] = gk / e->bf + PC_GMIN;
+        } else if (e->kind == ePcPentode) {
+            pentode(e, v, j, jac, p);
         } else if (e->kind == ePcDiode) {
             j[p] = junction(e->is, e->n * VT, v[p], &jac[p][p]);
         } else if ((e->kind == ePcNpn) || (e->kind == ePcPnp)) {   // Ebers-Moll, transport form
@@ -492,6 +683,65 @@ static bool small_factor(int n, double a[PC_PORTS][PC_PORTS], int * piv) {   // 
     }
 
     return true;
+}
+
+// notes §18: y + scale * (the columns, each times its x), four rows at a time: a few past the last are written too
+static inline void add_columns(int rows, int columns, int stride, const double *restrict m, const double *restrict x, double scale, double *restrict y) {
+    for (int i = 0; i < rows; i += 4) {
+        double a = y[i], b = y[i + 1], c = y[i + 2], d = y[i + 3];
+
+        for (int k = 0; k < columns; k++) {
+            const double * col = m + k * stride + i;
+            const double   by  = scale * x[k];
+
+            a += col[0] * by;
+            b += col[1] * by;
+            c += col[2] * by;
+            d += col[3] * by;
+        }
+
+        y[i]     = a;
+        y[i + 1] = b;
+        y[i + 2] = c;
+        y[i + 3] = d;
+    }
+}
+
+static void by_columns(int n, double a[PC_PORTS][PC_PORTS], double t[PC_PORTS][PC_PORTS]) {   // a factored matrix, its pivots inverted
+    for (int k = 0; k < n; k++) {
+        for (int i = 0; i < n; i++) {
+            t[k][i] = a[i][k];
+        }
+
+        t[k][k] = 1.0 / a[k][k];
+    }
+}
+
+static void column_solve(int n, double t[PC_PORTS][PC_PORTS], const int * piv, double *restrict b) {
+    for (int k = 0; k < n; k++) {
+        double v = b[piv[k]];
+
+        b[piv[k]] = b[k];
+        b[k]      = v;
+    }
+
+    for (int k = 0; k < n - 1; k++) {
+        const double *restrict col = t[k];
+        const double           by  = b[k];
+
+        for (int i = k + 1; i < n; i++) {
+            b[i] -= col[i] * by;
+        }
+    }
+
+    for (int k = n - 1; k >= 0; k--) {
+        const double *restrict col = t[k];
+        const double           by  = (b[k] *= col[k]);
+
+        for (int i = 0; i < k; i++) {
+            b[i] -= col[i] * by;
+        }
+    }
 }
 
 static void small_solve(int n, double a[PC_PORTS][PC_PORTS], const int * piv, double * b) {
@@ -588,9 +838,196 @@ static bool awake_set(tPcCircuit * c, const double * v) {   // notes §3: a devi
     return moved;
 }
 
+static double weigh(const tPcCircuit * c, const double * step) {   // notes §16: a grid's volts count fifty times a plate's
+    double sum = 0.0;
+
+    for (int p = 0; p < c->ports; p++) {
+        double s = step[p] * ((p == c->pblock[p]) ? 1.0 : 0.02);
+
+        sum += s * s;
+    }
+
+    return sum;
+}
+
+static bool newton_toward(tPcCircuit * c, const double * v0, int maxIter, int * spent) {   // notes §16: v + K j(v) = v0
+    const int    n     = c->ports;
+    const double tol   = (c->tol > 0.0) ? c->tol : PC_TOL;
+    double       from[PC_PORTS], step[PC_PORTS], r[PC_PORTS] = {0}, jac[PC_PORTS][PC_PORTS], last = INFINITY, scale = 1.0;
+    double *     j     = c->j;
+    bool         fresh = false;
+
+    for (int it = 0; it < maxIter; it++) {
+        double size = INFINITY;
+
+        (*spent)++;
+        currents(c, c->v, j, jac);
+
+        for (int p = 0; p < n; p++) {
+            r[p] = v0[p] - c->v[p];
+        }
+
+        add_columns(n, n, PC_PORTS, c->kt[0], j, -1.0, r);
+
+        if (c->jaGood) {   // the next correction by the Jacobian in hand: smaller than the last, or that step went wrong
+            double next[PC_PORTS];
+
+            memcpy(next, r, sizeof(next));
+            column_solve(n, c->jt, c->jpiv, next);
+            size = weigh(c, next);
+
+            if ((it > 0) && !(size <= last)) {   // too far, or by an old Jacobian: back, for half of it or a new one
+                scale     = fresh ? 0.5 * scale : 0.0;
+                c->jaGood = fresh;
+
+                if (fresh && (scale < 0.2)) {
+                    return false;
+                }
+
+                for (int p = 0; p < n; p++) {
+                    c->v[p] = from[p] + scale * step[p];
+                }
+
+                last      = fresh ? last : INFINITY;
+                scale     = fresh ? scale : 1.0;
+                continue;
+            }
+
+            if ((it == 0) || (size < PC_KEEP * last)) {
+                memcpy(step, next, sizeof(step));
+                fresh = fresh && (it > 0);
+            } else {
+                c->jaGood = false;
+            }
+        }
+
+        if (!c->jaGood) {
+            jacobian(c, jac);
+
+            if (!c->jaGood) {
+                return false;
+            }
+            memcpy(step, r, sizeof(step));
+            by_columns(n, c->ja, c->jt);
+            column_solve(n, c->jt, c->jpiv, step);
+            size  = weigh(c, step);
+            fresh = true;
+        }
+        last  = size;
+        scale = 1.0;
+        memcpy(from, c->v, sizeof(from));
+
+        for (int p = 0; p < n; p++) {
+            c->v[p] += step[p];
+        }
+
+        if (size < tol * tol) {   // notes §3: the currents follow the last small step to first order
+            for (int p = 0; p < n; p++) {
+                for (int m = c->pblock[p]; m < c->pblock[p] + c->pcount[p]; m++) {
+                    j[p] += jac[p][m] * step[m];
+                }
+            }
+
+            return true;
+        }
+    }
+
+    return false;
+}
+
+// notes §16: the devices' currents brought in from none to all, wherever the last sample was
+static bool from_nothing(tPcCircuit * c, const double * want, int * spent) {
+    const int n = c->ports;
+    double    k[PC_PORTS][PC_PORTS], kt[PC_PORTS][PC_PORTS], solved[PC_PORTS], at = 0.0, stride = 0.01;
+
+    memcpy(k, c->k, sizeof(k));
+    memcpy(kt, c->kt, sizeof(kt));
+    memcpy(solved, want, sizeof(solved));
+
+    while ((at < 1.0) && (stride > 1e-5) && (*spent < 4 * PC_MAX_ITER)) {
+        double next = fmin(at + stride, 1.0);
+
+        for (int p = 0; p < n; p++) {
+            for (int q = 0; q < n; q++) {
+                c->k[p][q]  = next * k[p][q];
+                c->kt[p][q] = next * kt[p][q];
+            }
+        }
+
+        memcpy(c->v, solved, sizeof(solved));
+        c->jaGood = false;
+
+        if (newton_toward(c, want, 12, spent)) {
+            memcpy(solved, c->v, sizeof(solved));
+            at      = next;
+            stride *= 3.0;
+        } else {
+            stride *= 0.25;
+        }
+    }
+    memcpy(c->k, k, sizeof(k));
+    memcpy(c->kt, kt, sizeof(kt));
+    c->jaGood = false;
+    return at >= 1.0;
+}
+
+static int newton_damped(tPcCircuit * c, int maxIter) {   // notes §16: for circuits with output valves; every device in
+    const int n = c->ports, nz = c->states + c->sources;
+    double    want[PC_PORTS], had[PC_PORTS], solved[PC_PORTS], unused[PC_PORTS][PC_PORTS], at = 0.0, stride = 0.5;
+    int       spent = 0;
+
+    awake_set(c, c->v);
+
+    memset(want, 0, sizeof(want));
+    add_columns(n, nz, PC_PORTS, c->dpt[0], c->z, 1.0, want);
+
+    if (newton_toward(c, want, 12, &spent)) {
+        return spent;
+    }
+    memcpy(solved, c->vprev, sizeof(solved));   // the last sample's solution, and the v0 it is exact for
+    currents(c, solved, c->j, unused);
+
+    for (int p = 0; p < n; p++) {
+        had[p] = solved[p];
+
+        for (int q = 0; q < n; q++) {
+            had[p] += c->k[p][q] * c->j[q];
+        }
+    }
+
+    while ((at < 1.0) && (spent < maxIter) && (stride > PC_STRIDE)) {   // from there to here in strides as long as it can take
+        double next = fmin(at + stride, 1.0), v0[PC_PORTS];
+
+        for (int p = 0; p < n; p++) {
+            v0[p] = had[p] + next * (want[p] - had[p]);
+        }
+
+        memcpy(c->v, solved, sizeof(solved));
+        c->jaGood = false;
+
+        if (newton_toward(c, v0, 12, &spent)) {
+            memcpy(solved, c->v, sizeof(solved));
+            at      = next;
+            stride *= 2.0;
+        } else {
+            stride *= 0.25;
+        }
+    }
+
+    if ((at < 1.0) && !from_nothing(c, want, &spent)) {   // hold the nearest solution
+        memcpy(c->v, solved, sizeof(solved));
+        currents(c, c->v, c->j, unused);
+    }
+    return spent;
+}
+
 static int newton(tPcCircuit * c, int maxIter) {   // notes §3: v = v0 - K j(v) over the awake ports, the last Jacobian kept
     int    n = c->ports, it = 0, nz = c->states + c->sources, total = 0;
     double v0[PC_PORTS], * j = c->j, jac[PC_PORTS][PC_PORTS], r[PC_PORTS], step[PC_PORTS];
+
+    if (c->valves) {
+        return newton_damped(c, maxIter);
+    }
 
     for (int p = 0; p < n; p++) {
         double sum = 0.0;
@@ -705,15 +1142,15 @@ void pc_dc(tPcCircuit * c) {   // notes §4: the capacitors open, then charged t
     double v[PC_ELEMS] = {0};
 
     for (int k = 0; k < c->elems; k++) {
-        if (c->elem[k].kind == ePcC) {
+        if ((c->elem[k].kind == ePcC) || (c->elem[k].kind == ePcL)) {
             v[k] = pc_node(c, c->elem[k].a) - pc_node(c, c->elem[k].b);
         }
     }
 
     build(c, false);
 
-    for (int s = 0; s < c->states; s++) {   // at rest no current flows: the history is G v
-        c->z[s] = c->gc[s] * v[c->cap[s]];
+    for (int s = 0; s < c->states; s++) {                                             // at rest no current flows: the history is G v
+        c->z[s] = c->coil[s] ? -PC_CHOKE_DC * v[c->cap[s]] : c->gc[s] * v[c->cap[s]]; // notes §15: a coil's, its current
     }
 
     c->pending  = false;
@@ -783,23 +1220,32 @@ void pc_step(tPcCircuit * c) {   // notes §1
         memcpy(c->v, keep, sizeof(keep));
     }
 
-    double next[PC_STATES];
+    double next[PC_STATES], volts[PC_STATES] = {0};
 
-    zs         = c->states;
-    nz         = c->states + c->sources;
+    zs = c->states;
+    nz = c->states + c->sources;
+
+    if (c->valves) {
+        add_columns(zs, nz, PC_STATES, c->dct[0], c->z, 1.0, volts);
+        add_columns(zs, c->ports, PC_STATES, c->fct[0], c->j, -1.0, volts);
+    }
 
     for (int s = 0; s < zs; s++) {   // trapezoidal: the next history is 2 G v - the last
-        double v = 0.0;
+        double v = volts[s];
 
-        for (int i = 0; i < nz; i++) {
+        for (int i = 0; !c->valves && (i < nz); i++) {   // notes §18: in this order, to the last bit
             v += c->dc[s][i] * c->z[i];
         }
 
-        for (int p = 0; p < c->ports; p++) {
+        for (int p = 0; !c->valves && (p < c->ports); p++) {
             v -= c->fc[s][p] * c->j[p];
         }
 
-        next[s] = c->restart ? c->gc[s] * v : 2.0 * c->gc[s] * v - c->z[s];
+        if (c->coil[s]) {   // notes §15
+            next[s] = c->z[s] - (c->restart ? 1.0 : 2.0) * c->gc[s] * v;
+        } else {
+            next[s] = c->restart ? c->gc[s] * v : 2.0 * c->gc[s] * v - c->z[s];
+        }
     }
 
     memcpy(c->znext, next, sizeof(double) * zs);
@@ -855,6 +1301,31 @@ void pc_spice(const tPcCircuit * c, FILE * f, const char * inputWave[PC_INPUTS])
 
             case ePcDiode:
                 fprintf(f, "D%d %d %d d%d\n.model d%d D(IS=%g N=%g)\n", k, e->a, e->b, k, k, e->is, e->n);
+                break;
+
+            case ePcTriode:
+                fprintf(f, "B%dg %d %d I=%g*pow(ln(1+exp(%g*V(%d,%d)))/%g,%g)\n", k, e->b, e->c, PC_GRID_G, PC_GRID_C, e->b, e->c,
+                        PC_GRID_C, PC_GRID_X);
+                fprintf(f, "B%dp %d %d I=%g*pow(ln(1+exp(%g*(V(%d,%d)+V(%d,%d)/%g)))/%g,%g)-%g*pow(ln(1+exp(%g*V(%d,%d)))/%g,%g)\n", k, e->a, e->c,
+                        e->is, e->br, e->b, e->c, e->a, e->c, e->bf, e->br, e->n, PC_GRID_G, PC_GRID_C, e->b, e->c, PC_GRID_C, PC_GRID_X);
+                break;
+
+            case ePcPentode:
+                fprintf(f, "B%dg %d %d I=%g*pow(ln(1+exp(%g*V(%d,%d)))/%g,%g)\n", k, e->b, e->c, PC_GRID_G, PC_GRID_C, e->b, e->c,
+                        PC_GRID_C, PC_GRID_X);
+                fprintf(f, "B%de e%d 0 V=V(%d,%d)*ln(1+exp(%g*(%.12g+V(%d,%d)/V(%d,%d))))/%g\n", k, k, e->d, e->c, e->br, 1.0 / e->bf, e->b,
+                        e->c, e->d, e->c, e->br);
+                fprintf(f, "B%ds %d %d I=pow(V(e%d),1.5)/%g\nB%dp %d %d I=2*pow(V(e%d),%g)*(atan(max(V(%d,%d),0)/%g)+min(V(%d,%d),0)/%g)/%g\n", k, e->d, e->c,
+                        k, e->kg2, k, e->a, e->c, k, e->n, e->a, e->c, e->kvb, e->a, e->c, e->kvb, e->is);
+                break;
+
+            case ePcL:
+                fprintf(f, "L%d %d %d %.9g\n", k, e->a, e->b, e->value);
+                break;
+
+            case ePcIdeal:
+                fprintf(f, "E%d %d t%d %d %d %.9g\nV%d t%d %d 0\nF%d %d %d V%d %.9g\n", k, e->a, k, e->c, e->d, e->value, k, k, e->b, k, e->c,
+                        e->d, k, -e->value);
                 break;
 
             case ePcNpn:

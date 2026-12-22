@@ -3,6 +3,17 @@
 Older sections below describe the per-project submodule and hand-kept source lists, both gone since 2026-10-30:
 one checkout, one build - see `Docs/build.md`.
 
+## Installers for every application and plug-in (owner 2026-12-22)
+
+One installer a product on macOS, Windows and Linux, in place of dragging files out of a `.dmg` or a zip. It should put the
+application, VST3 and Audio Unit where they belong and let each be left out, replace an older copy, and remove everything again.
+Shared here rather than written per project, since the `do-release` scripts already repeat one another. To settle first:
+
+- macOS: with no paid developer membership a `.pkg` is stopped by Gatekeeper just as the `.dmg` is. Find out what one
+  installed by hand still needs cleared, and whether it saves the user any step.
+- Windows: an unsigned installer meets SmartScreen. Both x64 and arm64.
+- Linux: waits for the Linux port (`Docs/linux-port-plan.md`).
+
 ## Undo and redo, everywhere (owner 2026-12-14)
 
 BUILT 2026-12-16 (`plugin/synthlibUndo.c`; notes in `Docs/code-notes/synthlibUndo.md`): every AllAlike plug-in undoes

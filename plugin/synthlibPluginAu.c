@@ -40,6 +40,7 @@
 #define MAX_LISTENERS        (32)
 #define MAX_RENDER_NOTIFY    (8)
 #define MAX_INSTANCES        (64)
+#define MAX_IN_BUSES         (8)
 
 // A host must tell us its slice size before rendering, but auval and a few hosts render before
 // setting it. This is what MaximumFramesPerSlice reports until then.
@@ -77,6 +78,15 @@ typedef struct {
     uint32_t offset;            // frames into the render it belongs to
 } tQueuedEvent;
 
+// How a host feeds an input. Either it hands over a callback to pull from, or it connects another unit's output to ours;
+// both are stored and neither is assumed.
+typedef struct {
+    AURenderCallbackStruct callback;
+    bool                   haveCallback;
+    AudioUnit              sourceUnit;
+    UInt32                 sourceBus;
+} tInputFeed;
+
 typedef struct {
     // FIRST, AND IT MUST STAY FIRST. The pointer the factory returns is the address of this member,
     // and every method the host calls is handed that same pointer back as `self`.
@@ -86,12 +96,7 @@ typedef struct {
     const tSynthLibPluginDesc *   desc;
     void *                        inst;
 
-    // How a host feeds an EFFECT. Either it hands over a callback to pull from, or it connects
-    // another unit's output to our input; both are stored and neither is assumed.
-    AURenderCallbackStruct inputCallback;
-    bool                   haveInputCallback;
-    AudioUnit              inputSourceUnit;
-    UInt32                 inputSourceBus;
+    tInputFeed                    feed[MAX_IN_BUSES];   // one an input bus
 
     // The host's transport, such as it is. See tSynthLibTransport: an Audio Unit host installs
     // these or does not, and answers from whatever it feels like rather than from the block being
@@ -233,6 +238,16 @@ static uint32_t input_channels(const tSynthLibPluginDesc * d) {
     return (d->numInputs > 0u) ? d->inputs[0].channels : 0u;
 }
 
+static uint32_t all_input_channels(const tSynthLibPluginDesc * d) {
+    uint32_t total = 0;
+
+    for (uint32_t b = 0; b < d->numInputs; b++) {
+        total += d->inputs[b].channels;
+    }
+
+    return total;
+}
+
 static uint32_t all_output_channels(const tSynthLibPluginDesc * d) {
     uint32_t total = 0;
 
@@ -253,13 +268,22 @@ static uint32_t first_channel_of(const tSynthLibPluginDesc * d, uint32_t bus) {
     return first;
 }
 
-// The channels of one element: the first input bus, or any output bus
+// The channels of one element
 static uint32_t element_channels(const tSynthLibPluginDesc * d, AudioUnitScope scope, AudioUnitElement element) {
     if (scope == kAudioUnitScope_Input) {
-        return input_channels(d);
+        return (element < d->numInputs) ? d->inputs[element].channels : 0u;
     }
 
     return (element < d->numOutputs) ? d->outputs[element].channels : 0u;
+}
+
+// An output's always; an input's only where there is more than one to tell apart
+static const char * element_name(const tSynthLibPluginDesc * d, AudioUnitScope scope, AudioUnitElement element) {
+    if ((scope == kAudioUnitScope_Input) && (d->numInputs > 1u) && (element < d->numInputs)) {
+        return d->inputs[element].name;
+    }
+
+    return ((scope == kAudioUnitScope_Output) && (element < d->numOutputs)) ? d->outputs[element].name : NULL;
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -646,8 +670,7 @@ static OSStatus au_get_property_info(void * self, AudioUnitPropertyID id, AudioU
 
         case kAudioUnitProperty_ElementName:   // what a host calls each output: "BD", "Kick"
 
-            if (  (scope != kAudioUnitScope_Output) || (element >= d->numOutputs)
-               || (d->outputs[element].name == NULL)) {
+            if (element_name(d, scope, element) == NULL) {
                 return kAudioUnitErr_InvalidProperty;
             }
             size = sizeof(CFStringRef);
@@ -849,6 +872,10 @@ static OSStatus au_get_property(void * self, AudioUnitPropertyID id, AudioUnitSc
             if (is_list(&p) == true) {
                 info->flags |= kAudioUnitParameterFlag_ValuesHaveStrings;
             }
+
+            if ((p.flags & SYNTHLIB_PARAM_META) != 0u) {
+                info->flags |= kAudioUnitParameterFlag_IsGlobalMeta;
+            }
             // The 52-byte name is the legacy field, filled as well as the CFString: some hosts and
             // every old one read only this.
             strncpy(info->name, p.title, sizeof(info->name) - 1);
@@ -893,7 +920,7 @@ static OSStatus au_get_property(void * self, AudioUnitPropertyID id, AudioUnitSc
             break;
 
         case kAudioUnitProperty_ElementName:   // the caller releases it
-            *(CFStringRef *)outData = CFStringCreateWithCString(NULL, d->outputs[element].name, kCFStringEncodingUTF8);
+            *(CFStringRef *)outData = CFStringCreateWithCString(NULL, element_name(d, scope, element), kCFStringEncodingUTF8);
             break;
 
         case kAudioUnitProperty_ElementCount:
@@ -1210,9 +1237,12 @@ static OSStatus au_set_property(void * self, AudioUnitPropertyID id, AudioUnitSc
             }
             const AudioUnitConnection * conn = (const AudioUnitConnection *)inData;
 
-            au->inputSourceUnit   = conn->sourceAudioUnit;
-            au->inputSourceBus    = conn->sourceOutputNumber;
-            au->haveInputCallback = false;          // a connection replaces a callback
+            if (element >= MAX_IN_BUSES) {
+                return kAudioUnitErr_InvalidElement;
+            }
+            au->feed[element].sourceUnit   = conn->sourceAudioUnit;
+            au->feed[element].sourceBus    = conn->sourceOutputNumber;
+            au->feed[element].haveCallback = false; // a connection replaces a callback
             return noErr;
         }
 
@@ -1221,9 +1251,13 @@ static OSStatus au_set_property(void * self, AudioUnitPropertyID id, AudioUnitSc
             if ((inData == NULL) || (inDataSize < sizeof(AURenderCallbackStruct))) {
                 return kAudioUnitErr_InvalidPropertyValue;
             }
-            memcpy(&au->inputCallback, inData, sizeof(au->inputCallback));
-            au->haveInputCallback = (au->inputCallback.inputProc != NULL);
-            au->inputSourceUnit   = NULL;           // and a callback replaces a connection
+
+            if (element >= MAX_IN_BUSES) {
+                return kAudioUnitErr_InvalidElement;
+            }
+            memcpy(&au->feed[element].callback, inData, sizeof(au->feed[element].callback));
+            au->feed[element].haveCallback = (au->feed[element].callback.inputProc != NULL);
+            au->feed[element].sourceUnit   = NULL;  // and a callback replaces a connection
             return noErr;
         }
 
@@ -1674,55 +1708,82 @@ static OSStatus ensure_owned_buffer(tSynthLibAu * au, UInt32 frames) {
     return noErr;
 }
 
-// PULLING THE INPUT, for an effect. A host either installs a render callback or connects another
-// unit's output to ours, and either way the samples do not arrive - they are fetched, from here,
-// during our own render.
-static OSStatus pull_input(tSynthLibAu * au, AudioUnitRenderActionFlags * flags,
-                           const AudioTimeStamp * ts, UInt32 frames) {
-    uint32_t channels = input_channels(au->desc);
+static bool is_fed(const tInputFeed * f) {
+    return f->haveCallback || (f->sourceUnit != NULL);
+}
 
-    if ((channels == 0u) || ((au->haveInputCallback == false) && (au->inputSourceUnit == NULL))) {
-        return noErr;       // nothing connected, which is legal and common
+// PULLING AN INPUT BUS. A host either installs a render callback or connects another
+// unit's output to ours, and either way the samples do not arrive - they are fetched, from here,
+// during our own render. `first` is where its channels go in inputChannels; they stay NULL if nothing came.
+static bool pull_input(tSynthLibAu * au, AudioUnitRenderActionFlags * flags, const AudioTimeStamp * ts,
+                       UInt32 frames, uint32_t bus, uint32_t first) {
+    tInputFeed *               f        = &au->feed[bus];
+    uint32_t                   channels = au->desc->inputs[bus].channels;
+    AudioUnitRenderActionFlags inFlags  = (flags != NULL) ? *flags : 0;
+    OSStatus                   err;
+
+    for (uint32_t c = 0; c < channels; c++) {
+        au->inputChannels[first + c] = NULL;
     }
 
-    if (au->inputFrames < frames) {
-        float * block = (float *)realloc(au->inputSamples, (size_t)frames * channels * sizeof(float));
-
-        if (block == NULL) {
-            return kAudioUnitErr_FailedInitialization;
-        }
-        au->inputSamples = block;
-        au->inputFrames  = frames;
+    if ((channels == 0u) || !is_fed(f)) {
+        return false;       // nothing connected, which is legal and common
     }
 
     for (UInt32 c = 0; c < channels; c++) {
         au->inputList->mBuffers[c].mNumberChannels = 1;
         au->inputList->mBuffers[c].mDataByteSize   = frames * (UInt32)sizeof(float);
-        au->inputList->mBuffers[c].mData           = au->inputSamples + ((size_t)c * au->inputFrames);
+        au->inputList->mBuffers[c].mData           = au->inputSamples + ((size_t)(first + c) * au->inputFrames);
     }
 
     au->inputList->mNumberBuffers = channels;
 
-    AudioUnitRenderActionFlags inFlags = (flags != NULL) ? *flags : 0;
-    OSStatus                   err;
-
-    if (au->haveInputCallback == true) {
-        err = au->inputCallback.inputProc(au->inputCallback.inputProcRefCon, &inFlags,
-                                          ts, 0, frames, au->inputList);
+    if (f->haveCallback) {
+        err = f->callback.inputProc(f->callback.inputProcRefCon, &inFlags, ts, bus, frames, au->inputList);
     } else {
-        err = AudioUnitRender(au->inputSourceUnit, &inFlags, ts,
-                              au->inputSourceBus, frames, au->inputList);
+        err = AudioUnitRender(f->sourceUnit, &inFlags, ts, f->sourceBus, frames, au->inputList);
     }
 
     if (err != noErr) {
-        return err;
+        return false;
     }
 
     for (UInt32 c = 0; c < channels; c++) {
-        au->inputChannels[c] = (const float *)au->inputList->mBuffers[c].mData;
+        au->inputChannels[first + c] = (const float *)au->inputList->mBuffers[c].mData;
     }
 
-    return noErr;
+    return true;
+}
+
+// notes §14. How many channels the plug-in is given, 0 when no bus brought anything
+static uint32_t pull_inputs(tSynthLibAu * au, AudioUnitRenderActionFlags * flags, const AudioTimeStamp * ts, UInt32 frames) {
+    uint32_t total = all_input_channels(au->desc), first = 0;
+    bool     fed   = false, any = false;
+
+    for (uint32_t b = 0; b < au->desc->numInputs; b++) {
+        fed = fed || is_fed(&au->feed[b]);
+    }
+
+    if ((total == 0u) || !fed) {
+        return 0u;
+    }
+
+    if (au->inputFrames < frames) {
+        float * block = (float *)realloc(au->inputSamples, (size_t)frames * total * sizeof(float));
+
+        if (block == NULL) {
+            return 0u;
+        }
+        au->inputSamples = block;
+        au->inputFrames  = frames;
+    }
+
+    for (uint32_t b = 0; b < au->desc->numInputs; b++) {
+        any    = pull_input(au, flags, ts, frames, b, first) || any;
+        first += au->desc->inputs[b].channels;
+    }
+
+    return any ? total : 0u;
 }
 
 // notes §9
@@ -1825,17 +1886,10 @@ static void fill_transport(tSynthLibAu * au, const AudioTimeStamp * ts, tSynthLi
 static void run_block(tSynthLibAu * au, AudioUnitRenderActionFlags * ioActionFlags, const AudioTimeStamp * inTimeStamp,
                       UInt32 inNumberFrames, float ** channels, uint32_t numChannels) {
     const tSynthLibPluginDesc * d     = au->desc;
-    uint32_t                    numIn = 0;
-
-    if (input_channels(d) > 0u) {
-        // A FAILED PULL IS NOT A FAILED RENDER. The host is told nothing arrived - numIn stays 0 -
-        // and the plug-in produces whatever it produces with no input, which for every plug-in here
-        // is exactly what it produces anyway.
-        if (pull_input(au, ioActionFlags, inTimeStamp, inNumberFrames) == noErr) {
-            numIn = ((au->haveInputCallback == true) || (au->inputSourceUnit != NULL))
-                    ? input_channels(d) : 0u;
-        }
-    }
+    // A FAILED PULL IS NOT A FAILED RENDER. The plug-in is told nothing arrived - numIn stays 0 -
+    // and produces whatever it produces with no input, which for every plug-in here
+    // is exactly what it produces anyway.
+    uint32_t                    numIn = pull_inputs(au, ioActionFlags, inTimeStamp, inNumberFrames);
     tSynthLibTransport transport;
 
     fill_transport(au, inTimeStamp, &transport);
@@ -1851,9 +1905,10 @@ static void run_block(tSynthLibAu * au, AudioUnitRenderActionFlags * ioActionFla
         // current - it simply does not get to touch the audio. No input connected is silence, and
         // so is every output bus past the first.
         uint32_t main = output_channels(d);
+        uint32_t have = (numIn < input_channels(d)) ? numIn : input_channels(d);
 
         for (uint32_t c = 0; c < numChannels; c++) {
-            const float * source = ((numIn > 0u) && (c < main)) ? au->inputChannels[(c < numIn) ? c : (numIn - 1u)] : NULL;
+            const float * source = ((have > 0u) && (c < main)) ? au->inputChannels[(c < have) ? c : (have - 1u)] : NULL;
 
             if (source == NULL) {
                 memset(channels[c], 0, (size_t)inNumberFrames * sizeof(float));
@@ -2339,9 +2394,9 @@ AudioComponentPlugInInterface * SynthLibAUFactory(const AudioComponentDescriptio
         return NULL;
     }
     uint32_t                    outChannels = output_channels(d);
-    uint32_t                    inChannels  = input_channels(d);
+    uint32_t                    inChannels  = all_input_channels(d);
 
-    if (outChannels == 0u) {
+    if ((outChannels == 0u) || (d->numInputs > MAX_IN_BUSES)) {
         return NULL;
     }
     tSynthLibAu *               au          = (tSynthLibAu *)calloc(1, sizeof(tSynthLibAu));

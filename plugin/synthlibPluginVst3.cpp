@@ -49,6 +49,7 @@
 #include "synthlibLog.h"
 
 #define SYNTHLIB_MAX_OUT_CHANNELS    (32)   // every output bus together, as process() receives them
+#define SYNTHLIB_MAX_IN_CHANNELS     (32)   // and every input bus
 
 using namespace Steinberg;
 using namespace Steinberg::Vst;
@@ -507,10 +508,15 @@ public:
     }
 
     tresult PLUGIN_API activateBus(MediaType type, BusDirection dir, int32 index, TBool state) SMTG_OVERRIDE {
-        (void)type;
-        (void)dir;
-        (void)index;
-        (void)state;
+        if ((type == kAudio) && (dir == kInput) && (index >= 0) && (index < 32)) {
+            uint32_t bit = 1u << index;
+
+            if (state != 0) {
+                activeIn.fetch_or(bit);
+            } else {
+                activeIn.fetch_and(~bit);
+            }
+        }
         return kResultOk;
     }
 
@@ -678,8 +684,11 @@ public:
         // crashes the host rather than the other way round.
         const float * const * in    = nullptr;
         uint32_t              numIn = 0;
+        const float *         ins[SYNTHLIB_MAX_IN_CHANNELS];
 
-        if ((data.numInputs > 0) && (data.inputs != nullptr) &&
+        if (desc->numInputs > 1u) {
+            in = every_input(data, ins, &numIn);
+        } else if ((data.numInputs > 0) && (data.inputs != nullptr) &&
             (data.inputs[0].channelBuffers32 != nullptr) && (data.inputs[0].numChannels > 0)) {
             in    = (const float * const *)data.inputs[0].channelBuffers32;
             numIn = (uint32_t)data.inputs[0].numChannels;
@@ -716,6 +725,28 @@ public:
         resume_fade(outs, numOut, (uint32_t)data.numSamples);
         silence_flags(data);
         return kResultOk;
+    }
+
+    // notes §12 (synthlibPlugin.h) - EVERY input bus, for a plug-in that declared more than one. A bus the host has not
+    // activated, or left out, is NULL channels: some hosts send silence there, which is not the same thing
+    const float * const * every_input(const ProcessData & data, const float ** ins, uint32_t * numIn) const {
+        bool any = false;
+
+        for (uint32_t b = 0; b < desc->numInputs; b++) {
+            bool here = (data.inputs != nullptr) && ((int32)b < data.numInputs) && (data.inputs[b].channelBuffers32 != nullptr)
+                        && ((b == 0u) || ((activeIn.load() & (1u << b)) != 0u));
+
+            for (uint32_t c = 0; (c < desc->inputs[b].channels) && (*numIn < SYNTHLIB_MAX_IN_CHANNELS); c++) {
+                ins[*numIn] = (here && ((int32)c < data.inputs[b].numChannels)) ? data.inputs[b].channelBuffers32[c] : nullptr;
+                any         = any || (ins[*numIn] != nullptr);
+                (*numIn)++;
+            }
+        }
+
+        if (!any) {
+            *numIn = 0;
+        }
+        return any ? ins : nullptr;
     }
 
     static FUnknown * createInstance(const tSynthLibPluginDesc * d) {
@@ -989,6 +1020,7 @@ private:
     std::chrono::steady_clock::time_point lastCall;     // notes §14
     uint64_t                    callCount = 0;
     uint32_t                    fadeIn    = 0;          // samples into the fade, from 0
+    std::atomic<uint32_t>       activeIn{0};            // a bit per input bus the host has activated
     IConnectionPoint *          peer    = nullptr;
     IHostApplication *          hostApp = nullptr;
 };
