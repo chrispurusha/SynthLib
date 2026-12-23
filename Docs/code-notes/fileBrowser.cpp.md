@@ -63,3 +63,11 @@ rows read as if they were being chosen (CT, 2026-11-12).
 `set_file_browser_filter()` names a function that decides, by file name, which files are listed. Folders are
 always listed, so the user can still move about. The filter stays set until it is changed, so a product that opens
 the browser for different kinds of file sets it each time it opens one. NULL lists everything, which is the default.
+
+## 8. The places on Windows
+
+Desktop, Documents and Downloads are asked of Windows, not taken to be in the user's folder: OneDrive and Parallels
+both move them, and leave empty ones of the same name behind (2026-12-23: a browser on a virtual machine showed
+nothing at all). Every drive is listed by its letter, mapped network ones included. Volume names are not asked for, as
+an absent disc or network drive can take seconds to answer. Paths are in the ANSI code page, as `fopen()` and
+`std::filesystem` have them.

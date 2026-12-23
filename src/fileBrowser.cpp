@@ -33,6 +33,14 @@
 #include <string>
 #include <vector>
 
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <shlobj.h>
+#endif
+
 #include "synthlibDefs.h"
 #include "geometry.h"
 #include "utilsGraphics.h"
@@ -147,6 +155,55 @@ std::string default_start_directory(void) {
     return ec ? std::string(".") : cwd.string();
 }
 
+#ifdef _WIN32
+// notes §8
+std::string known_folder(const GUID &id) {
+    PWSTR       wide = nullptr;
+    std::string path;
+
+    if (SUCCEEDED(SHGetKnownFolderPath(id, 0, nullptr, &wide))) {
+        char narrow[MAX_PATH * 2] = {0};
+
+        if (WideCharToMultiByte(CP_ACP, 0, wide, -1, narrow, (int)sizeof(narrow), nullptr, nullptr) > 0) {
+            path = narrow;
+        }
+    }
+    CoTaskMemFree(wide);
+    return path;
+}
+
+void add_places(void) {
+    static const struct {
+        const char * label;
+        GUID         id;
+    }     kFolders[] = {
+        {"Desktop",   {0xB4BFCC3A, 0xDB2C, 0x424C, {0xB0, 0x29, 0x7F, 0xE9, 0x9A, 0x87, 0xC6, 0x41}}},
+        {"Documents", {0xFDD39AD0, 0x238F, 0x46AF, {0xAD, 0xB4, 0x6C, 0x85, 0x48, 0x03, 0x69, 0xC7}}},
+        {"Downloads", {0x374DE290, 0x123F, 0x4565, {0x91, 0x64, 0x39, 0xC4, 0x92, 0x5E, 0x46, 0x7B}}},
+    };
+    DWORD drives     = GetLogicalDrives();
+
+    for (const auto &folder : kFolders) {
+        std::string path = known_folder(folder.id);
+
+        if (!path.empty()) {
+            sState.sidebar.push_back({folder.label, path, false});
+        }
+    }
+
+    sState.sidebar.push_back({"Drives", "", true});
+
+    for (int i = 0; i < 26; i++) {
+        if ((drives & (1u << i)) != 0) {
+            std::string drive = std::string(1, (char)('A' + i)) + ":";
+
+            sState.sidebar.push_back({drive, drive + "\\", false});
+        }
+    }
+}
+
+#endif
+
 void refresh_sidebar(void) {
     sState.sidebar.clear();
 
@@ -155,6 +212,9 @@ void refresh_sidebar(void) {
     sState.sidebar.push_back({"Favorites", "", true});
     sState.sidebar.push_back({"Home", home, false});
 
+#ifdef _WIN32
+    add_places();
+#else
     static const char *       kFavoriteSubfolders[] = {"Desktop", "Documents", "Downloads"};
 
     for (const char * sub : kFavoriteSubfolders) {
@@ -201,6 +261,8 @@ void refresh_sidebar(void) {
     for (const tSidebarItem &v : volumes) {
         sState.sidebar.push_back(v);
     }
+
+#endif
 }
 
 void refresh_directory_listing(void) {
