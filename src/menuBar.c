@@ -42,7 +42,7 @@ extern "C" {
 // Index into the caller's items[] of the top-level label whose dropdown is
 // currently open, -1 = none. This is the only state this file owns — the
 // dropdown itself is entirely tracked by gContextMenu.
-static tRgb                 sBar       = RGB_GREY_3, sLit = RGB_GREY_5, sInk = RGB_WHITE;
+static tRgb                 sBar = RGB_GREY_3, sLit = RGB_GREY_5, sInk = RGB_WHITE;
 static int32_t              sOpenIndex = -1;
 
 static const tMenuBarUndo * sUndo;

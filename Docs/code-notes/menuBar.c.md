@@ -23,3 +23,7 @@ undo stack's (`synthlibPanelUi` notes §16); an application wires its own. Added
 
 A title is lit under the pointer, and nothing else may ask for a frame when the pointer leaves it: the bar asks for one each time that changes. Before, a
 title could stay lit until something else redrew.
+
+## 4. Colours
+
+`menu_bar_set_colours(bar, lit, ink)` changes the row, a lit title and the titles' text, for a product with colour themes. Without it they are as they always were. The menus that open are not changed.

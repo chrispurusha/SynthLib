@@ -39,8 +39,8 @@ typedef struct {
     void (*step)(bool redo);
 } tMenuBarUndo;
 
-void menu_bar_set_colours(tRgb bar, tRgb lit, tRgb ink);   // for an application with colour themes
-void menu_bar_set_undo(const tMenuBarUndo * undo);   // NULL: no buttons
+void menu_bar_set_colours(tRgb bar, tRgb lit, tRgb ink); // for an application with colour themes
+void menu_bar_set_undo(const tMenuBarUndo * undo);       // NULL: no buttons
 tRectangle menu_bar_undo_rect(tRectangle bar, bool redo);
 
 void render_menu_bar(const tMenuBarItem * items, tRectangle bar);
