@@ -23,7 +23,7 @@ to switch it back on. A permission error only: a folder that does not exist stil
 draw_button() sizes its label text directly off the height of the rectangle passed in (see
 utilsGraphics.cpp — there's no separate font-size parameter), so every button here uses
 STANDARD_TEXT_HEIGHT for its height, matching the text size every other button in the app
-renders at, rather than a larger "easier to click" rectangle. (G2-Edit's own defs.h has a
+renders at, rather than a larger "easier to click" rectangle. (G2Alike's own defs.h has a
 STANDARD_BUTTON_TEXT_HEIGHT alias for the same 12.0 value, but that header is app-specific and
 this file can only see synthlibDefs.h.)
 

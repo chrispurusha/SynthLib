@@ -27,6 +27,8 @@ extern "C" {
 #include <stdatomic.h>
 #include <string.h>
 
+#include <GLFW/glfw3.h>   // key numbers only
+
 #include "synthlibDefs.h"
 #include "geometry.h"
 #include "utilsGraphics.h"
@@ -202,6 +204,14 @@ static void cancel_pending_collapse(void) {
     sCollapseArmedTime  = 0.0;
 }
 
+// notes §9
+static bool    sKeyed              = false;
+static tCoord  sKeyedMouse         = {0};
+
+static bool item_enabled(const tMenuItem * item) {
+    return (item->action != NULL) || (item->subMenu != NULL);
+}
+
 void open_context_menu(tCoord coord, tMenuItem * items, uint32_t columns, double cellWidth) {
     cancel_pending_collapse();
     gContextMenu.frame[0]       = (tMenuFrame){
@@ -212,6 +222,7 @@ void open_context_menu(tCoord coord, tMenuItem * items, uint32_t columns, double
     gContextMenu.hoverFrame     = -1;
     gContextMenu.hoverIndex     = -1;
     gContextMenu.hoverStartTime = 0.0;
+    sKeyed                      = false;
     clamp_menu_to_screen(&gContextMenu.frame[0]);
 }
 
@@ -257,6 +268,27 @@ bool context_menu_contains(tCoord coord) {
     return false;
 }
 
+static void choose_item(int f, int32_t index) {
+    tMenuFrame * frame = &gContextMenu.frame[f];
+    tMenuItem *  item  = &frame->items[index];
+
+    gContextMenu.items = frame->items; // action(index) below reads gContextMenu.items[index].param
+
+    if (item->subMenu != NULL) {
+        tRectangle itemRect = menu_item_rect(frame, index);
+
+        pop_menu_frames_to((uint32_t)f + 1);
+        push_menu_frame(side_of_rect(itemRect), item->subMenu, item->subMenuColumns, item->subMenuCellWidth);
+        gContextMenu.hoverFrame     = f;
+        gContextMenu.hoverIndex     = index;
+        gContextMenu.hoverStartTime = (get_time_ms() / 1000.0);
+    } else if (item->action != NULL) {
+        void (*action)(int) = item->action;
+        action(index);
+        close_context_menu();
+    }
+}
+
 bool handle_context_menu_click(tCoord coord) {
     if (gContextMenu.active == false) {
         return false;
@@ -277,25 +309,7 @@ bool handle_context_menu_click(tCoord coord) {
         if (index < 0) {
             continue;
         }
-        gContextMenu.items = frame->items; // action(index) below reads gContextMenu.items[index].param
-
-        tMenuItem *  item  = &frame->items[index];
-
-        if (item->subMenu != NULL) {
-            tRectangle itemRect = menu_item_rect(frame, index);
-
-            pop_menu_frames_to((uint32_t)f + 1);
-            push_menu_frame(side_of_rect(itemRect), item->subMenu, item->subMenuColumns, item->subMenuCellWidth);
-            gContextMenu.hoverFrame     = f;
-            gContextMenu.hoverIndex     = index;
-            gContextMenu.hoverStartTime = (get_time_ms() / 1000.0);
-        } else if (item->action != NULL) {
-            void (*action)(int) = item->action;
-            action(index);
-            close_context_menu();
-        } else {
-            close_context_menu();
-        }
+        choose_item(f, index);   // one that does nothing leaves the menu open. notes §9
         return true;
     }
 
@@ -402,6 +416,11 @@ void update_context_menu_hover(void) {
 
     synthlib_host_mouse_coord(&mouseCoord);
 
+    if (sKeyed && (mouseCoord.x == sKeyedMouse.x) && (mouseCoord.y == sKeyedMouse.y)) {   // notes §9: the keys have it until the pointer moves
+        return;
+    }
+    sKeyed = false;
+
     // BEFORE the hit test below, so the item reported as hovered is the one under the pointer AFTER
     // this frame's scroll rather than the one that was there before it.
     if (!synthlib_host_pointer_captured()) {
@@ -426,6 +445,10 @@ void update_context_menu_hover(void) {
         // are deliberately left alone (see this function's header), and any armed collapse is
         // dropped: the pointer is no longer on the item that asked for it.
         cancel_pending_collapse();
+
+        if (gContextMenu.hoverIndex >= 0) {   // else its highlight stays until something else redraws
+            synthlib_request_redraw();
+        }
         gContextMenu.hoverFrame = -1;
         gContextMenu.hoverIndex = -1;
         return;
@@ -481,9 +504,152 @@ void update_context_menu_hover(void) {
     }
 }
 
+// ── The keys: notes §9 ───────────────────────────────────────────────────────
+
+static void show_row(tMenuFrame * frame, int32_t index) {
+    double row = (double)(index / (int32_t)menu_columns(frame));
+
+    if (!menu_scrolls(frame)) {
+        return;
+    }
+
+    if (row < frame->scrollRow + 1.0) {   // clear of the scroll strips
+        context_menu_scroll_frame(frame, row - 1.0 - frame->scrollRow);
+    } else if (row > frame->scrollRow + (double)frame->visibleRows - 2.0) {
+        context_menu_scroll_frame(frame, row + 2.0 - (double)frame->visibleRows - frame->scrollRow);
+    }
+}
+
+// From the item chosen now, or from outside the list, to the next that can be chosen
+static void step_items(int32_t by) {
+    int          f     = (int)gContextMenu.depth - 1;
+    tMenuFrame * frame = &gContextMenu.frame[f];
+    int32_t      count = 0, at = (gContextMenu.hoverFrame == f) ? gContextMenu.hoverIndex : -1;
+
+    while (frame->items[count].label != NULL) {
+        count++;
+    }
+
+    for (int32_t tries = 0; tries < count; tries++) {
+        at = (at < 0) ? ((by > 0) ? 0 : count - 1) : at + by;
+        at = (at >= count) ? at % (int32_t)menu_columns(frame) : (at < 0) ? at + (menu_total_rows(frame) * (int32_t)menu_columns(frame)) : at;
+        at = (at >= count) ? count - 1 : at;
+
+        if (item_enabled(&frame->items[at])) {
+            gContextMenu.hoverFrame = f;
+            gContextMenu.hoverIndex = at;
+            show_row(frame, at);
+            break;
+        }
+    }
+
+    synthlib_request_redraw();
+}
+
+void context_menu_key_begins(void) {
+    synthlib_host_mouse_coord(&sKeyedMouse);
+    sKeyed = true;
+    cancel_pending_collapse();
+}
+
+void context_menu_select_first(void) {
+    if (gContextMenu.active) {
+        context_menu_key_begins();
+        gContextMenu.hoverIndex = -1;
+        step_items(1);
+    }
+}
+
+tMenuKeyResult context_menu_key(int key, int action) {
+    if (!gContextMenu.active || (action == GLFW_RELEASE) || ((key >= GLFW_KEY_LEFT_SHIFT) && (key <= GLFW_KEY_RIGHT_SUPER))) {
+        return eMenuKeyUnused;
+    }
+    int          f     = (int)gContextMenu.depth - 1;
+    tMenuFrame * frame = &gContextMenu.frame[f];
+    bool         grid = menu_columns(frame) > 1, on = (gContextMenu.hoverFrame == f) && (gContextMenu.hoverIndex >= 0);
+
+    context_menu_key_begins();
+
+    switch (key) {
+        case GLFW_KEY_ESCAPE:
+            close_context_menu();
+            break;
+
+        case GLFW_KEY_DOWN:
+        case GLFW_KEY_UP:
+            step_items(((key == GLFW_KEY_DOWN) ? 1 : -1) * (int32_t)menu_columns(frame));
+            break;
+
+        case GLFW_KEY_RIGHT:
+
+            if (grid) {
+                step_items(1);
+            } else if (on && (frame->items[gContextMenu.hoverIndex].subMenu != NULL)) {
+                choose_item(f, gContextMenu.hoverIndex);
+                context_menu_select_first();
+            } else {
+                return eMenuKeyNext;
+            }
+            break;
+
+        case GLFW_KEY_LEFT:
+
+            if (grid && on && ((gContextMenu.hoverIndex % (int32_t)menu_columns(frame)) > 0)) {
+                step_items(-1);
+            } else if (f > 0) {
+                tMenuItem * open = frame->items;
+
+                pop_menu_frames_to((uint32_t)f);
+                gContextMenu.hoverFrame = f - 1;
+
+                for (int i = 0; gContextMenu.frame[f - 1].items[i].label != NULL; i++) {
+                    gContextMenu.hoverIndex = (gContextMenu.frame[f - 1].items[i].subMenu == open) ? i : gContextMenu.hoverIndex;
+                }
+            } else {
+                return eMenuKeyPrevious;
+            }
+            break;
+
+        case GLFW_KEY_ENTER:
+        case GLFW_KEY_KP_ENTER:
+        case GLFW_KEY_SPACE:
+
+            if (on && (action == GLFW_PRESS)) {
+                bool deeper = frame->items[gContextMenu.hoverIndex].subMenu != NULL;
+
+                choose_item(f, gContextMenu.hoverIndex);
+
+                if (deeper) {
+                    context_menu_select_first();
+                }
+            }
+            break;
+
+        default:
+            break;   // an open menu keeps the keys to itself
+    }
+    synthlib_request_redraw();
+    return eMenuKeyUsed;
+}
+
+// The item pointed at, or the one whose flyout is open
+static bool item_lit(uint32_t f, int32_t index) {
+    const tMenuItem * item = &gContextMenu.frame[f].items[index];
+
+    if (!item_enabled(item)) {
+        return false;
+    }
+
+    if ((gContextMenu.hoverFrame == (int32_t)f) && (gContextMenu.hoverIndex == index)) {
+        return true;
+    }
+    return (f + 1 < gContextMenu.depth) && (item->subMenu != NULL) && (item->subMenu == gContextMenu.frame[f + 1].items)
+           && (gContextMenu.hoverFrame != (int32_t)f);
+}
+
 // notes §6
 
-static void render_menu_frame(const tMenuFrame * frameData, tCoord mouseCoord) {
+static void render_menu_frame(const tMenuFrame * frameData, uint32_t f) {
     double     size        = 0.0;
     double     largestSize = 0.0;
     tRectangle menuItem    = {0};
@@ -513,13 +679,20 @@ static void render_menu_frame(const tMenuFrame * frameData, tCoord mouseCoord) {
         }
         menuItem = menu_item_rect(frameData, i);
 
-        double x = menuItem.coord.x;
-        double y = menuItem.coord.y;
+        double x    = menuItem.coord.x;
+        double y    = menuItem.coord.y;
 
-        set_rgb_colour(frameData->items[i].colour);
+        tRgb   back = frameData->items[i].colour;
+
+        if ((columns == 1) && !synthlib_host_pointer_captured() && item_lit(f, i)) {   // notes §9: a list's is filled, a grid's framed
+            back = (tRgb){
+                0.25 * back.red + 0.75 * 0.16, 0.25 * back.green + 0.75 * 0.40, 0.25 * back.blue + 0.75 * 0.85
+            };
+        }
+        set_rgb_colour(back);
         render_rectangle(mainArea, menuItem);
 
-        set_rgb_colour(contrasting_text_colour(frameData->items[i].colour));
+        set_rgb_colour(contrasting_text_colour(back));
 
         if (frameData->items[i].drawItem != NULL) {
             frameData->items[i].drawItem(menuItem, frameData->items[i].param);
@@ -547,7 +720,7 @@ static void render_menu_frame(const tMenuFrame * frameData, tCoord mouseCoord) {
         // Not while the pointer is captured for a drag - the coordinate is a relative-delta
         // accumulator then, not a place on screen. Same reason as menuBar.c; unlikely to be reached
         // (a drag and an open menu rarely coexist) but the defect is identical.
-        if (!synthlib_host_pointer_captured() && within_rectangle(mouseCoord, menuItem)) {
+        if ((columns > 1) && !synthlib_host_pointer_captured() && item_lit(f, i)) {
             set_rgb_colour((tRgb)RGB_BLACK);
             render_line(mainArea, (tCoord){menuItem.coord.x, menuItem.coord.y}, (tCoord){menuItem.coord.x + menuItem.size.w, menuItem.coord.y}, 1);
             render_line(mainArea, (tCoord){menuItem.coord.x + menuItem.size.w, menuItem.coord.y}, (tCoord){menuItem.coord.x + menuItem.size.w, menuItem.coord.y + menuItem.size.h}, 1);
@@ -599,15 +772,12 @@ static void render_menu_scroll_strips(const tMenuFrame * frame) {
 }
 
 void render_context_menu(void) {
-    tCoord mouseCoord = {0};
-
     if (!gContextMenu.active) {
         return;
     }
-    synthlib_host_mouse_coord(&mouseCoord);
 
     for (uint32_t f = 0; f < gContextMenu.depth; f++) {
-        render_menu_frame(&gContextMenu.frame[f], mouseCoord);
+        render_menu_frame(&gContextMenu.frame[f], f);
         render_menu_scroll_strips(&gContextMenu.frame[f]);
     }
 }

@@ -80,3 +80,12 @@ Overdrawing a row is not a loss, because a strip is only live while there is mor
 direction - reach the end of the list and the bottom strip goes inactive, the row beneath it stops
 being swallowed, and the last item is clickable again. So every item is still reachable, which is
 the whole reason the scrolling exists.
+
+## 9. Lit items, items that do nothing, and the keys
+
+The item pointed at is lit (filled in a list, framed in a grid, whose cells carry their own colours), and the one whose flyout is open stays lit while the pointer is in the flyout. An item with neither an action nor a flyout (a
+heading, a greyed one) is never lit, and a click on it does nothing.
+
+Up and Down step through the items that can be chosen, round the ends; in a grid all four arrows step. Right opens a flyout, or the bar's next menu; Left
+closes one, or opens the previous menu. Return, Enter and Space choose, Escape closes. The menu keeps every other key. After a key the pointer counts for
+nothing until it moves, or an item under a resting pointer would take the choice straight back.

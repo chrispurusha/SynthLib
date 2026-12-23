@@ -19,12 +19,15 @@
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
-#include <unistd.h>
+#include <time.h>
 
 #include "sampleSets.h"
 
 #define KEYS_PER_VOICE    (2 * 128)   // the alternate, then the velocity
 #define RING              (1024)
+#define REST_MS           (3)         // notes §1: the worker's wait when it has just finished, doubling
+#define REST_MOST_MS      (50)        // to this while nothing moves
+#define REST_OFF_MS       (500)       // with the sets off
 
 typedef struct tSsetSet {
     uint32_t          sig;
@@ -58,6 +61,8 @@ struct tSset {
     float *            scratch;
     uint32_t           rng;
     pthread_t          thread;
+    pthread_mutex_t    lock;            // for the wait alone: it guards nothing
+    pthread_cond_t     wake;
     bool               threadOk;
 };
 
@@ -105,10 +110,11 @@ static bool add_variant(tSset * p, tSsetSet * s, int key) {   // notes §4: one 
 
     n            = (n < 1) ? 1 : n;
 
-    if ((k > 0) && (sig != s->sig)) {
+    if (k == 0) {   // before any hit can see the set
+        s->sig = sig;
+    } else if (sig != s->sig) {
         return false;
     }
-    s->sig       = sig;
 
     if ((k == 1) && (n == s->length[0]) && (memcmp(p->scratch, s->data[0], (size_t)n * sizeof(float)) == 0)) {
         s->same = true;   // the same every time, so one will do
@@ -191,13 +197,32 @@ static void evict(tSset * p) {   // notes §5: the least recently taken first
     }
 }
 
+static void rest(tSset * p, int ms) {   // notes §1: until asked, or ms
+    struct timespec until;
+
+    clock_gettime(CLOCK_REALTIME, &until);
+    until.tv_nsec += (long)ms * 1000000L;
+
+    if (until.tv_nsec >= 1000000000L) {
+        until.tv_nsec -= 1000000000L;
+        until.tv_sec++;
+    }
+    pthread_mutex_lock(&p->lock);
+
+    if (!atomic_load(&p->quit) && (atomic_load(&p->ringOut) == atomic_load(&p->ringIn))) {
+        pthread_cond_timedwait(&p->wake, &p->lock, &until);
+    }
+    pthread_mutex_unlock(&p->lock);
+}
+
 static void * worker(void * arg) {   // notes §1
-    tSset * p = arg;
+    tSset * p    = arg;
+    int     idle = REST_MS;
 
     while (!atomic_load(&p->quit)) {
         if (!atomic_load(&p->on)) {
             reclaim(p);
-            usleep(50000);
+            rest(p, REST_OFF_MS);
             continue;
         }
         bool busy = false;
@@ -240,8 +265,11 @@ static void * worker(void * arg) {   // notes §1
         evict(p);
         reclaim(p);
 
-        if (!busy) {
-            usleep(3000);
+        if (busy) {
+            idle = REST_MS;
+        } else {
+            rest(p, idle);
+            idle = (idle * 2 < REST_MOST_MS) ? idle * 2 : REST_MOST_MS;
         }
     }
     return NULL;
@@ -262,6 +290,8 @@ tSset * sset_create(int voices, int variants, int maxLength, size_t budget, tSse
     p->render    = render;
     p->ctx       = ctx;
     p->rng       = 0x9e3779b9u;
+    pthread_mutex_init(&p->lock, NULL);
+    pthread_cond_init(&p->wake, NULL);
     p->entry     = calloc((size_t)p->keys, sizeof(*p->entry));
     p->used      = calloc((size_t)p->keys, sizeof(*p->used));
     p->asked     = calloc((size_t)p->keys, sizeof(*p->asked));
@@ -281,9 +311,14 @@ void sset_free(tSset * p) {
     }
 
     if (p->threadOk) {
+        pthread_mutex_lock(&p->lock);
         atomic_store(&p->quit, true);
+        pthread_cond_signal(&p->wake);
+        pthread_mutex_unlock(&p->lock);
         pthread_join(p->thread, NULL);
     }
+    pthread_cond_destroy(&p->wake);
+    pthread_mutex_destroy(&p->lock);
 
     for (int k = 0; (p->entry != NULL) && (k < p->keys); k++) {
         tSsetSet * s = atomic_load(&p->entry[k]);
@@ -308,7 +343,9 @@ void sset_free(tSset * p) {
 
 void sset_enable(tSset * p, bool on) {
     if (p != NULL) {
-        atomic_store(&p->on, on);
+        if (atomic_exchange(&p->on, on) != on) {
+            pthread_cond_signal(&p->wake);
+        }
     }
 }
 
@@ -339,6 +376,7 @@ bool sset_take(tSset * p, int voice, int alt, int velocity, uint32_t sig, int av
             if (in - atomic_load(&p->ringOut) < RING) {
                 atomic_store(&p->ring[in % RING], (unsigned)key);
                 atomic_store(&p->ringIn, in + 1u);
+                pthread_cond_signal(&p->wake);   // notes §1: without the lock
             } else {
                 atomic_store(&p->asked[key], false);
             }

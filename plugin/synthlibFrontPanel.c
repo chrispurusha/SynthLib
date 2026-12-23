@@ -1118,11 +1118,20 @@ static void draw_stick(void * user, const tSynthLibFrontPart * p) {
 }
 
 static void draw_arrow(const tSynthLibFrontPart * p, bool lit) {
-    double w = ((p->w > 0.0) ? p->w : gPanel->ledSize) * p->b;
-    double x = at_x(p->x) - (w / 2.0);
+    double w    = ((p->w > 0.0) ? p->w : gPanel->ledSize) * ((p->b < 0) ? -1.0 : 1.0);
+    double x    = at_x(p->x), y = at_y(p->y);
+    double half = fabs(w) * 0.62;
 
     set_rgb_colour(lit ? rgb((p->fill != 0) ? p->fill : gPanel->litColour) : between(rgb(gPanel->buttonColour), (tRgb)RGB_WHITE, 0.17));
-    render_triangle(mainArea, (tTriangle){{x, at_y(p->y) - (fabs(w) * 0.62)}, {0.0, fabs(w) * 1.24}, {w, fabs(w) * 0.62}});
+
+    if ((p->b == 2) || (p->b == -2)) {
+        if (!lit) {
+            set_rgb_colour(between(rgb(p->fill), (tRgb)RGB_BLACK, 0.72));   // as an LED's
+        }
+        render_triangle(mainArea, (tTriangle){{x - half, y - (w / 2.0)}, {fabs(w) * 1.24, 0.0}, {half, w}});
+        return;
+    }
+    render_triangle(mainArea, (tTriangle){{x - (w / 2.0), y - half}, {0.0, fabs(w) * 1.24}, {w, half}});
 }
 
 // one figure of seven segments, from its top left

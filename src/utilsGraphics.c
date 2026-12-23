@@ -1812,7 +1812,7 @@ tRectangle draw_button_split(tArea area, tRectangle rectangle, const char * text
     //if (isPressed == true) {
     //    set_rgb_colour((tRgb)RGB_GREY_7);
     //}
-    bool       pressed         = gButtonPressed;
+    bool pressed = gButtonPressed;
 
     gButtonPressed         = false;
 
@@ -3096,7 +3096,7 @@ tRectangle render_dial_with_text(tArea area, tRectangle rectangle, const char * 
 }
 #endif
 
-// Dims the whole canvas behind a modal panel. Was in G2-Edit's graphics.c; it is six lines of
+// Dims the whole canvas behind a modal panel. Was in G2Alike's graphics.c; it is six lines of
 // drawing with no window in it, and the VST3 plug-in needs it for the same panels.
 void draw_dialog_background_overlay(void) {
     double renderW = get_render_width() / gGlobalGuiScale;

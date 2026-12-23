@@ -12,7 +12,7 @@
 #   platform/linux/swaps.txt    files left out, and platform/linux/*.c added
 #   tools/linux/                AllAlike's: alikeLinux.h given to every file, alikeLinux.c added
 #   platform/linux/linuxCompat.h  given to every file
-#   *Hardware.c -> *HardwareWin.c (no MIDI to the instrument yet), *View.m -> *ViewX11.c
+#   *Hardware.c -> *HardwareWin.c where there is one (no MIDI to the instrument yet), *View.m -> *ViewX11.c
 #
 # Result: <folder>/build/linux/<Name>.vst3, the bundle folder holding both architectures: copy it into ~/.vst3.
 # Needs zig ($ZIG, or the MPC plug-in SDK's), the VST3 SDK, and the X11, GL and ALSA sysroot (SynthLib/Docs/build.md).
@@ -117,26 +117,20 @@ trap 'rm -f $EXPORTS' EXIT
 print '{ global: GetPluginFactory; ModuleEntry; ModuleExit; local: *; };' > $EXPORTS
 
 build_one() {
-    local HERE=$1 PLUGIN_NAME SOURCES CXX_SOURCES OBJC_SOURCES DEFS AU_VERSION VERSION_CORE VERSION_PARTS VERSION_STRING BUNDLE_VERSION src f
-    local G2AM=${G2AM_DIR:-$SL/../G2AlikeMaths}
+    cd $1
+    # Its own settings: PLUGIN_NAME, SOURCES, DEFS (doPlugin.zsh notes §4). Called in a subshell, so nothing is left over
+    VERSION_STRING=$LINUX_VERSION
+    DO_PLUGIN_READ=1
+    source ./do-plugin
+    [[ -n $PLUGIN_NAME ]] && (( ${#SOURCES} )) || { echo "error: $1/do-plugin gives no name or no sources" >&2; return 1; }
+    local src f G2AM=${G2AM_DIR:-$SL/../G2AlikeMaths}
     G2AM=${G2AM:A}
-    cd $HERE
-    # Its name, version, sources and defines: one-line settings, and the lists to their closing bracket
-    eval "$(awk '
-        !on && /^(PLUGIN_NAME|AU_VERSION|VERSION_CORE|VERSION_PARTS|[A-Z0-9]+_VERSION)=/ {print; next}
-        !on && /^if \[ -n "\$G2_VERSION_STRING" \]/ && !v {v=1; on=2}
-        !on && /^(SOURCES|CXX_SOURCES|OBJC_SOURCES|DEFS)=\(/ {on=1}
-        on {print}
-        on==1 && /\)[[:space:]]*$/ {on=0}
-        on==2 && /^fi/ {on=0}' do-plugin)"
-    [[ -n $VERSION_STRING && -z $BUNDLE_VERSION ]] && DEFS=(${DEFS:#*BUNDLE_VERSION*} -DG2_BUNDLE_VERSION="\"${${VERSION_STRING#[Vv]}%%-*}\"")
-    [[ -n $LINUX_VERSION ]] && DEFS=(${DEFS/#-D(#b)([A-Z0-9_]#VERSION_STRING)=*/-D$match[1]=\"$LINUX_VERSION\"})
 
     local INCLUDES=(${${(u)SOURCES:h}/#/-I}) FORCED=()    # every folder a source is in
     local ALIKE=${HERE:h}/tools/linux LIN=$HERE/platform/linux
     # The Mac's view and the link to the instrument, swapped for Linux's
-    for src in $OBJC_SOURCES; do [[ -f ${src%.m}X11.c ]] && SOURCES+=(${src%.m}X11.c); done
-    for f in ${(M)SOURCES:#*Hardware.c}; do SOURCES=(${SOURCES:#$f}); [[ -f ${f%.c}Win.c ]] && SOURCES+=(${f%.c}Win.c); done
+    for src in ${(M)SOURCES:#*.m}; do SOURCES=(${SOURCES:#$src}); [[ -f ${src%.m}X11.c ]] && SOURCES+=(${src%.m}X11.c); done
+    for f in ${(M)SOURCES:#*Hardware.c}; do [[ -f ${f%.c}Win.c ]] && { SOURCES=(${SOURCES:#$f}); SOURCES+=(${f%.c}Win.c); }; done
     if [[ -f $LIN/swaps.txt ]]; then
         for f in ${(f)"$(grep -v '^#' $LIN/swaps.txt | awk 'NF {print $1}')"}; do SOURCES=(${SOURCES:#*/$f}); done
         SOURCES+=($LIN/*.c)
@@ -156,7 +150,7 @@ build_one() {
     local SO=$BUNDLE/$PLUGIN_NAME.so
     rm -rf $OBJ; mkdir -p $BUNDLE
     echo "==> $PLUGIN_NAME for $ARCH-linux (${#SOURCES} files)"
-    compile $OBJ '' $COMMON $FORCED $DEFS $INCLUDES -- $SOURCES $CXX_SOURCES || return 1
+    compile $OBJ '' $COMMON $FORCED $DEFS $INCLUDES -- $SOURCES || return 1
     OBJECTS+=($OBJS)
 
     if (( ${#g2am} > 0 )); then    # as tools/do-windows-plugin: only g2am_* keeps its name, or it collides with SynthLib's

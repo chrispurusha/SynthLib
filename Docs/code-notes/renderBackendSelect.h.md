@@ -12,7 +12,7 @@ start-up from a saved setting — so all that is left here is the default.
 
 THE DEFAULT FOLLOWS THE PLATFORM, since 2026-09-09: Metal on macOS, OpenGL everywhere else. It
 said OpenGL unconditionally, with a note that this should hold "until Metal has had real use".
-It has: both sibling plug-ins have only ever had Metal, G2-Edit's plug-in has had it since it
+It has: both sibling plug-ins have only ever had Metal, G2Alike's plug-in has had it since it
 gained an editor and now has nothing else linked, and the applications have been able to select
 it from a menu for as long.
 
@@ -22,12 +22,12 @@ those builds land without anyone choosing anything.
 
 THE SAVED SETTING STILL WINS on either platform - synthlibWindow.c reads "renderBackend" from
 prefs.txt before it makes the window - so forcing OpenGL on a Mac that has trouble with Metal is
-still one line in a text file. G2-Edit's menu no longer offers the switch, deliberately: that is
+still one line in a text file. G2Alike's menu no longer offers the switch, deliberately: that is
 a recovery route rather than a setting to browse.
 
 ## 2. file scope
 
-A BUILD WITH NO OpenGL IN IT HAS ONLY ONE ANSWER. G2-Edit's plug-in defines
+A BUILD WITH NO OpenGL IN IT HAS ONLY ONE ANSWER. G2Alike's plug-in defines
 SYNTHLIB_NO_GL_BACKEND, and a default of OpenGL there would name a backend that is not linked -
 see the note at the top of renderBackend.c.
 macOS IS METAL ONLY, and this is where that is decided for every target - the three applications

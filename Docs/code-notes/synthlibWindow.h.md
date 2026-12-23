@@ -6,7 +6,7 @@ The longer comments from `synthlibWindow.h`, moved here 2026-09-12 so the code r
 
 THE SHARED GLFW WINDOW BOOTSTRAP.
 
-G2-Edit, SynthPatchLibEdit and EmuUtility each opened their window with the same ~60 lines: the same two
+G2Alike, SynthPatchLibEdit and EmuUtility each opened their window with the same ~60 lines: the same two
 window hints, the same TARGET/4 minimum and locked aspect ratio, the same scale query, the same
 twelve callback registrations. Six of the callbacks were character-identical in all three, and one
 of them had already drifted — EmuUtility registered a focus callback its close handler never
@@ -41,7 +41,7 @@ tMouseButton — rather than GLFW's.
 
 WHAT THIS DOES NOT DO, deliberately: it does not dispatch popups for you. Each host still calls
 synthlib_popups_dispatch_*() from inside its own handler, because where that sits relative to the
-host's other early checks is a real decision — G2-Edit swallows canvas input during a device
+host's other early checks is a real decision — G2Alike swallows canvas input during a device
 operation BEFORE consulting the popups, and moving that silently would change behaviour nobody
 asked to change. Normalising the shim is mechanical; reordering the pipeline is not.
 

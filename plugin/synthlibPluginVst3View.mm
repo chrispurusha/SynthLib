@@ -259,7 +259,7 @@ public:
         const tSynthLibPluginDesc * d      = desc;
         double                      wanted = (double)(rect->right - rect->left);
 
-        if (d->editorFreeAspect) {   // notes §25a
+        if (d->editorFreeAspect) {   // synthlibPlugin.h notes §25a
             double minHeight = (d->editorAspect > 0.0) ? (d->editorMinWidth / d->editorAspect) : d->editorMinWidth;
 
             rect->right = rect->left + (int32)lround(clamp_width(wanted));

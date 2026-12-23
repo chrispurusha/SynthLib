@@ -42,10 +42,17 @@ extern "C" {
 // Index into the caller's items[] of the top-level label whose dropdown is
 // currently open, -1 = none. This is the only state this file owns — the
 // dropdown itself is entirely tracked by gContextMenu.
+static tRgb                 sBar       = RGB_GREY_3, sLit = RGB_GREY_5, sInk = RGB_WHITE;
 static int32_t              sOpenIndex = -1;
 
 static const tMenuBarUndo * sUndo;
 static int32_t              sUndoHeld  = -1;  // notes §2: the button pressed, 0 Undo, 1 Redo; it acts on the release
+
+void menu_bar_set_colours(tRgb bar, tRgb lit, tRgb ink) {
+    sBar = bar;
+    sLit = lit;
+    sInk = ink;
+}
 
 void menu_bar_set_undo(const tMenuBarUndo * undo) {
     sUndo = undo;
@@ -175,7 +182,7 @@ void render_menu_bar(const tMenuBarItem * items, tRectangle bar) {
     if ((sOpenIndex >= 0) && !gContextMenu.active) {
         sOpenIndex = -1;
     }
-    set_rgb_colour((tRgb)RGB_GREY_3);
+    set_rgb_colour(sBar);
     render_rectangle(mainArea, bar);
 
     for (int i = 0; items[i].label != NULL; i++) {
@@ -183,10 +190,10 @@ void render_menu_bar(const tMenuBarItem * items, tRectangle bar) {
 
         // notes §1
         if ((sOpenIndex == i) || (!synthlib_host_pointer_captured() && within_rectangle(mouseCoord, itemRect))) {
-            set_rgb_colour((tRgb)RGB_GREY_5);
+            set_rgb_colour(sLit);
             render_rectangle(mainArea, itemRect);
         }
-        set_rgb_colour((tRgb)RGB_WHITE);
+        set_rgb_colour(sInk);
         render_text(mainArea, (tRectangle){
             {
                 itemRect.coord.x + MENU_BAR_ITEM_PADDING_X, itemRect.coord.y + ((itemRect.size.h - STANDARD_TEXT_HEIGHT) / 2.0)
@@ -246,7 +253,37 @@ bool handle_menu_bar_release(tRectangle bar, tCoord coord) {
     return true;
 }
 
+bool menu_bar_step(const tMenuBarItem * items, tRectangle bar, int32_t by) {
+    int32_t count = 0;
+
+    while (items[count].label != NULL) {
+        count++;
+    }
+
+    if ((sOpenIndex < 0) || !gContextMenu.active || (count == 0)) {
+        return false;
+    }
+    open_menu_bar_item(items, bar, (sOpenIndex + by + count) % count);
+    context_menu_select_first();
+    return true;
+}
+
+static void light_label(const tMenuBarItem * items, tRectangle bar) {   // notes §3: drawn again as the pointer comes and goes
+    static int32_t lit = -1;
+    tCoord         at  = {0};
+
+    synthlib_host_mouse_coord(&at);
+    int32_t        now = synthlib_host_pointer_captured() ? -1 : menu_bar_hit_test(items, bar, at);
+
+    if (now != lit) {
+        lit = now;
+        synthlib_request_redraw();
+    }
+}
+
 void update_menu_bar_hover(const tMenuBarItem * items, tRectangle bar) {
+    light_label(items, bar);
+
     if (sOpenIndex < 0) {
         return;
     }
@@ -255,13 +292,17 @@ void update_menu_bar_hover(const tMenuBarItem * items, tRectangle bar) {
         sOpenIndex = -1;
         return;
     }
-    tCoord  mouseCoord = {0};
+    static tCoord last;
+    tCoord        mouseCoord = {0};
 
     synthlib_host_mouse_coord(&mouseCoord);
 
-    int32_t index      = menu_bar_hit_test(items, bar, mouseCoord);
+    bool          moved      = (mouseCoord.x != last.x) || (mouseCoord.y != last.y); // else the arrow keys could not leave the title under it
+    int32_t       index      = menu_bar_hit_test(items, bar, mouseCoord);
 
-    if ((index >= 0) && (index != sOpenIndex)) {
+    last = mouseCoord;
+
+    if (moved && (index >= 0) && (index != sOpenIndex)) {
         open_menu_bar_item(items, bar, index);
     }
 }

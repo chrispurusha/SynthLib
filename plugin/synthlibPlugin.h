@@ -222,7 +222,7 @@ typedef struct {
     void (*prepare)(void * inst, const tSynthLibSetup * setup);
 
     // GOING ACTIVE IS NOT THE SAME AS BEING CREATED, and the difference has cost real time here:
-    // G2-Edit's engine ignores a request to resolve its chain while it is inactive, so the patch
+    // G2Alike's engine ignores a request to resolve its chain while it is inactive, so the patch
     // has to be pushed into it from here rather than from initialize(). See soundEngine.c.
     void (*setActive)(void * inst, bool active);
 

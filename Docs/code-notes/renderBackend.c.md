@@ -17,7 +17,7 @@ EITHER BACKEND CAN BE LEFT OUT OF A BUILD, and the two exclusions are not the sa
 Metal is excluded by PLATFORM: there is no Metal off Apple, so renderBackendMetal.m is not
 compiled and its table is not declared.
 
-OpenGL is excluded by CHOICE, and only where the target has something better. G2-Edit's PLUG-IN
+OpenGL is excluded by CHOICE, and only where the target has something better. G2Alike's PLUG-IN
 defines SYNTHLIB_NO_GL_BACKEND: its view is a CAMetalLayer host, so the GL path could never be
 selected in it, and carrying an unreachable renderer meant an OpenGL framework on the link line
 and a second surface implementation to keep working. Nothing else defines it - the applications

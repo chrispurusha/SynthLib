@@ -23,11 +23,11 @@
 #include "geometry.h"
 #include "utilsGraphics.h"
 
-static const void * sHeld;   // notes §1 - one pointer, so one button held at a time
+static const void * sHeld;   // buttonPress.h notes §1 - one pointer, so one button held at a time
 static bool         sRepeating, sRepeated;
 static double       sNextRepeat;
 
-#define REPEAT_DELAY       (0.5)    // notes §4: seconds held before the first repeat
+#define REPEAT_DELAY       (0.5)    // buttonPress.h notes §4: seconds held before the first repeat
 #define REPEAT_INTERVAL    (0.125)  //   and between repeats
 
 static double now_seconds(void) {
@@ -84,9 +84,9 @@ void synthlib_button_cancel(void) {
     sRepeating = false;
 }
 
-// notes §2
+// buttonPress.h notes §2
 tRgb synthlib_button_held_colour(tRgb colour) {
-    draw_button_next_pressed();   // notes §2: asked only for a held button, just before it is drawn
+    draw_button_next_pressed();   // buttonPress.h notes §2: asked only for a held button, just before it is drawn
     return (tRgb){
         colour.red + ((1.0 - colour.red) * 0.5), colour.green + ((1.0 - colour.green) * 0.5), colour.blue + ((1.0 - colour.blue) * 0.5)
     };

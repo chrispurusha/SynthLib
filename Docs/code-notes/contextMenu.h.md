@@ -15,7 +15,7 @@ tMenuItem/tMenuFrame/tContextMenu (see synthlibTypes.h) and everything
 below know only about screen rectangles and an opaque action(index)
 callback — nothing here knows what a "module" or "param" is. An app that
 needs to recall what a menu was raised against keeps that in its own
-app-local struct (see G2-Edit's tMenuContext), set before opening the menu
+app-local struct (see G2Alike's tMenuContext), set before opening the menu
 and read back inside its own action callbacks.
 
 The embedding app must call synthlib_host_init() (synthlibHost.h) once at startup, before

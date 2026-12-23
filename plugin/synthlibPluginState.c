@@ -16,6 +16,7 @@
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+// Notes: Docs/code-notes/synthlibPluginState.h.md - "// notes §k" refers there.
 
 #include <math.h>
 #include <stdio.h>
@@ -681,7 +682,7 @@ bool synthlib_param_resets_on_load(const tSynthLibParamDesc * param) {
     bool    performer = (c == SYNTHLIB_MIDI_MOD_WHEEL) || (c == SYNTHLIB_MIDI_BREATH) || (c == SYNTHLIB_MIDI_FOOT) || (c == SYNTHLIB_MIDI_EXPRESSION)
                         || (c == SYNTHLIB_MIDI_SUSTAIN) || (c == SYNTHLIB_MIDI_AFTERTOUCH) || (c == SYNTHLIB_MIDI_PITCH_BEND);
 
-    return performer && (((param->flags & SYNTHLIB_PARAM_PICKUP) != 0u)   // notes §7a: a saved wheel opens at rest too
+    return performer && (((param->flags & SYNTHLIB_PARAM_PICKUP) != 0u)   // synthlibPluginState notes §7a: a saved wheel opens at rest too
                          || (((param->flags & SYNTHLIB_PARAM_NO_SAVE) != 0u)
                              && (((param->flags & SYNTHLIB_PARAM_HIDDEN) != 0u) || (c == SYNTHLIB_MIDI_PITCH_BEND))));
 }

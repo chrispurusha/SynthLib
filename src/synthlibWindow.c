@@ -41,7 +41,7 @@ extern "C" {
 #include "renderBackendSelect.h"
 #include "renderBackend.h"
 #include "utilsGraphics.h"
-#include "contextMenu.h"          // close_context_menu() - an open menu does not survive the pointer leaving
+#include "synthlibPopups.h"       // synthlib_popups_focus_lost()
 
 // notes §1
 #ifdef __APPLE__
@@ -184,23 +184,18 @@ static void shim_scroll(GLFWwindow * window, double dx, double dy) {
 static void shim_window_focus(GLFWwindow * window, int focused) {
     (void)window;
 
+    if (focused == GLFW_FALSE) {
+        synthlib_popups_focus_lost();   // synthlibPopups notes §9
+    }
+
     if (gHandlers.windowFocus != NULL) {
         gHandlers.windowFocus(focused != GLFW_FALSE);
     }
     synthlib_request_redraw();
 }
 
-// A MENU DOES NOT SURVIVE THE POINTER LEAVING THE WINDOW. Menus are clamped to the window
-// (clamp_menu_to_screen()), so leaving the window is leaving the menu - there is nothing left to aim
-// at, and one left open sits there until something else is clicked. Closing is SynthLib's own doing
-// rather than each app's, since the menu is SynthLib's; an app that also wants to know supplies
-// cursorEnter. Entering does nothing: a menu that closed on the way out should not come back.
 static void shim_cursor_enter(GLFWwindow * window, int entered) {
     (void)window;
-
-    if (entered == GLFW_FALSE) {
-        close_context_menu();
-    }
 
     if (gHandlers.cursorEnter != NULL) {
         gHandlers.cursorEnter(entered != GLFW_FALSE);
@@ -261,13 +256,13 @@ void * synthlib_window_create(const tSynthLibWindowConfig * config, const tSynth
         if (gHandlers.scroll != NULL) {
             gCallbacks.scroll = shim_scroll;
         }
-
-        if (gHandlers.windowFocus != NULL) {
-            gCallbacks.windowFocus = shim_window_focus;
-        }
         // Unconditional, unlike the rest: closing the menu is SynthLib's behaviour, not the app's,
         // so there is no app handler to gate it on.
-        gCallbacks.cursorEnter = shim_cursor_enter;
+        gCallbacks.windowFocus = shim_window_focus;
+
+        if (gHandlers.cursorEnter != NULL) {
+            gCallbacks.cursorEnter = shim_cursor_enter;
+        }
 
         if (gHandlers.windowRefresh != NULL) {
             gCallbacks.windowRefresh = shim_window_refresh;

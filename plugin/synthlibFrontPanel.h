@@ -68,7 +68,7 @@ typedef enum {
     eSynthLibFrontPad,       // notes §9: a surface touched, from its top left; fill, and ink for the spot
     eSynthLibFrontKeys,      // notes §9: a keyboard, from its top left; a: its lowest note, a C or an F; b: its white keys
     eSynthLibFrontRound,     // notes §11: a plate with round corners, b table units; a: the top left one's own, 0 for the same
-    eSynthLibFrontArrow,     // notes §11: an LED shaped as an arrowhead, b: -1 to the left, 1 to the right
+    eSynthLibFrontArrow,     // notes §11: an LED shaped as an arrowhead, b: -1 to the left, 1 to the right, -2 up, 2 down
     eSynthLibFrontDigits,    // notes §11: LED figures from the top left, a of them; ink lit, fill behind
     eSynthLibFrontTextRight, // up to x
     eSynthLibFrontStroke,    // notes §11: a drawn line from its middle, w by h canvas units; text: its points, two figures 0-9 each, a blank lifts it

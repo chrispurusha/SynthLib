@@ -8,7 +8,7 @@ Development started as a solo project. As the project has evolved, I've recently
 
 ## Projects using SynthLib
 
-- [G2-Edit](https://github.com/chrispurusha/G2-Edit) — Nord G2 modular synthesizer editor
+- [G2Alike](https://github.com/chrispurusha/G2Alike) — Nord G2 modular synthesizer editor
 - [EmuUtility](https://github.com/chrispurusha/EmuUtility) — Emu sampler utility
 - [SynthPatchLibEdit](https://github.com/chrispurusha/SynthPatchLibEdit) — editor and librarian for hardware synthesizers
 - ...and more in my repo list

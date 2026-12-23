@@ -63,7 +63,7 @@ tCoord synthlib_window_to_logical(double x, double y);
 // event.
 void synthlib_mouse_coord(tCoord * coord);
 
-// GLFW's (button, action) pair as a tMouseButton. Pure decode, no state — it was G2-Edit's alone,
+// GLFW's (button, action) pair as a tMouseButton. Pure decode, no state — it was G2Alike's alone,
 // and the other two apps compared raw GLFW constants at each call site instead.
 tMouseButton synthlib_mouse_button(int glfwButton, int glfwAction);
 

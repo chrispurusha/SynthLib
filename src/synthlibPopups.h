@@ -74,6 +74,7 @@ void synthlib_popups_render(void);
 // update_context_menu_hover() / update_menu_bar_hover() / update_bank_browser_hover() itself — the
 // omission that has already shipped twice.
 void synthlib_popups_tick(void);
+void synthlib_popups_focus_lost(void);   // the window is no longer the one in use: an open menu goes. SynthLib's own window calls it
 
 // Offers the event to registered popups, front to back, stopping at the first that consumes it or
 // at the frontmost modal popup, whichever comes first. Returns true if the host should treat the

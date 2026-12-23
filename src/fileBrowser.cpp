@@ -558,7 +558,7 @@ bool handle_file_browser_click(tCoord coord) {
     }
 
     if (!within_rectangle(coord, sState.panelRect)) {
-        return true; // Modal — swallow clicks outside without closing (matches other G2-Edit popups)
+        return true; // Modal — swallow clicks outside without closing (matches other G2Alike popups)
     }
     // Clicking anywhere other than the filename field itself (handled below) takes focus away
     // from it — re-armed to true only if the click actually landed there.
@@ -750,7 +750,7 @@ void render_file_browser(void) {
 
     // Dim background overlay — solid, not translucent, matching every other modal panel in the
     // app (draw_dialog_background_overlay() in graphics.cpp uses the same RGB_GREY_2 technique;
-    // this file can't call that G2-Edit-local helper directly, so it duplicates just the color).
+    // this file can't call that G2Alike-local helper directly, so it duplicates just the color).
     set_rgb_colour((tRgb)RGB_GREY_2);
     render_rectangle(mainArea, (tRectangle){
             {0.0, 0.0}, {get_render_width() / gGlobalGuiScale, get_render_height() / gGlobalGuiScale}

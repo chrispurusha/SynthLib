@@ -616,7 +616,7 @@ bool handle_bank_browser_click(tCoord coord) {
     }
 
     if (!within_rectangle(coord, sState.panelRect)) {
-        return true; // Modal — swallow clicks outside without closing (matches other G2-Edit popups)
+        return true; // Modal — swallow clicks outside without closing (matches other G2Alike popups)
     }
 
     if (within_rectangle(coord, close_button_rect())) {

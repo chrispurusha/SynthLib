@@ -3,7 +3,7 @@
 ## 1. What it is
 
 The Windows IPlugView, the HWND counterpart to `synthlibPluginVst3View.mm` and linked in its place by a
-Windows build (G2-Edit's `tools/do-windows-plugin`, 2026-10-04). The same size logic (default and saved
+Windows build (G2Alike's `tools/do-windows-plugin`, 2026-10-04). The same size logic (default and saved
 width, aspect, clamping, checkSizeConstraint) and the same `synthlib_plugin_request_resize()`. Sizes are
 pixels on Windows - the VST3 contract says so for kPlatformTypeHWND - and are converted from the
 descriptor's logical units by the content scale (§3).

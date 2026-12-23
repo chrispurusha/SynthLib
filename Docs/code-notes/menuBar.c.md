@@ -18,3 +18,8 @@ pointer, drawn pushed in while held, and acting on the release over it (`handle_
 call on every release), so a press dragged off does nothing. Greyed while there is nothing to undo or redo. The
 circle is open 110 degrees at the top, so the head stands clear of the tail (owner, 2026-12-16). The owner supplies `can()` and `step()`: the plug-in panel's are its
 undo stack's (`synthlibPanelUi` notes §16); an application wires its own. Added 2026-12-16 (owner).
+
+## 3. The lit title
+
+A title is lit under the pointer, and nothing else may ask for a frame when the pointer leaves it: the bar asks for one each time that changes. Before, a
+title could stay lit until something else redrew.

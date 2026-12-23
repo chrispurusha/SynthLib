@@ -39,6 +39,17 @@ bool context_menu_contains(tCoord coord);
 
 void update_context_menu_hover(void);
 
+// contextMenu.c notes §9: the arrows, Return and Escape in an open menu. Next and Previous: for the bar it was opened from
+typedef enum {
+    eMenuKeyUnused = 0,
+    eMenuKeyUsed,
+    eMenuKeyNext,
+    eMenuKeyPrevious
+} tMenuKeyResult;
+
+tMenuKeyResult context_menu_key(int key, int action);   // GLFW's numbers
+void context_menu_select_first(void);
+
 // Scroll the open menu by a number of ROWS, positive = further down the list. For an app that routes
 // a scroll wheel; hovering the top or bottom edge of a menu that does not fit already scrolls it
 // without this, so an app that never calls it still reaches every item.

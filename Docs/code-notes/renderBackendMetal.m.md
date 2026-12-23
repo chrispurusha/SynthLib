@@ -55,7 +55,7 @@ The texture table is deliberately among them: the glyph atlas is the largest thi
 there is no sense in every open editor building its own.
 THIS FILE ASSUMES ARC, and without it every frame leaks. -newBufferWithBytes: in mtl_submit()
 returns an object the caller owns, and nothing here releases it by hand - ARC does, at the end of
-the function. G2-Edit's do-plugin compiled this file with its plain C flags, which have no
+the function. G2Alike's do-plugin compiled this file with its plain C flags, which have no
 -fobjc-arc, so G2Alike kept every vertex buffer it ever drew with: its editor grew from 1.7 GB to
 12.7 GB in thirty seconds of pointer movement, and a frame went from 4 ms to 44 ms because creating
 a Metal buffer slows as the pile of live ones grows. The applications build it in Xcode with ARC,

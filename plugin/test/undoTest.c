@@ -16,6 +16,7 @@
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+// Notes: Docs/code-notes/synthlibUndo.md - "// notes §k" refers there.
 
 #include <stdio.h>
 #include <string.h>
@@ -201,7 +202,7 @@ int main(void) {
     synthlib_undo_state_ignore(a, 0, 1);
     synthlib_undo_attach(a, get_state, set_state);
     strcpy(gState.name, "Init");
-    gA[0] = 0.5;
+    gA[0]      = 0.5;
     synthlib_undo_open(a);
     strcpy(gState.name, "Warm Pad");
     synthlib_undo_commit(a);

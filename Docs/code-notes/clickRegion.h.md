@@ -59,7 +59,7 @@ CLIP REGISTRATIONS TO A VIEWPORT, exactly as glScissor clips the drawing of the 
 
 A scrolling pane draws its contents clipped, so a module scrolled past the bottom of its pane
 simply is not painted there. Its click region was registered all the same, in window coordinates,
-and stayed live underneath whatever the neighbouring pane was drawing — so in G2-Edit's split view
+and stayed live underneath whatever the neighbouring pane was drawing — so in G2Alike's split view
 a Voice Area module scrolled under the FX pane could still be selected and right-clicked through
 it, invisible but hittable.
 
@@ -79,7 +79,7 @@ a menu FOR whatever is under the cursor, a keyboard nudge that acts on the widge
 an overlay deciding what to describe. Each of those used to walk the app's own render-time
 rectangle arrays instead, which is a second, parallel description of where every widget is: it can
 disagree with this registry about z-order, it goes stale in exactly the frames where a widget was
-drawn but deliberately not registered, and it kept G2-Edit's 6MB gParamRectangle readable.
+drawn but deliberately not registered, and it kept G2Alike's 6MB gParamRectangle readable.
 
 Answers with the SAME front-to-back walk dispatch uses, so a query and a click can never disagree
 about which widget is in front. Returns the region's userData — the app's own handle for whatever

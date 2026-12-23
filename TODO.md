@@ -3,6 +3,16 @@
 Older sections below describe the per-project submodule and hand-kept source lists, both gone since 2026-10-30:
 one checkout, one build - see `Docs/build.md`.
 
+## What to share next (reviewed 2026-12-23)
+
+Measured by comparing the AllAlike plug-ins with their own names taken out. In order; each step ends with the plug-ins
+rendering and saving exactly as before.
+
+1. **The panel.** The page, dial and browser code in `*Draw.c`, on top of `synthlibPanelUi`.
+
+Stay in the products: oscillators, filters, envelopes, LFOs and arpeggiators (under a quarter alike: each is its
+instrument's own law), and what only ProphAlike and Z1Alike share, which belongs in AllAlike.
+
 ## Installers for every application and plug-in (owner 2026-12-22)
 
 One installer a product on macOS, Windows and Linux, in place of dragging files out of a `.dmg` or a zip. It should put the
@@ -12,7 +22,7 @@ Shared here rather than written per project, since the `do-release` scripts alre
 - macOS: with no paid developer membership a `.pkg` is stopped by Gatekeeper just as the `.dmg` is. Find out what one
   installed by hand still needs cleared, and whether it saves the user any step.
 - Windows: an unsigned installer meets SmartScreen. Both x64 and arm64.
-- Linux: releases are a `.tar.gz` since 2026-12-22 (`tools/releaseLinux.zsh`); a plug-in goes in `~/.vst3`, a program wherever the user likes, and G2Alike needs its udev rule put in `/etc/udev/rules.d` with `sudo`.
+- Linux: releases are a `.tar.gz` since 2026-12-22 (`tools/release.zsh`); a plug-in goes in `~/.vst3`, a program wherever the user likes, and G2Alike needs its udev rule put in `/etc/udev/rules.d` with `sudo`.
 
 ## Undo and redo, everywhere (owner 2026-12-14)
 

@@ -13,7 +13,7 @@ msDevice.c, both saying "verbatim copy, fix a bug here and fix it there". It did
 fixes went into one copy and neither reached the other, and nothing would have said so - the
 drift was found by diffing the files, months later. That is the argument for this directory.
 
-NOT IN SynthLib/src, DELIBERATELY. That folder is a synchronized group in G2-Edit's Xcode project
+NOT IN SynthLib/src, DELIBERATELY. That folder is a synchronized group in G2Alike's Xcode project
 and it recurses, so anything put there is compiled into that APPLICATION whether it wants it or
 not. Everything here is listed by hand in the do-vst3 / do-poc script of whichever project needs
 it, which is also how those scripts already treat SynthLib's own sources.

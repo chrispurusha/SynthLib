@@ -10,7 +10,7 @@ under a per-OS standard config directory (see prefs.cpp's config_dir() for exact
 TODO there on the Windows/Linux branches — written to the documented convention for each, but
 not build/run-verified since no SynthLib-based app has a Windows or Linux target yet).
 
-prefs_init() must be called once at startup with the app's own name (e.g. "G2-Edit") — each app
+prefs_init() must be called once at startup with the app's own name (e.g. "G2Alike") — each app
 embedding SynthLib gets its own settings file, since G2Alike/SynthPatchLibEdit/EmuUtility share this code
 but not their preferences. A missing file (first run) just starts with no entries; get_* calls
 return the supplied default until something is written.

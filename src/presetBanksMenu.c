@@ -32,8 +32,8 @@
 static tPresetBanks * gActive;   // the store the open file browser or confirm is for
 
 static void tell_changed(tPresetBanks * pb, int bank, int to) {
-    if (pb->desc.changed != NULL) {
-        pb->desc.changed(bank, to);
+    if (pb->changed != NULL) {
+        pb->changed(bank, to);
     }
 }
 
@@ -88,13 +88,7 @@ static void added(const char * path, bool folder) {
     memcpy(pb->incoming, pb->presets, (size_t)start * preset_banks_sound_size(pb));
     found = preset_banks_read(pb, path, folder, preset_banks_slot(pb, pb->incoming, start), preset_banks_capacity(pb) - start, true);
 
-    if ((pb->desc.arrange != NULL) && (found > 0)) {   // the slots used, gaps included, are Init
-        for (int i = 0; i < found; i++) {
-            if (preset_banks_slot(pb, pb->incoming, start + i)[0] == 0) {
-                pb->desc.initSingle(preset_banks_slot(pb, pb->incoming, start + i));
-            }
-        }
-    }
+    preset_banks_fill_gaps(pb, preset_banks_slot(pb, pb->incoming, start), found);
     confirm_add(pb, start, found, path);
 }
 
@@ -109,8 +103,8 @@ static void on_add_folder(const char * path) {
 static void open_browser(tPresetBanks * pb, bool folder, const char * title, tFileBrowserCallback callback) {
     gActive = pb;
 
-    if (pb->desc.startFolder != NULL) {
-        set_file_browser_start_directory_provider(pb->desc.startFolder);
+    if (pb->startFolder != NULL) {
+        set_file_browser_start_directory_provider(pb->startFolder);
     }
 
     if (folder) {
@@ -133,6 +127,26 @@ void preset_banks_add(tPresetBanks * pb, bool folder) {
     memset(pb->incoming + ((size_t)preset_banks_count(pb) * preset_banks_sound_size(pb)), 0,
            (size_t)(preset_banks_capacity(pb) - preset_banks_count(pb)) * preset_banks_sound_size(pb));
     open_browser(pb, folder, "Add Banks from Folder", folder ? on_add_folder : on_add_file);
+}
+
+static void on_export_folder(const char * path) {
+    tPresetBanks * pb = gActive;
+    char           message[1200];
+    int            written;
+
+    if ((pb == NULL) || (path == NULL) || (path[0] == '\0')) {
+        return;
+    }
+    written = preset_banks_write_folder(pb, path);
+
+    if (written < preset_banks_count(pb)) {
+        snprintf(message, sizeof(message), "Wrote %d of %d files to %s", written, preset_banks_count(pb), path);
+        show_alert("Export Presets", message);
+    }
+}
+
+void preset_banks_export_folder(tPresetBanks * pb) {
+    open_browser(pb, true, "Export Presets to Folder", on_export_folder);
 }
 
 enum {

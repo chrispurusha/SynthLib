@@ -28,13 +28,7 @@
 
 #include "presetBanks.h"
 #include "presetBanksPrivate.h"
-
-#ifdef _WIN32
-#include <direct.h>
-#define make_folder(path)    _mkdir(path)
-#else
-#define make_folder(path)    mkdir((path), 0755)
-#endif
+#include "soundFiles.h"
 
 #define MAX_FOLDER_FILES    (4096)
 
@@ -50,20 +44,27 @@ tPresetBanks * preset_banks_create(const tPresetBanksDesc * desc) {
     tPresetBanks * pb       = calloc(1, sizeof(*pb));
     size_t         capacity = (size_t)desc->maxBanks * desc->bankSize;
 
-    pb->desc     = *desc;
-    pb->presets  = calloc(capacity, desc->singleLength);
-    pb->names    = calloc(capacity, desc->nameLength + 1u);
-    pb->found    = calloc(capacity, desc->singleLength);
-    pb->incoming = calloc(capacity, desc->singleLength);
-    pb->menu     = calloc(desc->maxBanks + 1u, sizeof(tMenuItem));
-    pb->deeds    = calloc((size_t)desc->maxBanks * 6u, sizeof(tMenuItem));
-    pb->labels   = calloc(desc->maxBanks, LABEL_LENGTH);
-    pb->banks    = (int)desc->minBanks;
+    pb->desc       = *desc;
+    pb->presets    = calloc(capacity, desc->singleLength);
+    pb->names      = calloc(capacity, desc->nameLength + 1u);
+    pb->found      = calloc(capacity, desc->singleLength);
+    pb->incoming   = calloc(capacity, desc->singleLength);
+    pb->menu       = calloc(desc->maxBanks + 1u, sizeof(tMenuItem));
+    pb->deeds      = calloc((size_t)desc->maxBanks * 6u, sizeof(tMenuItem));
+    pb->labels     = calloc(desc->maxBanks, LABEL_LENGTH);
+    pb->generation = calloc(capacity, sizeof(*pb->generation));
+    pb->extra      = calloc(capacity, sizeof(*pb->extra));
+    pb->banks      = (int)desc->minBanks;
     return pb;
 }
 
 const tPresetBanksDesc * preset_banks_desc(const tPresetBanks * pb) {
     return &pb->desc;
+}
+
+void preset_banks_set_hooks(tPresetBanks * pb, const char * (*startFolder)(void), void (*changed)(int bank, int to)) {
+    pb->startFolder = startFolder;
+    pb->changed     = changed;
 }
 
 // ---- the store - notes §2 ---------------------------------------------------------------------------------
@@ -88,50 +89,160 @@ int preset_banks_banks_for(const tPresetBanks * pb, int count) {
     return (banks < (int)pb->desc.minBanks) ? (int)pb->desc.minBanks : ((banks > (int)pb->desc.maxBanks) ? (int)pb->desc.maxBanks : banks);
 }
 
-// slots past what was found are Init, up to the end of its bank, and each is addressed to its own place
-static void fill_and_address(const tPresetBanks * pb, uint8_t * singles, int found) {
-    int slots = preset_banks_banks_for(pb, found) * (int)pb->desc.bankSize;
+// notes §4: a sound's first byte is never 0, so a slot that starts with one is empty
+void preset_banks_fill_gaps(const tPresetBanks * pb, uint8_t * sounds, int count) {
+    for (int i = 0; i < count; i++) {
+        if (preset_banks_slot(pb, sounds, i)[0] == 0) {
+            pb->desc.initSingle(preset_banks_slot(pb, sounds, i));
+        }
+    }
+}
+
+// a preset changed: the audio thread may be copying it
+static void put(tPresetBanks * pb, int index, const uint8_t * sound) {
+    uint8_t * slot = preset_banks_slot(pb, pb->presets, index);
+
+    if (memcmp(slot, sound, preset_banks_sound_size(pb)) != 0) {
+        atomic_fetch_add(&pb->generation[index], 1);
+        atomic_thread_fence(memory_order_release);
+        memcpy(slot, sound, preset_banks_sound_size(pb));
+        atomic_fetch_add(&pb->generation[index], 1);
+        pb->desc.name(slot, pb->names + ((size_t)index * (pb->desc.nameLength + 1u)));
+    }
+}
+
+// the first count sounds of next become the presets, with Init to the end of their bank, each addressed to its place
+static void publish(tPresetBanks * pb, uint8_t * next, int count) {
+    int banks = preset_banks_banks_for(pb, count);
+    int slots = banks * (int)pb->desc.bankSize;
 
     for (int i = 0; i < slots; i++) {
-        if (i >= found) {
-            pb->desc.initSingle(preset_banks_slot(pb, singles, i));
+        if (i >= count) {
+            pb->desc.initSingle(preset_banks_slot(pb, next, i));
         }
-        pb->desc.address(preset_banks_slot(pb, singles, i), i + 1);
+        pb->desc.address(preset_banks_slot(pb, next, i), i + 1);
+        put(pb, i, preset_banks_slot(pb, next, i));
+    }
+
+    atomic_store(&pb->banks, banks);
+}
+
+// a missing file is time 0, so one removed is seen as a change too
+static struct timespec modified(const char * path) {
+    struct timespec t = {0, 0};
+    struct stat     st;
+
+    if (stat(path, &st) == 0) {
+#if defined (_WIN32)
+        t.tv_sec = st.st_mtime;
+#elif defined (__APPLE__)
+        t        = st.st_mtimespec;
+#else
+        t        = st.st_mtim;
+#endif
+    }
+    return t;
+}
+
+static bool same_time(struct timespec a, struct timespec b) {
+    return (a.tv_sec == b.tv_sec) && (a.tv_nsec == b.tv_nsec);
+}
+
+static bool write_presets(tPresetBanks * pb);
+
+static int read_presets(tPresetBanks * pb) {
+    int       capacity = preset_banks_capacity(pb);
+    uint8_t * scratch  = pb->incoming;
+    int       count;
+
+    if (!pb->desc.placedFile) {
+        return pb->desc.readFile(pb->desc.path(), pb->found, capacity);
+    }
+    // pb->incoming may hold an Add that waits for its confirm, but a placed file's store has no room for one
+    count = pb->desc.readFile(pb->desc.path(), scratch, capacity);
+    memset(pb->found, 0, (size_t)capacity * preset_banks_sound_size(pb));
+    count = (count > 0) ? pb->desc.arrange(scratch, count, pb->found, capacity, false) : 0;
+    preset_banks_fill_gaps(pb, pb->found, count);
+    return count;
+}
+
+// ---- a number beside each preset - notes §9 ---------------------------------------------------------------
+
+static bool set_extra(tPresetBanks * pb, int index, int value) {
+    uint8_t kept = (uint8_t)(((value > 1) && (value <= pb->desc.extraMax)) ? value : 0);
+
+    return atomic_exchange(&pb->extra[index], kept) != kept;
+}
+
+static bool write_extra(tPresetBanks * pb) {
+    int    count = preset_banks_count(pb), n = 0;
+    size_t room = (size_t)count * 16u;
+    char * text = malloc(room);
+    bool   ok   = false;
+
+    for (int i = 0; (text != NULL) && (i < count); i++) {
+        n += snprintf(text + n, room - (size_t)n, "%03d %d\n", i + 1, preset_banks_extra(pb, i + 1));
+    }
+
+    if (text != NULL) {
+        sound_file_make_folders(pb->desc.extraPath());
+        ok = sound_file_replace(pb->desc.extraPath(), (const uint8_t *)text, (size_t)n);
+    }
+    free(text);
+    pb->extraModified = modified(pb->desc.extraPath());
+    return ok;
+}
+
+// a preset with no line is 1; read whole before any is set, for the audio thread
+static void read_extra(tPresetBanks * pb) {
+    FILE *    f     = fopen(pb->desc.extraPath(), "r");
+    uint8_t * found = calloc((size_t)preset_banks_capacity(pb), 1);
+    int       number, value;
+
+    while ((f != NULL) && (found != NULL) && (fscanf(f, "%d %d", &number, &value) == 2)) {
+        if ((number >= 1) && (number <= preset_banks_count(pb)) && (value >= 1) && (value <= pb->desc.extraMax)) {
+            found[number - 1] = (uint8_t)value;
+        }
+    }
+
+    for (int i = 0; (found != NULL) && (i < preset_banks_count(pb)); i++) {
+        (void)set_extra(pb, i, found[i]);
+    }
+
+    free(found);
+    pb->extraModified = modified(pb->desc.extraPath());
+
+    if (f != NULL) {
+        fclose(f);
+    } else if (pb->desc.createMissing && (pb->extraModified.tv_sec == 0)) {
+        (void)write_extra(pb);
     }
 }
 
-static void name_all(tPresetBanks * pb) {
-    for (int i = 0; i < preset_banks_count(pb); i++) {
-        pb->desc.name(preset_banks_slot(pb, pb->presets, i), pb->names + ((size_t)i * (pb->desc.nameLength + 1u)));
-    }
-}
+int preset_banks_extra(const tPresetBanks * pb, int number) {
+    int value = ((number >= 1) && (number <= preset_banks_count(pb))) ? atomic_load(&pb->extra[number - 1]) : 0;
 
-static time_t file_modified(const tPresetBanks * pb) {
-    struct stat st;
-
-    return (stat(pb->desc.path(), &st) == 0) ? st.st_mtime : 0;
-}
-
-static void read_presets(tPresetBanks * pb) {
-    int count = pb->desc.readFile(pb->desc.path(), pb->found, preset_banks_capacity(pb));
-    int banks = preset_banks_banks_for(pb, count);
-
-    fill_and_address(pb, pb->found, count);
-    memcpy(pb->presets, pb->found, (size_t)banks * pb->desc.bankSize * preset_banks_sound_size(pb));
-    pb->banks = banks;
-    name_all(pb);
+    return (value > 1) ? value : 1;
 }
 
 bool preset_banks_refresh(tPresetBanks * pb) {
-    time_t modified = file_modified(pb);
+    struct timespec now   = modified(pb->desc.path());
+    bool            fresh = !pb->read || !same_time(now, pb->modified);
 
-    if (pb->read && (modified == pb->modified)) {
-        return false;
+    if (fresh) {
+        pb->read     = true;
+        pb->modified = now;
+        publish(pb, pb->found, read_presets(pb));
+
+        if (pb->desc.createMissing && (now.tv_sec == 0)) {
+            (void)write_presets(pb);
+        }
     }
-    pb->read     = true;
-    pb->modified = modified;
-    read_presets(pb);
-    return true;
+
+    if ((pb->desc.extraPath != NULL) && (fresh || !same_time(modified(pb->desc.extraPath()), pb->extraModified))) {
+        read_extra(pb);
+    }
+    return fresh;
 }
 
 const uint8_t * preset_banks_single(const tPresetBanks * pb, int number) {
@@ -145,112 +256,157 @@ const char * preset_banks_name(const tPresetBanks * pb, int number) {
     return pb->names + ((size_t)(number - 1) * (pb->desc.nameLength + 1u));
 }
 
-static bool write_all(const tPresetBanks * pb, const char * path) {
-    FILE * f = fopen(path, "wb");
-    size_t n = (size_t)preset_banks_count(pb);
-    bool   ok;
+bool preset_banks_copy(const tPresetBanks * pb, int number, uint8_t * out) {
+    uint32_t before, after;
 
-    if (f == NULL) {
+    if ((number < 1) || (number > preset_banks_count(pb))) {
         return false;
     }
-    ok = fwrite(pb->presets, preset_banks_sound_size(pb), n, f) == n;
-    return (fclose(f) == 0) && ok;
+    before = atomic_load_explicit(&pb->generation[number - 1], memory_order_acquire);
+
+    if ((before & 1u) != 0) {
+        return false;
+    }
+    memcpy(out, preset_banks_slot(pb, pb->presets, number - 1), preset_banks_sound_size(pb));
+    atomic_thread_fence(memory_order_acquire);
+    after  = atomic_load_explicit(&pb->generation[number - 1], memory_order_relaxed);
+    return (before == after) && (out[0] != 0);   // 0: the store has not been read yet
 }
 
-// the folders above the file first, as mkdir -p
-static void make_folders(const char * path) {
-    char folder[1024];
-
-    snprintf(folder, sizeof(folder), "%s", path);
-
-    for (char * p = folder + 1; *p != '\0'; p++) {
-        if ((*p == '/') || (*p == '\\')) {
-            char was = *p;
-
-            *p = '\0';
-            make_folder(folder);
-            *p = was;
-        }
-    }
+static size_t file_size(const tPresetBanks * pb) {
+    return (size_t)preset_banks_count(pb) * preset_banks_sound_size(pb);
 }
 
 static bool write_presets(tPresetBanks * pb) {
     bool ok;
 
-    make_folders(pb->desc.path());
-    ok           = write_all(pb, pb->desc.path());
-    pb->modified = file_modified(pb);
-    name_all(pb);
+    sound_file_make_folders(pb->desc.path());
+    ok           = sound_file_replace(pb->desc.path(), pb->presets, file_size(pb));
+    pb->modified = modified(pb->desc.path());
     return ok;
 }
 
 bool preset_banks_store(tPresetBanks * pb, int number, const uint8_t * single) {
-    (void)preset_banks_refresh(pb);   // another instance's store is kept
+    uint8_t * slot = pb->found;     // free between reads, on the main thread
+
+    (void)preset_banks_refresh(pb); // another instance's store is kept
 
     if ((number < 1) || (number > preset_banks_count(pb))) {
         return false;
     }
-    memcpy(preset_banks_slot(pb, pb->presets, number - 1), single, preset_banks_sound_size(pb));
-    pb->desc.address(preset_banks_slot(pb, pb->presets, number - 1), number);
+    memcpy(slot, single, preset_banks_sound_size(pb));
+    pb->desc.address(slot, number);
+    put(pb, number - 1, slot);
     return write_presets(pb);
 }
 
+bool preset_banks_store_extra(tPresetBanks * pb, int number, const uint8_t * single, int extra) {
+    bool ok = preset_banks_store(pb, number, single);
+
+    if ((number >= 1) && (number <= preset_banks_count(pb)) && set_extra(pb, number - 1, extra)) {
+        ok = write_extra(pb) && ok;
+    }
+    return ok;
+}
+
+// notes §9: sounds from elsewhere carry no number of their own, so each goes back to 1
 bool preset_banks_store_all(tPresetBanks * pb, const uint8_t * singles, int count) {
-    count     = (count > preset_banks_capacity(pb)) ? preset_banks_capacity(pb) : ((count < 0) ? 0 : count);
-    memmove(pb->presets, singles, (size_t)count * preset_banks_sound_size(pb));
-    fill_and_address(pb, pb->presets, count);
-    pb->banks = preset_banks_banks_for(pb, count);
-    pb->read  = true;
-    return write_presets(pb);
+    bool changed = false, ok;
+
+    count    = (count > preset_banks_capacity(pb)) ? preset_banks_capacity(pb) : ((count < 0) ? 0 : count);
+    memmove(pb->found, singles, (size_t)count * preset_banks_sound_size(pb));
+    publish(pb, pb->found, count);
+    pb->read = true;
+    ok       = write_presets(pb);
+
+    for (int i = 0; (pb->desc.extraPath != NULL) && (i < preset_banks_count(pb)); i++) {
+        changed = set_extra(pb, i, 1) || changed;
+    }
+
+    return (!changed || write_extra(pb)) && ok;
 }
 
 bool preset_banks_write_file(tPresetBanks * pb, const char * path) {
     (void)preset_banks_refresh(pb);
-    return write_all(pb, path);
+    return sound_file_write(path, pb->presets, file_size(pb));
+}
+
+// notes §8: what every system can hold in a file name
+static void file_name_safe(char * name) {
+    size_t n = strlen(name);
+
+    while ((n > 0) && ((name[n - 1] == ' ') || (name[n - 1] == '.'))) {
+        name[--n] = '\0';
+    }
+
+    for (char * p = name; *p != '\0'; p++) {
+        if ((*p < ' ') || (*p > '~') || (strchr("/\\:*?\"<>|", *p) != NULL)) {
+            *p = '-';
+        }
+    }
+}
+
+int preset_banks_write_folder(tPresetBanks * pb, const char * folder) {
+    int written = 0;
+
+    (void)preset_banks_refresh(pb);
+
+    for (int number = 1; number <= preset_banks_count(pb); number++) {
+        char label[32] = "", name[128], path[2048];
+
+        if (pb->desc.label != NULL) {
+            pb->desc.label(number, label, sizeof(label));
+        }
+
+        if (pb->desc.maxBanks > 1) {
+            snprintf(name, sizeof(name), "%05d %s%s%s", number, label, (label[0] != '\0') ? " " : "", preset_banks_name(pb, number));
+        } else {
+            snprintf(name, sizeof(name), "%03d %s", number, preset_banks_name(pb, number));
+        }
+        file_name_safe(name);
+        snprintf(path, sizeof(path), "%s/%s.syx", folder, name);
+        written += sound_file_write(path, preset_banks_single(pb, number), preset_banks_sound_size(pb)) ? 1 : 0;
+    }
+
+    return written;
 }
 
 // ---- moving and removing - notes §3 -----------------------------------------------------------------------
 
-bool preset_banks_move(tPresetBanks * pb, int bank, int to) {
-    size_t    size = (size_t)pb->desc.bankSize * preset_banks_sound_size(pb);
-    uint8_t * held;
+// bank goes to place to, the others keeping their order; to 0, it is left out
+static bool reorder(tPresetBanks * pb, int bank, int to, int banks) {
+    size_t size = (size_t)pb->desc.bankSize * preset_banks_sound_size(pb);
 
+    for (int place = 0, from = 0; place < banks; place++) {
+        int old = bank - 1;
+
+        if (place != to - 1) {
+            from += (from == bank - 1) ? 1 : 0;
+            old   = from++;
+        }
+        memcpy(pb->found + ((size_t)place * size), pb->presets + ((size_t)old * size), size);
+    }
+
+    publish(pb, pb->found, banks * (int)pb->desc.bankSize);
+    return write_presets(pb);
+}
+
+bool preset_banks_move(tPresetBanks * pb, int bank, int to) {
     (void)preset_banks_refresh(pb);
 
     if ((bank < 1) || (bank > pb->banks) || (to < 1) || (to > pb->banks)) {
         return false;
     }
-
-    if (bank == to) {
-        return true;
-    }
-    held = pb->found;   // free between reads, on the main thread
-    memcpy(held, pb->presets + ((size_t)(bank - 1) * size), size);
-
-    if (to < bank) {
-        memmove(pb->presets + ((size_t)to * size), pb->presets + ((size_t)(to - 1) * size), (size_t)(bank - to) * size);
-    } else {
-        memmove(pb->presets + ((size_t)(bank - 1) * size), pb->presets + ((size_t)bank * size), (size_t)(to - bank) * size);
-    }
-    memcpy(pb->presets + ((size_t)(to - 1) * size), held, size);
-    fill_and_address(pb, pb->presets, preset_banks_count(pb));
-    return write_presets(pb);
+    return (bank == to) || reorder(pb, bank, to, pb->banks);
 }
 
 bool preset_banks_remove(tPresetBanks * pb, int bank) {
-    size_t size = (size_t)pb->desc.bankSize * preset_banks_sound_size(pb);
-    int    count;
-
     (void)preset_banks_refresh(pb);
 
     if ((bank < 1) || (bank > pb->banks)) {
         return false;
     }
-    memmove(pb->presets + ((size_t)(bank - 1) * size), pb->presets + ((size_t)bank * size), (size_t)(pb->banks - bank) * size);
-    count     = (pb->banks - 1) * (int)pb->desc.bankSize;
-    pb->banks = preset_banks_banks_for(pb, count);
-    fill_and_address(pb, pb->presets, count);
-    return write_presets(pb);
+    return reorder(pb, bank, 0, pb->banks - 1);
 }
 
 // ---- reading files - notes §4 -----------------------------------------------------------------------------
@@ -291,7 +447,13 @@ static int read_folder(const tPresetBanks * pb, const char * folder, uint8_t * o
     for (int i = 0; i < files; i++) {
         if ((names[i] != NULL) && (count < capacity)) {
             snprintf(path, sizeof(path), "%s/%s", folder, names[i]);
-            count += pb->desc.readFile(path, preset_banks_slot(pb, out, count), capacity - count);
+            int number = (pb->desc.fileNumber != NULL) ? pb->desc.fileNumber(path) : 0;
+            int read   = pb->desc.readFile(path, preset_banks_slot(pb, out, count), capacity - count);
+
+            if ((number > 0) && (read > 0)) {
+                pb->desc.address(preset_banks_slot(pb, out, count), number);
+            }
+            count += read;
         }
         free((void *)names[i]);
     }
@@ -312,6 +474,29 @@ int preset_banks_read(const tPresetBanks * pb, const char * path, bool folder, u
     }
     count = folder ? read_folder(pb, path, pb->found, preset_banks_capacity(pb)) : pb->desc.readFile(path, pb->found, preset_banks_capacity(pb));
     return (count > 0) ? pb->desc.arrange(pb->found, count, out, capacity, fromFirstBank) : 0;
+}
+
+int preset_banks_import(const tPresetBanks * pb, const char * path, bool folder, uint8_t * out) {
+    int own   = (int)(pb->desc.minBanks * pb->desc.bankSize);
+    int count = folder ? read_folder(pb, path, pb->found, own) : pb->desc.readFile(path, pb->found, own);
+
+    if (count <= 0) {
+        return 0;
+    }
+    memset(out, 0, (size_t)own * preset_banks_sound_size(pb));
+
+    if (pb->desc.arrange != NULL) {
+        (void)pb->desc.arrange(pb->found, count, out, own, false);
+    } else {
+        memcpy(out, pb->found, (size_t)count * preset_banks_sound_size(pb));
+    }
+    preset_banks_fill_gaps(pb, out, own);
+
+    for (int i = 0; i < own; i++) {
+        pb->desc.address(preset_banks_slot(pb, out, i), i + 1);
+    }
+
+    return count;
 }
 
 // ---- names - notes §6 -------------------------------------------------------------------------------------

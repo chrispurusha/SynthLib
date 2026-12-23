@@ -10,7 +10,7 @@ A plug-in project fills in one of these and links a WRAPPER: synthlibPluginVst3.
 a VST3, synthlibPluginAu.c turns it into an Audio Unit. Neither format appears anywhere in this
 header, and neither wrapper knows anything about the plug-in beyond what is below.
 
-THIS EXISTS BECAUSE THE SECOND FORMAT WOULD OTHERWISE HAVE BEEN A SECOND COPY. G2-Edit's
+THIS EXISTS BECAUSE THE SECOND FORMAT WOULD OTHERWISE HAVE BEEN A SECOND COPY. G2Alike's
 g2Vst3.cpp was 982 lines, of which the parts that were actually about the G2 - ten parameters,
 a patch path, note on and note off - came to well under two hundred. An Audio Unit written the
 same way would have duplicated the other eight hundred in a different dialect, and every fix
@@ -31,7 +31,7 @@ wrapper" at the foot of this file.
 THREADING. The wrapper calls process(), blockBegin(), paramPoints() and the note callbacks on the
 host's audio thread, and everything else on its UI thread, with one exception: setParam() may
 arrive on EITHER, since an Audio Unit host sets parameters from wherever it likes. A plug-in must
-therefore make setParam() safe against process(); the usual answer, and G2-Edit's, is that every
+therefore make setParam() safe against process(); the usual answer, and G2Alike's, is that every
 value it touches is stored through an atomic.
 
 SOME CALLBACKS GET NO INSTANCE. paramCount(), paramInfo(), paramText(), midiMapping() and
@@ -155,7 +155,7 @@ Fill out[channel][0..frames-1]. Called on the audio thread; allocate nothing her
 
 DE-INTERLEAVED, because that is what both formats hand over - a VST3 channelBuffers32 and an
 AudioBufferList of one-channel buffers are the same shape, and an engine rendering interleaved
-frames (G2-Edit's does) de-interleaves once, here, instead of once per wrapper.
+frames (G2Alike's does) de-interleaves once, here, instead of once per wrapper.
 
 `out` is EVERY OUTPUT BUS, their channels one after another in the order the descriptor lists them,
 and `numOut` the total (2026-10-07; until then only the first bus). The first bus's channels are always

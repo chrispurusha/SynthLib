@@ -23,17 +23,28 @@
 #define _GNU_SOURCE    // dladdr
 #endif
 
+#include <stdio.h>
+#include <stdlib.h>
+
 #include "synthlibPluginFiles.h"
 
 #if defined (_WIN32)
 
 bool synthlib_plugin_library_dir(const void * symbol, int up, char * out, size_t len) {
-    (void)symbol; (void)up; (void)out; (void)len;
+    (void)symbol;
+    (void)up;
+    (void)out;
+    (void)len;
     return false;
 }
 
 bool synthlib_plugin_user_bank(const void * symbol, int up, const char * folder, const char * name, char * out, size_t len) {
-    (void)symbol; (void)up; (void)folder; (void)name; (void)out; (void)len;
+    (void)symbol;
+    (void)up;
+    (void)folder;
+    (void)name;
+    (void)out;
+    (void)len;
     return false;
 }
 
@@ -66,6 +77,7 @@ bool synthlib_plugin_library_dir(const void * symbol, int up, char * out, size_t
         }
         *slash = '\0';
     }
+
     return out[0] != '\0';
 }
 
@@ -118,5 +130,46 @@ bool synthlib_plugin_user_bank(const void * symbol, int up, const char * folder,
     }
     closedir(d);
     return found;
+}
+#endif
+
+// ---- a product's own files - notes §3 ---------------------------------------------------------------------
+
+#if defined (__linux__) && !defined (SYNTHLIB_NO_EDITOR)   // a Linux desktop, not the MPC
+#define SETTINGS    ".config"
+#else
+#define SETTINGS    "Library/Application Support"
+#endif
+
+const char * synthlib_plugin_settings_path(const char * product, const char * file, char * out, size_t len) {
+    const char * home = getenv("HOME");
+
+    snprintf(out, len, "%s/" SETTINGS "/%s/%s", (home != NULL) ? home : "", product, file);
+    return out;
+}
+
+#if defined (__linux__) && defined (SYNTHLIB_NO_EDITOR)
+
+// the MPC: the library is <drive>/VST2 Plugins/<folder>/VST/
+const char * synthlib_plugin_presets_path(const char * driveFolder, const char * product, const char * file, char * out, size_t len) {
+    const void * here = (const void *)synthlib_plugin_presets_path;
+    char         dir[1024];
+
+    if (synthlib_plugin_user_bank(here, 4, driveFolder, product, out, len)) {
+        return out;
+    }
+
+    if (synthlib_plugin_library_dir(here, 2, dir, sizeof(dir))) {
+        snprintf(out, len, "%s/Content/%s", dir, file);
+    } else {
+        snprintf(out, len, "%s", "");
+    }
+    return out;
+}
+#else
+
+const char * synthlib_plugin_presets_path(const char * driveFolder, const char * product, const char * file, char * out, size_t len) {
+    (void)driveFolder;
+    return synthlib_plugin_settings_path(product, file, out, len);
 }
 #endif

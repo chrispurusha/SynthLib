@@ -90,7 +90,7 @@ static void container_setFrameSize(NSView * self, SEL _cmd, NSSize newSize) {
         newSize.width = d->editorMaxWidth;
     }
 
-    if (d->editorFreeAspect) {   // notes §25a
+    if (d->editorFreeAspect) {   // synthlibPlugin.h notes §25a
         double minHeight = (d->editorAspect > 0.0) ? (d->editorMinWidth / d->editorAspect) : d->editorMinWidth;
 
         if (newSize.height < minHeight) {

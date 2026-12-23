@@ -5,7 +5,7 @@ The longer comments from `device.h`, moved here 2026-09-12 so the code reads cle
 ## 1. `DEVICE_NAME_LEN`
 
 The HAL directly - AudioDeviceCreateIOProcID - rather than a HAL output AudioUnit as
-G2-Edit's audioOutput.c uses. An AudioUnit is the right choice when something must be rendered
+G2Alike's audioOutput.c uses. An AudioUnit is the right choice when something must be rendered
 INTO a device and the unit's own pull model is convenient. Here two devices are being run
 against each other and the interesting quantity is when each one's callback fires relative to
 the other, so the extra layer only gets in the way. It is also what AudioMovers' feeder does.

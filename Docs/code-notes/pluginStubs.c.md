@@ -7,15 +7,15 @@ The longer comments from `pluginStubs.c`, moved here 2026-09-12 so the code read
 The handful of functions SynthLib calls that an APPLICATION would provide and a plug-in has to.
 
 SHARED, because two projects had this file and it was the same file - GenBridge's gbAppStubs.c and
-MidiSyncTool's msAppStubs.c differed by their first comment line and nothing else. G2-Edit's
+MidiSyncTool's msAppStubs.c differed by their first comment line and nothing else. G2Alike's
 plug-in has its own four-hundred-line version and cannot use this one yet: it links that
 application's renderer, which reaches for undo, a message queue and a module database. If that
 plug-in is ever narrowed to the panel alone, this is what it would narrow to.
 
-NOT IN SynthLib/src, for the reason in audio/device.c: that folder is synchronized into G2-Edit's
+NOT IN SynthLib/src, for the reason in audio/device.c: that folder is synchronized into G2Alike's
 application target, and these definitions would collide with the application's own.
 
-synthlibGlobals.c is NOT linked, for the same reason G2-Edit does not link it: its
+synthlibGlobals.c is NOT linked, for the same reason G2Alike does not link it: its
 synthlib_request_redraw() calls glfwPostEmptyEvent(), which would drag GLFW into a plug-in that
 deliberately has none. The two functions actually reached from the renderer are provided here.
 

@@ -519,7 +519,7 @@ bool handle_alert_dialog_click(tCoord coord) {
     sState.choicePressed  = -1;
 
     if (!within_rectangle(coord, sState.panelRect)) {
-        return true; // Modal — swallow clicks outside without closing (matches other G2-Edit popups)
+        return true; // Modal — swallow clicks outside without closing (matches other G2Alike popups)
     }
 
     if (within_rectangle(coord, close_button_rect())) {

@@ -127,10 +127,10 @@ host with audio, MIDI in, the computer keyboard and both DPI modes (`Docs/code-n
 
 Cross-built on the Mac with zig, as the MPC build is, for `x86_64-linux` and `aarch64-linux` at glibc 2.31; run in
 a VM. The plan, the platform layers and the order of work are in `Docs/linux-port-plan.md`. SynthPatchLibEdit's
-`tools/do-linux` and `do-release-linux` were the first scripts that build and release a product for Linux.
+`tools/do-linux` was the first script that builds a product for Linux.
 
 Two scripts here do it for the other products (2026-12-22), each given the product's folder:
-- **`tools/do-linux-plugin <folder>...`** builds VST3 bundles, reading each `do-plugin` for its sources and defines, into
+- **`tools/do-linux-plugin <folder>...`** builds VST3 bundles, taking the sources and defines from each `do-plugin`, into
   `<folder>/build/linux/<Name>.vst3`, both architectures in one bundle. SynthLib and FreeType are built once per run.
   `--library` builds only those and libusb, into `build/linux-<arch>/plugin/`, for a product's own script to link.
 - **`tools/do-linux-app <folder>`** builds an application, Osmoser or G2Alike, into `<folder>/build-linux-<arch>/`. G2Alike's
@@ -139,11 +139,8 @@ Two scripts here do it for the other products (2026-12-22), each given the produ
 What a product does differently on Linux is in its `platform/linux/`: `swaps.txt` names the files left out, every `.c` there is
 added, and `linuxCompat.h` is included ahead of every file. `$LINUX_VERSION` sets the version shown.
 
-**A release** (2026-12-22): a product's `do-release-linux` sources `tools/releaseLinux.zsh`, which holds the version
-arguments, the staging, the checks (both architectures, the version in each binary) and the packing, and adds its own
-files and `platform/linux/Read Me First.txt`. The result is one `<Name>-<version>-linux.tar.gz`, a `.tar.gz` because a zip
-unpacked on Linux can lose the program's executable bit. `do-release` runs it last; `<PREFIX>_RELEASE_SKIP_LINUX=1` leaves it
-out. SynthPatchLibEdit's own script is older and does the same by itself. Linux builds have no update check yet.
+**A release**: a product's `do-release-linux` makes one `<Name>-<version>-linux.tar.gz` ("Plug-ins and releases", below). Linux
+builds have no update check yet.
 
 **zig**: any recent one on the `PATH`, or `$ZIG`; the scripts also find the one the MPC plug-in SDK installs. zig
 brings glibc's and libc++'s headers and stubs for every target, so nothing else of a Linux C library is needed.
@@ -167,7 +164,17 @@ else). It is not in `libSynthLib.a`: it needs the MPC plug-in SDK's `framework/m
 path and compiles to nothing without it. A product builds for the MPC with its own script, compiling the few
 SynthLib files it needs from source with the SDK's zig, for `arm-linux-gnueabihf.2.31` (Cortex-A17) and
 `aarch64-linux-gnu.2.31` (Cortex-A55), with `SYNTHLIB_NO_EDITOR` defined. AllAlike's `do-mpc` does this for
-any of its products (TiAlike and Pulse2Alike so far), reading the sources from each product's `do-plugin`.
+seven of its products, taking the sources from each product's `do-plugin`.
+
+## Plug-ins and releases (2026-12-23)
+
+Two scripts here are sourced by every product's own, which then hold only what is the product's:
+
+- **`tools/doPlugin.zsh`** is the body of a `do-plugin`: the VST3 and the Audio Unit, universal, signed and installed. The Windows,
+  Linux and MPC builds take the name, sources and defines from the same `do-plugin`. Its settings are in
+  `Docs/code-notes/doPlugin.zsh.md`.
+- **`tools/release.zsh`** is the body of a `do-release` for every platform: the version, the checks, the `.dmg`, `.zip` or
+  `.tar.gz`. See `Docs/code-notes/release.zsh.md`.
 
 ## Local signing
 

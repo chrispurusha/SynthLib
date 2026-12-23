@@ -36,8 +36,7 @@ SWALLOWING THE PRESS IS THE HALF THAT FIXES IT. The menu itself only acts on the
 the PRESS that a scrollbar or a drag bar latches onto; letting that through is what made the thing
 underneath start moving.
 
-A click OUTSIDE the menu is deliberately not consumed: dismissing an open menu by clicking away
-from it is the host's own business, and it needs to see that click to decide what else it means.
+A click outside the menu: §9.
 
 ## 5. `menu_bar_mouse()`
 
@@ -57,7 +56,7 @@ BAR sits behind the floating panels in every host's input pipeline — a panel m
 bar, so a click where a panel covers the bar belongs to the panel — and while the panels were
 dispatched by the host AFTER this coordinator ran, moving the bar in here would have silently put
 it in front of them. The fix was not to special-case the bar but to give the panels a layer of
-their own in this same ordering (the host registers them; see G2-Edit's floatingPanels entry).
+their own in this same ordering (the host registers them; see G2Alike's floatingPanels entry).
 Once the panels are ranked rather than sequenced, the bar's own layer — the lowest there is —
 says exactly what the old call order said, and says it where it can be checked.
 
@@ -90,5 +89,17 @@ overlap on screen.
 
 The whole premise of this file is that the ordering is data and can therefore be checked, so it is
 checked. Logged rather than refused: the collision may well be deliberate (the two browsers are
-never up together, and G2-Edit's progress panels are mutually exclusive), and a library that
+never up together, and G2Alike's progress panels are mutually exclusive), and a library that
 declines to show a panel because of a number would be a far worse failure than a line in the log.
+
+## 9. Closing a menu
+
+As menus do on macOS, Windows and Linux. An open menu has no timeout and stays while the pointer is off it, outside the window too. It closes when an item is
+chosen, on Escape, on a press anywhere outside it, and when the window stops being the one in use.
+
+- A left press outside only closes it: the press and its release go no further, so what lies under it is not worked by accident.
+- A right press outside closes it and goes on to the host, which may open another there.
+- A press may open a menu, be dragged to an item and let go there, which chooses it. Let go outside both the menu and the bar, it closes. The release that
+  follows a menu opened on a press by something else (a drop-down) leaves it open.
+
+Until 2026-12-23 a menu closed as the pointer left the window, and a press outside was left to each host.

@@ -122,7 +122,7 @@ black or white text will read against it.
 The module canvas is drawn as one or more PANES stacked vertically down the window. Today there
 is exactly one, occupying the whole canvas band, so this is behaviourally identical to the single
 canvas that came before it — the structure exists so the Patch Window Split Bar can show the
-Voice Area and the FX Area at once (see G2-Edit's todo.md) without every drawing call having to
+Voice Area and the FX Area at once (see G2Alike's todo.md) without every drawing call having to
 learn which half it is drawing into.
 
 A pane owns its SCROLL POSITION, its ZOOM (since 2026-12-22; one zoom served every pane before) and its slice of the canvas
@@ -146,7 +146,7 @@ which used to be safely off-screen and, with panes, land in the other half of th
 ## 12. `draw_button_split()`
 
 A button whose face is painted in two colours, split across the middle — for a control carrying
-two independent states that one fill colour cannot express (G2-Edit's variation buttons: green
+two independent states that one fill colour cannot express (G2Alike's variation buttons: green
 for "selected", orange for "linked", and both at once when it is both). Identical to draw_button()
 in every other respect, and draw_button() is itself this with one colour passed twice. Pass the
 same colour for both to get a plain button.

@@ -32,7 +32,7 @@ SynthLib bundles the following third-party libraries in `ThirdParty/`, as git su
 - **Website**: [https://libusb.info](https://libusb.info)
 - **Source Code**: [https://github.com/libusb/libusb](https://github.com/libusb/libusb)
 - **License**: LGPL v2.1
-- **Used by**: G2-Edit
+- **Used by**: G2Alike
 
 > libusb is licensed under the GNU Lesser General Public License v2.1, which permits both open-source and proprietary use as long as modifications to the library itself are released under the same license. Applications may link to it without being subject to full GPL copyleft provisions.
 

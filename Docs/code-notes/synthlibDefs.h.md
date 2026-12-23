@@ -30,10 +30,10 @@ The MODULE CANVAS's own scrollbar metrics — deliberately OUTSIDE the per-app #
 
 utilsGraphics.c compiles WITHOUT G2ALIKE defined (see the note in draw_panel_close_button), so
 anything inside that branch is invisible to it. That is exactly how the canvas came to reserve
-one width for the scrollbars while G2-Edit's split view drew them at another: module_area_for_pane()
+one width for the scrollbars while G2Alike's split view drew them at another: module_area_for_pane()
 read the #else value and the app read the G2ALIKE one. Both sides read these instead.
 
-Matched to the Patch Window Split Bar's height (SPLIT_BAR_HEIGHT in G2-Edit's splitView.h) so the
+Matched to the Patch Window Split Bar's height (SPLIT_BAR_HEIGHT in G2Alike's splitView.h) so the
 divider and the bars read as one family of furniture; if one changes, change the other.
 
 ## 4. `SCROLLBAR_WIDTH`

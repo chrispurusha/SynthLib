@@ -28,7 +28,7 @@ panel above it.
 ## 3. `floating_panel_set_bounds()`
 
 The area panels are kept inside. Defaults to the whole render area; an app with chrome down an
-edge sets the inner rect instead, and G2-Edit does: its canvas scrollbars sit along the bottom and
+edge sets the inner rect instead, and G2Alike does: its canvas scrollbars sit along the bottom and
 the right, and a panel dragged over them looked wrong — overlapping the TOP bar is fine, since a
 panel has to start somewhere and the bar is not something you scroll.
 
@@ -37,7 +37,7 @@ than a recomputed one — the clamp runs every frame precisely so a window resiz
 panel outside it.
 
 A panel LARGER than the bounds is pinned to the top-left and allowed to overflow, rather than
-being refused a position it cannot have: at G2-Edit's 640x360 minimum window, Synth Settings is
+being refused a position it cannot have: at G2Alike's 640x360 minimum window, Synth Settings is
 taller than the whole canvas.
 
 ## 4. `tFloatingPanelEntry`
@@ -57,7 +57,7 @@ OTHER user of a panel could ask privately — each render function and each mous
 by testing its own flag and doing nothing if it is clear — so the table never needed to know.
 The HOVER path cannot: its question is "is the pointer over any panel at all", asked before
 any particular panel is in hand, and rect alone cannot answer it because a panel keeps its
-rectangle after it is closed. G2-Edit answered it by naming ONE panel in an if, so hovering
+rectangle after it is closed. G2Alike answered it by naming ONE panel in an if, so hovering
 over any of the other six ran the canvas hover underneath and hid cables that the panel was
 covering anyway.
 

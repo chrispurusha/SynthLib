@@ -81,7 +81,7 @@ quiet knob (`b` 1) moves without its value taking the display over.
 
 ## 11. LEDs, slots and drawn lines (2026-12-22)
 Endless knobs in a ring of LEDs (`leds` may give two ends of a range), buttons in square slots that stay down with their rim
-lit (`slotButtons`), LEDs shaped as arrowheads, LED figures, plates with round corners, a triangle under a line, and
+lit (`slotButtons`), LEDs shaped as arrowheads (left, right, up or down), LED figures, plates with round corners, a triangle under a line, and
 **Stroke**: a line through points on a 10 by 10 grid, for wave symbols.
 
 ## 12. A panel wider than the page (2026-12-22)

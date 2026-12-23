@@ -8,7 +8,7 @@ In-window, cross-platform replacement for the Cocoa NSAlert+NSTableView bank/loc
 this panel replaced — a scrollable named list with a Bank/Loc, Category, A-Z sort switcher,
 drawn with the same GLFW/OpenGL primitives as the rest of the app. Every call site rebuilds and
 passes its own item list, so the picker has no notion
-of where the data came from — a device-cached name-table sweep (G2-Edit), a live device query,
+of where the data came from — a device-cached name-table sweep (G2Alike), a live device query,
 or anything else a future caller (SynthPatchLibEdit, EmuUtility) might dynamically populate the list from.
 
 The embedding app must call synthlib_host_init() (synthlibHost.h) once at startup, same as
@@ -24,7 +24,7 @@ thing that requests one when the mouse moves onto a new row.
 
 The list's scrollbar thumb (utilsGraphics.h's list_scrollbar_* family) is draggable: route every
 mouse-move through handle_bank_browser_mouse_move() while the mouse button is held (same pattern
-as G2-Edit's other drag state, e.g. gScrollState.yBarDragging in mouseHandle.c) — it no-ops and
+as G2Alike's other drag state, e.g. gScrollState.yBarDragging in mouseHandle.c) — it no-ops and
 returns false unless a drag is actually in progress, so it's safe to call unconditionally
 alongside the app's other drag checks.
 
@@ -40,7 +40,7 @@ for "no category", which sorts into an "Unknown" bucket under Category mode.
 Category sort mode lists its groups alphabetically. Any category named here is floated to the TOP
 of that list instead, in the order given, ahead of the alphabetical run — for the categories a
 device treats as the user's own, which are worth reaching first however they happen to be spelt
-(G2-Edit's "User 1"/"User 2" land under U, at the very bottom, purely by accident of the alphabet).
+(G2Alike's "User 1"/"User 2" land under U, at the very bottom, purely by accident of the alphabet).
 
 Named, not indexed, because the grouping itself is keyed on the category NAME: sharing that key
 means a pinned group can never sort apart from the header it is drawn under. Names must match the

@@ -53,8 +53,8 @@ typedef struct {
     int                        targetWidth;     // design-space framebuffer size, and the locked aspect ratio
     int                        targetHeight;
     int                        minDivisor;      // window minimum is target/this; 0 means the shared default of 4
-    tDialMode                  dialMode;        // G2-Edit is rotary, the other two vertical
-    bool                       freeAspect;      // notes §8: any shape, not held to target width:height
+    tDialMode                  dialMode;        // G2Alike is rotary, the other two vertical
+    bool                       freeAspect;      // synthlibWindow.c notes §8: any shape, not held to target width:height
     tSynthLibTheme             theme;           // built from the app's own colour/metric macros
     tSynthLibMouseCoordFn      mouseCoord;      // synthlib_host_init's injection point, see synthlibHost.h
     tSynthLibPointerCapturedFn pointerCaptured; // ditto: true while a drag has the pointer hidden
@@ -66,7 +66,7 @@ typedef struct {
 
 // Every one of these is optional. NULL simply leaves that GLFW callback unregistered, which is what
 // an app that has nothing to do with the event wants — EmuUtility takes no character input, and
-// G2-Edit has no use for a refresh callback.
+// G2Alike has no use for a refresh callback.
 typedef struct {
     GLFWkeyfun           key;
     GLFWcharfun          character;

@@ -266,7 +266,7 @@ public:
         }
         double wanted = (double)(rect->right - rect->left) / scale;
 
-        if (desc->editorFreeAspect) {   // notes §25a
+        if (desc->editorFreeAspect) {   // synthlibPlugin.h notes §25a
             double minHeight = (desc->editorAspect > 0.0) ? (desc->editorMinWidth / desc->editorAspect) : desc->editorMinWidth;
 
             rect->right = rect->left + pixels(clamp_width(wanted));

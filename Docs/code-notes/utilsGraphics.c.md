@@ -25,7 +25,7 @@ produced. On a 2x display there are enough pixels to hide it; at 1x, where the U
 text down to ~6px, it turns small text to mush.
 
 So atlases are keyed by integer drawn height and cached (in practice a running app needs only
-two or three: G2-Edit at a 700px window on a 1x display draws text at just 6.6px and 4.6px).
+two or three: G2Alike at a 700px window on a 1x display draws text at just 6.6px and 4.6px).
 The height is the drawn height rather than anything derived from gGlobalGuiScale, because
 module text is additionally scaled by gZoomFactor and only the drawn height sees both.
 
@@ -216,8 +216,8 @@ fine buttons to white wasn't asked for (2026-07-13 user call):
 ```
   - SynthPatchLibEdit's RGB_GREEN_ON (0.0, 0.8, 0.0) — the on/off toggle
     "on" state, explicitly meant to be left alone by that same call.
-  - G2-Edit's RGB_GREEN_7 (0.0, 0.7, 0.0) — comms Online / Tx / Rx.
-  - G2-Edit's RGB_RED_5 (0.7, 0.2, 0.2) — voice-count conflict.
+  - G2Alike's RGB_GREEN_7 (0.0, 0.7, 0.0) — comms Online / Tx / Rx.
+  - G2Alike's RGB_RED_5 (0.7, 0.2, 0.2) — voice-count conflict.
 ```
 Compared by literal value, not the macros, since not all of these
 names are defined outside their own app's synthlibDefs.h branch.

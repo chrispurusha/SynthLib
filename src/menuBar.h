@@ -33,19 +33,21 @@ typedef struct {
     void (*open)(tCoord anchor);
 } tMenuBarItem;
 
-// notes §2: Undo and Redo buttons at the bar's right end, the same place in every application and plug-in
+// menuBar.c notes §2: Undo and Redo buttons at the bar's right end, the same place in every application and plug-in
 typedef struct {
     bool (*can)(bool redo);    // false greys the button
     void (*step)(bool redo);
 } tMenuBarUndo;
 
+void menu_bar_set_colours(tRgb bar, tRgb lit, tRgb ink);   // for an application with colour themes
 void menu_bar_set_undo(const tMenuBarUndo * undo);   // NULL: no buttons
 tRectangle menu_bar_undo_rect(tRectangle bar, bool redo);
 
 void render_menu_bar(const tMenuBarItem * items, tRectangle bar);
 bool handle_menu_bar_click(const tMenuBarItem * items, tRectangle bar, tCoord coord);
-bool handle_menu_bar_release(tRectangle bar, tCoord coord);   // notes §2: true when it ends a press on Undo or Redo
+bool handle_menu_bar_release(tRectangle bar, tCoord coord);                 // menuBar.c notes §2: true when it ends a press on Undo or Redo
 void update_menu_bar_hover(const tMenuBarItem * items, tRectangle bar);
+bool menu_bar_step(const tMenuBarItem * items, tRectangle bar, int32_t by); // the next open, from the keys; false when none is open
 
 #ifdef __cplusplus
 }

@@ -85,7 +85,7 @@ typedef struct {
 
 typedef enum {
     mainArea   = 0,
-    moduleArea = 1,  // Only applies to G2-Edit
+    moduleArea = 1,  // Only applies to G2Alike
 } tArea;
 
 typedef enum {
@@ -93,7 +93,7 @@ typedef enum {
     eCache   = 1,
 } tCache;
 
-// How a dial responds to a mouse drag — identical across G2-Edit, EmuUtility, and SynthPatchLibEdit, so
+// How a dial responds to a mouse drag — identical across G2Alike, EmuUtility, and SynthPatchLibEdit, so
 // pushed down here rather than each app declaring its own copy.
 typedef enum {
     eDialModeRotary     = 0, // circular drag around dial centre; cursor visible

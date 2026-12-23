@@ -33,6 +33,8 @@ extern "C" {
 #include <GLFW/glfw3.h>
 
 #include "synthlibDefs.h"
+#include "geometry.h"
+#include "synthlibGlobals.h"
 #include "synthlibPopups.h"
 #include "contextMenu.h"
 #include "fileBrowser.h"
@@ -132,15 +134,43 @@ static bool context_menu_active(void) {
 }
 
 // notes §4
+static bool sMenuPress = false;   // notes §9: the button went down in a menu or on the bar
+static bool sDismissed = false;   // ... or outside, which closed the menu: its release is spent too
+
 static bool context_menu_mouse(tCoord coord, tMouseButton mouseButton) {
     if (!context_menu_contains(coord)) {
-        return false;
+        bool inBar = (gMenuBarItems != NULL) && (gMenuBarRect != NULL) && within_rectangle(coord, gMenuBarRect());
+
+        if (inBar || !((mouseButton == mouseButtonLeftDown) || (mouseButton == mouseButtonRightDown) || ((mouseButton == mouseButtonLeftUp) && sMenuPress))) {
+            return false;
+        }
+        close_context_menu();
+        sDismissed = (mouseButton == mouseButtonLeftDown);
+        return mouseButton != mouseButtonRightDown;   // which may open another where it is
     }
 
     if (mouseButton == mouseButtonLeftUp) {
         return handle_context_menu_click(coord);
     }
     return true;
+}
+
+static bool context_menu_keys(int key, int mods, int action) {
+    tMenuKeyResult did = context_menu_key(key, action);
+
+    (void)mods;
+
+    if (((did == eMenuKeyNext) || (did == eMenuKeyPrevious)) && (gMenuBarItems != NULL) && (gMenuBarRect != NULL)) {
+        (void)menu_bar_step(gMenuBarItems, gMenuBarRect(), (did == eMenuKeyNext) ? 1 : -1);
+    }
+    return did != eMenuKeyUnused;
+}
+
+void synthlib_popups_focus_lost(void) {
+    if (gContextMenu.active) {
+        close_context_menu();
+        synthlib_request_redraw();
+    }
 }
 
 static bool menu_bar_active(void) {
@@ -165,11 +195,11 @@ static bool menu_bar_mouse(tCoord coord, tMouseButton mouseButton) {
 
 // notes §6
 static const tSynthLibPopup gLibPopups[] = {
-    {"menuBar",     SYNTHLIB_POPUP_LAYER_MENU_BAR,     false, menu_bar_active,     NULL,                menu_bar_tick,             menu_bar_mouse,     NULL,             NULL,                NULL             },
-    {"contextMenu", SYNTHLIB_POPUP_LAYER_CONTEXT_MENU, false, context_menu_active, render_context_menu, update_context_menu_hover, context_menu_mouse, NULL,             NULL,                NULL             },
-    {"fileBrowser", SYNTHLIB_POPUP_LAYER_BROWSERS,     true,  file_browser_active, render_file_browser, NULL,                      file_browser_mouse, file_browser_key, file_browser_scroll, file_browser_char},
-    {"bankBrowser", SYNTHLIB_POPUP_LAYER_BROWSERS + 1, true,  bank_browser_active, render_bank_browser, update_bank_browser_hover, bank_browser_mouse, bank_browser_key, bank_browser_scroll, NULL             },
-    {"alertDialog", SYNTHLIB_POPUP_LAYER_ALERT,        true,  alert_dialog_active, render_alert_dialog, NULL,                      alert_dialog_mouse, alert_dialog_key, NULL,                NULL             },
+    {"menuBar",     SYNTHLIB_POPUP_LAYER_MENU_BAR,     false, menu_bar_active,     NULL,                menu_bar_tick,             menu_bar_mouse,     NULL,              NULL,                NULL             },
+    {"contextMenu", SYNTHLIB_POPUP_LAYER_CONTEXT_MENU, false, context_menu_active, render_context_menu, update_context_menu_hover, context_menu_mouse, context_menu_keys, NULL,                NULL             },
+    {"fileBrowser", SYNTHLIB_POPUP_LAYER_BROWSERS,     true,  file_browser_active, render_file_browser, NULL,                      file_browser_mouse, file_browser_key,  file_browser_scroll, file_browser_char},
+    {"bankBrowser", SYNTHLIB_POPUP_LAYER_BROWSERS + 1, true,  bank_browser_active, render_bank_browser, update_bank_browser_hover, bank_browser_mouse, bank_browser_key,  bank_browser_scroll, NULL             },
+    {"alertDialog", SYNTHLIB_POPUP_LAYER_ALERT,        true,  alert_dialog_active, render_alert_dialog, NULL,                      alert_dialog_mouse, alert_dialog_key,  NULL,                NULL             },
 };
 
 #define LIB_POPUP_COUNT    ((uint32_t)(sizeof(gLibPopups) / sizeof(gLibPopups[0])))
@@ -374,7 +404,21 @@ static bool dispatch(eDispatchKind kind, tCoord coord, tMouseButton mouseButton,
 static const tCoord kNoCoord = {0.0, 0.0};
 
 bool synthlib_popups_dispatch_click(tCoord coord, tMouseButton mouseButton) {
-    return dispatch(eDispatchMouse, coord, mouseButton, 0, 0, 0, 0.0, 0);
+    if (mouseButton == mouseButtonLeftDown) {   // notes §9
+        sDismissed = false;
+        sMenuPress = false;
+    } else if ((mouseButton == mouseButtonLeftUp) && sDismissed) {
+        sDismissed = false;
+        return true;
+    }
+    bool used = dispatch(eDispatchMouse, coord, mouseButton, 0, 0, 0, 0.0, 0);
+
+    if (mouseButton == mouseButtonLeftDown) {
+        sMenuPress = used && gContextMenu.active;
+    } else if (mouseButton == mouseButtonLeftUp) {
+        sMenuPress = false;
+    }
+    return used;
 }
 
 bool synthlib_popups_dispatch_key(int key, int mods, int action) {
