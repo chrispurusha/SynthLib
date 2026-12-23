@@ -168,3 +168,10 @@ path and compiles to nothing without it. A product builds for the MPC with its o
 SynthLib files it needs from source with the SDK's zig, for `arm-linux-gnueabihf.2.31` (Cortex-A17) and
 `aarch64-linux-gnu.2.31` (Cortex-A55), with `SYNTHLIB_NO_EDITOR` defined. AllAlike's `do-mpc` does this for
 any of its products (TiAlike and Pulse2Alike so far), reading the sources from each product's `do-plugin`.
+
+## Local signing
+
+`tools/sign-local <app>` signs an application built for this Mac. With a certificate called "Local App Signing" in the keychain every
+build has the same identity, so macOS keeps the permissions given to it (folders, microphone). Without one it signs ad-hoc, and macOS may
+ask again after each build. The certificate is self-made and trusted by nobody else, so releases stay ad-hoc. `$SYNTHLIB_SIGN_ID` names another.
+The first use asks for the keychain's password in a window: Always Allow. A build waits 30 seconds for that, then signs ad-hoc.

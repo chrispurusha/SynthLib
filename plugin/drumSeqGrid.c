@@ -911,6 +911,98 @@ bool dsg_press(const tDsGrid * grid, void * inst, tCoord at) {
     return false;
 }
 
+// ---- For a drawn front panel - notes §11 -----------------------------------------------------------------------
+
+int dsg_variation(void) {
+    return gEditVariation;
+}
+
+void dsg_set_chain(tDsPlug * plug, uint8_t chain) {
+    if (chain != 0) {
+        dsq_lock(plug)->chain = chain;
+        dsq_unlock(plug, true);
+    }
+}
+
+uint8_t dsg_chain(tDsPlug * plug) {
+    uint8_t chain = dsq_lock(plug)->chain;
+
+    dsq_unlock(plug, false);
+    return chain;
+}
+
+void dsg_edit_variation(tDsPlug * plug, int variation) {
+    uint8_t chain = dsg_chain(plug);
+
+    gEditVariation = (variation + DSEQ_VARIATIONS) % DSEQ_VARIATIONS;
+
+    if ((chain & (chain - 1)) == 0) {
+        dsg_set_chain(plug, (uint8_t)(1u << gEditVariation));
+    }
+}
+
+uint8_t dsg_step(tDsPlug * plug, int track, int step) {
+    const tDsPattern * p = dsq_lock(plug);
+    uint8_t            s = (track < 0) ? (((p->accent[gEditVariation] >> step) & 1u) ? eDsOn : eDsOff) : (uint8_t)ds_level(p->step[gEditVariation][track][step]);
+
+    dsq_unlock(plug, false);
+    return s;
+}
+
+void dsg_set_step(tDsPlug * plug, int track, int step, uint8_t level) {
+    tDsPattern * p = dsq_lock(plug);
+
+    if (track < 0) {
+        uint16_t bit = (uint16_t)(1u << step);
+
+        p->accent[gEditVariation] = (uint16_t)((p->accent[gEditVariation] & ~bit) | ((level != eDsOff) ? bit : 0u));
+    } else {
+        uint8_t * s = &p->step[gEditVariation][track][step];
+
+        *s = (level == eDsOff) ? 0 : (uint8_t)((*s & ~DS_LEVEL) | level);
+    }
+    dsq_unlock(plug, true);
+}
+
+void dsg_clear(tDsPlug * plug, tDrRand * rand, int track) {
+    tDsPattern * p = dsq_lock(plug);
+
+    drand_save(rand, p, gEditVariation);
+
+    for (int i = 0; i < DSEQ_TRACKS; i++) {
+        if ((track == -2) || (track == i)) {
+            memset(p->step[gEditVariation][i], 0, sizeof(p->step[gEditVariation][i]));
+        }
+    }
+
+    if (track < 0) {
+        p->accent[gEditVariation] = 0;
+    }
+    dsq_unlock(plug, true);
+}
+
+int dsg_last_step(tDsPlug * plug) {
+    const tDsPattern * p    = dsq_lock(plug);
+    int                last = 0;
+
+    for (int i = 0; i < plug->seq.tracks; i++) {
+        last = (p->last[i] > last) ? p->last[i] : last;
+    }
+
+    dsq_unlock(plug, false);
+    return last;
+}
+
+void dsg_set_last_step(tDsPlug * plug, int step) {
+    tDsPattern * p = dsq_lock(plug);
+
+    for (int i = 0; i < DSEQ_TRACKS; i++) {
+        p->last[i] = (uint8_t)step;
+    }
+
+    dsq_unlock(plug, true);
+}
+
 bool dsg_drag(const tDsGrid * grid, void * inst, tCoord at, const char * name, char * path, size_t len) {   // notes §4
     char title[96];
 

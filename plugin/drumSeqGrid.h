@@ -45,4 +45,15 @@ bool dsg_context(const tDsGrid * grid, void * inst, tCoord at);                 
 const char * dsg_help(int topic);                                                    // notes §9: 0 the sequencer, 1 editing a pattern, 2 the randomizer
 bool dsg_drag(const tDsGrid * grid, void * inst, tCoord at, const char * name, char * path, size_t len);
 
+// notes §11: a drawn front panel's keys, on the variation the SEQ tab edits; track -1 is the total accent
+int dsg_variation(void);
+void dsg_edit_variation(tDsPlug * plug, int variation);                              // plays it too where one plays alone
+uint8_t dsg_step(tDsPlug * plug, int track, int step);                               // its eDsOff, eDsSoft or eDsOn
+void dsg_set_step(tDsPlug * plug, int track, int step, uint8_t level);
+void dsg_clear(tDsPlug * plug, tDrRand * rand, int track);                           // -2 for all of it; UNDO brings it back
+int dsg_last_step(tDsPlug * plug);                                                   // the longest track's
+void dsg_set_last_step(tDsPlug * plug, int step);                                    // every track's
+uint8_t dsg_chain(tDsPlug * plug);
+void dsg_set_chain(tDsPlug * plug, uint8_t chain);
+
 #endif // DRUM_SEQ_GRID_H

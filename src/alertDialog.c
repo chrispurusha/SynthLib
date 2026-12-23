@@ -19,6 +19,7 @@
 // Notes: Docs/code-notes/alertDialog.c.md - "// notes §k" refers there.
 
 #define GL_SILENCE_DEPRECATION    1
+#include <math.h>
 #include <GLFW/glfw3.h>
 
 #include <stdio.h>
@@ -39,7 +40,8 @@
 #define ALERT_LABEL_SIZE           (32)
 #define ALERT_CHOICE_LABEL_SIZE    (32)
 #define ALERT_LINE_SIZE            (128)   // One wrapped line of message text
-#define ALERT_MAX_LINES            (32)
+#define ALERT_MAX_LINES            (256)   // notes §3: an information message, shown a page at a time
+#define ALERT_ONE_PAGE_LINES       (32)    // every other kind
 #define ALERT_MAX_BANKS            (32)    // NUM_PATCH_BANKS, the larger of the two bank domains
 
 typedef enum {
@@ -55,6 +57,8 @@ typedef struct {
     char                      title[ALERT_TITLE_SIZE];
     char                      messageLine[ALERT_MAX_LINES][ALERT_LINE_SIZE];
     uint32_t                  lineCount;
+    uint32_t                  pageStart;     // notes §3: the first line shown, and how many
+    uint32_t                  pageLines;
     char                      confirmLabel[ALERT_LABEL_SIZE];
     char                      fieldLabel[ALERT_LABEL_SIZE];
     uint32_t                  selectedBank1Indexed;
@@ -182,7 +186,7 @@ static tRectangle close_button_rect(void) {
 }
 
 static tRectangle picker_row_rect(void) {
-    double y = message_y() + ((double)sState.lineCount * kMessageLineH) + 8.0;
+    double y = message_y() + ((double)sState.pageLines * kMessageLineH) + 8.0;
 
     return (tRectangle){
         {
@@ -218,8 +222,30 @@ static double label_button_width(const char * label) {
     return (w < 64.0) ? 64.0 : w;
 }
 
+// notes §3
+static uint32_t page_after(uint32_t start) {
+    uint32_t next = start + sState.pageLines;
+
+    if (next >= sState.lineCount) {
+        return sState.lineCount;
+    }
+
+    // between two paragraphs, unless that leaves most of the page empty
+    for (uint32_t i = next; i > start + (sState.pageLines / 2); i--) {
+        if (sState.messageLine[i][0] == '\0') {
+            return i + 1;
+        }
+    }
+
+    return next;
+}
+
+static bool more_pages(void) {
+    return (sState.kind == alertKindInfo) && (page_after(sState.pageStart) < sState.lineCount);
+}
+
 static const char * fixed_button_label(int fromRight) {
-    return (fromRight == 0) ? sState.confirmLabel : "Cancel";
+    return (fromRight == 0) ? (more_pages() ? "More" : sState.confirmLabel) : "Cancel";
 }
 
 // fromRight: 0 is the rightmost (OK / Confirm), 1 the Cancel to its left. Each sized to its label and
@@ -342,6 +368,11 @@ static void finish_choice_dialog(bool confirmed, int choice) {
 // The two-button entry point. On a choice dialog, Enter/affirmative means the rightmost button,
 // which is the one show_choice()'s caller passed first.
 static void finish_dialog(bool confirmed) {
+    if (confirmed && more_pages()) {   // notes §3
+        sState.pageStart = page_after(sState.pageStart);
+        synthlib_request_redraw();
+        return;
+    }
     finish_choice_dialog(confirmed, 0);
 }
 
@@ -370,11 +401,22 @@ static void begin_dialog(tAlertKind kind, const char * title, const char * messa
     wrap_message(message, panelWidth - 20.0);
 
     bool   hasPicker   = (kind == alertKindBankConfirm);
-    double messageH    = (double)sState.lineCount * kMessageLineH;
-    double panelHeight = kTitleH + 10.0 + messageH + 8.0 + (hasPicker ? (kButtonH + 8.0) : 0.0) + 10.0 + kButtonH + 10.0;
-
+    double around      = kTitleH + 10.0 + 8.0 + (hasPicker ? (kButtonH + 8.0) : 0.0) + 10.0 + kButtonH + 10.0;
     double renderW     = get_render_width() / gGlobalGuiScale;
     double renderH     = get_render_height() / gGlobalGuiScale;
+
+    sState.pageStart      = 0;
+
+    if (kind == alertKindInfo) {   // notes §3: as many lines as the window has room for
+        double room = floor((renderH - 20.0 - around) / kMessageLineH);
+
+        sState.pageLines = (room > 8.0) ? (uint32_t)room : 8u;
+        sState.pageLines = (sState.lineCount < sState.pageLines) ? sState.lineCount : sState.pageLines;
+    } else {
+        sState.lineCount = (sState.lineCount < ALERT_ONE_PAGE_LINES) ? sState.lineCount : ALERT_ONE_PAGE_LINES;
+        sState.pageLines = sState.lineCount;
+    }
+    double panelHeight = around + ((double)sState.pageLines * kMessageLineH);
 
     sState.panelRect      = (tRectangle){
         {
@@ -559,9 +601,11 @@ void render_alert_dialog(void) {
     // Message
     set_rgb_colour((tRgb)RGB_BLACK);
 
-    for (uint32_t i = 0; i < sState.lineCount; i++) {
+    uint32_t pageEnd = page_after(sState.pageStart);
+
+    for (uint32_t i = sState.pageStart; i < pageEnd; i++) {
         render_text(mainArea, (tRectangle){
-            {content_x(), message_y() + ((double)i * kMessageLineH)}, {BLANK_SIZE, STANDARD_TEXT_HEIGHT}
+            {content_x(), message_y() + ((double)(i - sState.pageStart) * kMessageLineH)}, {BLANK_SIZE, STANDARD_TEXT_HEIGHT}
         }, sState.messageLine[i]);
     }
 
@@ -585,7 +629,7 @@ void render_alert_dialog(void) {
     if (sState.kind == alertKindInfo) {
         tRgb okColour = sState.confirmPressed ? (tRgb)RGB_GREY_7 : (tRgb)RGB_GREEN_ON;
 
-        draw_button(mainArea, button_rect(0, buttonY), sState.confirmLabel, okColour);
+        draw_button(mainArea, button_rect(0, buttonY), fixed_button_label(0), okColour);
     } else if (sState.kind == alertKindChoice) {
         // Rightmost is the affirmative (green), the rest neutral — same visual grammar as the
         // confirm dialog's Confirm/Cancel pair, extended along the row.

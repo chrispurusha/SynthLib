@@ -64,7 +64,8 @@ void drand_init(tDrRand * r, uint32_t seed);
 // Each saves the variation first; roles one a track, top to bottom
 void drand_generate(tDrRand * r, tDsPattern * p, int variation, int tracks, const eDrRole * roles, const tDrSettings * s);
 void drand_modify(tDrRand * r, tDsPattern * p, int variation, int tracks, const eDrRole * roles, const tDrSettings * s);
-void drand_group(tDrRand * r);                 // notes §5: before a GEN or MOD over one or more variations
-int drand_undo(tDrRand * r, tDsPattern * p);   // the variation brought back, or -1
+void drand_save(tDrRand * r, const tDsPattern * p, int variation); // for an edit of another kind, undone by the same UNDO
+void drand_group(tDrRand * r);                                     // notes §5: before a GEN or MOD over one or more variations
+int drand_undo(tDrRand * r, tDsPattern * p);                       // the variation brought back, or -1
 
 #endif // DRUM_RAND_H

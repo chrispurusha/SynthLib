@@ -183,3 +183,27 @@ Off, nothing changes: a product that does not ask for it draws as before.
 `chose` is called once a player has picked an entry from a list control, after the edit has gone to the host: for a list
 whose entries bring settings of their own (an effect's algorithm and its decay), which must not be sent when a preset or
 the host's automation moves the same parameter.
+
+## 23. A choice's name for the host (2026-12-22)
+
+`synthlib_panel_value_name()` finds a parameter's control on a product's pages and gives the name it shows, so the
+host's parameter list and automation read as the panel does. A product's `paramText` calls it before falling back to a
+number: until then TiAlike showed 75 of its lists as bare numbers in a host. A control whose list changes with the
+sound (the `names` hook, §14) gives its table's own names.
+
+## 24. The instrument's front panel (2026-12-22)
+
+`front` is a panel for `synthlibFrontPanel.c` to draw in place of sections on page `frontPage`, a page with no sections of
+its own. This file is its source of parameters (`kFrontSource`). A parameter on two tabs is taken from the later one: a
+product that reuses a control under another name (a vocoder's bands on the filter's cutoff) must have the plain one later.
+
+A press on a front panel's knob comes as a `tSynthLibFrontGrab`: a parameter, or with `turn` set a control the product
+keeps itself, held through a control entry of this file's own; `sweep` is a selector's narrower travel (2026-12-22).
+
+## 25. Compare (2026-12-22)
+
+An instrument's COMPARE button. `synthlib_panel_ui_compare_keep()` keeps every parameter as it stands, after which the
+product loads the stored preset; `_compare_back()` edits back those that differ, through the host. `_comparing()` lights
+the button. The load may arrive from another thread, so the stored sound is noted half a second later; an edit after that,
+or another preset, ends the comparison, since that is now the sound. Only parameters are kept: a product restores a name
+itself. First users: ProphAlike and Z1Alike.

@@ -49,6 +49,7 @@
 #define DOUBLE_CLICK_S          (0.4)    // notes §1
 #define DRAG_FINE               (0.25)   // notes §2
 #define DRAG_PIXELS             (200.0)  // a dial from end to end
+#define DRAG_SWITCH             (40.0)   // one that only turns something on and off
 #define MAX_PLACED              (128)
 #define MARGIN_X                (16.0)
 #define TITLE_Y                 (30.0)   // below the menu bar
@@ -80,11 +81,13 @@
 #define MENU_LONG               (32)     // notes §13: a list longer than this is numbers, in narrow cells
 #define MENU_NARROW_W           (40.0)
 #define MENU_LONG_COLUMNS       (16)
-#define MENU_ROWS_LONG          (22)     // notes §13: a long list of long names
+#define MENU_ROWS_LONG          (22)    // notes §13: a long list of long names
 #define MENU_CELL_W_LONG        (118.0)
-#define MENU_TEXT_PAD           (5.0)    // either side of an entry, as contextMenu.c pads its own
-#define MAX_PAGES               (32)     // notes §9
+#define MENU_TEXT_PAD           (5.0)   // either side of an entry, as contextMenu.c pads its own
+#define MAX_PAGES               (32)    // notes §9
 #define TAB_H                   (14.0)
+#define DIAL_SWEEP              (270.0) // degrees
+#define SELECTOR_RANGE          (1000)
 #define TAB_GAP                 (6.0)
 #define TAB_PAD                 (4.0)    // either side of a tab's title
 #define TAB_MIN_PAD             (2.0)    // notes §9: below this the tabs take another row
@@ -145,6 +148,13 @@ static uint32_t                 gCardCount;
 static const tSynthLibControl * gGrabbed;
 static double                   gGrabValue;
 static tRectangle               gGrabDial;
+static double                   gGrabMiddle;              // of a selector's travel, degrees from the top
+static double                   gGrabSlideX, gGrabSlideY; // synthlibFrontPanel notes §15
+static double                   gGrabFrom;
+static tCoord                   gGrabAt;
+static double                   gGrabSweep  = DIAL_SWEEP;
+static tSynthLibFrontGrab       gGrabOwn;            // notes §24: turn set while a front panel's own control is held
+static tSynthLibControl         gOwnControl = {.paramId = SYNTHLIB_PANEL_UI_MAX_PARAMS, .kind = eSynthLibControlDial};
 
 // the open value menu - which control it sets, and what was chosen
 static const tSynthLibControl * gMenuFor;
@@ -335,6 +345,10 @@ static void show_page(uint32_t page) {
     }
 }
 
+void synthlib_panel_ui_show_page(uint32_t page) {
+    show_page(page);
+}
+
 void synthlib_panel_ui_init(const tSynthLibPanelUi * ui, const char * fontPath) {
     gUi        = ui;
     gEnvValues = (tEnvValues){
@@ -436,6 +450,66 @@ void synthlib_panel_ui_edit(void * user, uint32_t hostId, double normalized) {
     synthlib_plugin_param_edited(user, hostId, normalized);
 }
 
+// ---- Compare - notes §25 --------------------------------------------------------------------------------------
+
+#define SETTLED_S    (0.5)   // a load may reach the parameters from another thread
+
+static double gKept[SYNTHLIB_PANEL_UI_MAX_PARAMS], gStored[SYNTHLIB_PANEL_UI_MAX_PARAMS];
+static void * gComparing;    // the instance whose edits are kept
+static bool   gSettled;
+static double gKeptAt;
+
+void synthlib_panel_ui_compare_keep(void * user) {
+    synthlib_panel_ui_sync(user);
+    memcpy(gKept, gValue, sizeof(gKept));
+    gComparing = user;
+    gSettled   = false;
+    gKeptAt    = synthlib_front_panel_time();
+}
+
+// An edit to the stored sound ends it: that is the sound now
+bool synthlib_panel_ui_comparing(void * user) {
+    uint32_t count = (gUi->paramCount < SYNTHLIB_PANEL_UI_MAX_PARAMS) ? gUi->paramCount : SYNTHLIB_PANEL_UI_MAX_PARAMS;
+
+    if ((user == NULL) || (gComparing != user)) {
+        return false;
+    }
+
+    if (!gSettled) {
+        if ((synthlib_front_panel_time() - gKeptAt) > SETTLED_S) {
+            memcpy(gStored, gValue, sizeof(gStored));
+            gSettled = true;
+        }
+        return true;
+    }
+
+    for (uint32_t id = 0; id < count; id++) {
+        if (fabs(gStored[id] - gValue[id]) > 1e-6) {
+            gComparing = NULL;
+            return false;
+        }
+    }
+
+    return true;
+}
+
+bool synthlib_panel_ui_compare_back(void * user) {
+    uint32_t count = (gUi->paramCount < SYNTHLIB_PANEL_UI_MAX_PARAMS) ? gUi->paramCount : SYNTHLIB_PANEL_UI_MAX_PARAMS;
+
+    if (!synthlib_panel_ui_comparing(user)) {
+        return false;
+    }
+
+    for (uint32_t id = 0; id < count; id++) {
+        if (fabs(gKept[id] - gValue[id]) > 1e-9) {
+            synthlib_panel_ui_edit(user, id, gKept[id]);
+        }
+    }
+
+    gComparing = NULL;
+    return true;
+}
+
 // a control's edit, to the host id it stands for
 static void edited(void * user, uint32_t paramId, double normalized) {
     synthlib_panel_ui_edit(user, gBase + paramId, normalized);
@@ -447,6 +521,10 @@ static void undo_or_redo(bool redo) {
     if (gUser != NULL) {
         (void)synthlib_undo_step(gUser, redo, synthlib_panel_ui_edit);
     }
+}
+
+static void front_undo(bool redo) {
+    undo_or_redo(redo);
 }
 
 static bool undo_can(bool redo) {
@@ -766,6 +844,51 @@ static void value_text(const tSynthLibControl * c, char * out, size_t len) {
     }
 }
 
+// notes §24
+static const tSynthLibFrontSource kFrontSource;
+
+static const tSynthLibFrontPanel * front_shown(void) {
+    return ((gUi->front != NULL) && (gUi->pages != NULL) && (gPage == gUi->frontPage)) ? gUi->front : NULL;
+}
+
+// notes §24: on two tabs, the later one's
+static const tSynthLibControl * control_of(uint32_t paramId, const tSynthLibSection ** section) {
+    const tSynthLibControl * found = NULL;
+
+    for (uint32_t p = 0; p < gUi->pageCount; p++) {
+        for (uint32_t s = 0; s < gUi->pages[p].count; s++) {
+            const tSynthLibSection * in = &gUi->pages[p].sections[s];
+
+            for (uint32_t c = 0; c < in->count; c++) {
+                if ((in->controls[c].paramId == paramId) && (in->controls[c].kind != eSynthLibControlGap) && (in->controls[c].kind != eSynthLibControlCustom)) {
+                    found = &in->controls[c];
+
+                    if (section != NULL) {
+                        *section = in;
+                    }
+                }
+            }
+        }
+    }
+
+    return found;
+}
+
+static int32_t control_text(const tSynthLibControl * c, char * out, size_t len) {
+    int32_t shown = step_of(c);
+
+    value_text(c, out, len);
+
+    if ((c->kind == eSynthLibControlDial) && (gUi->hooks.units != NULL)) {
+        (void)gUi->hooks.units(c->paramId, gValue + gBase, out, len);
+    }
+
+    if ((gUi->hooks.display != NULL) && gUi->hooks.display(c->paramId, gValue + gBase, &shown, out, len)) {   // notes §11
+        shown = (shown < 0) ? 0 : ((shown > steps_of(c)) ? steps_of(c) : shown);
+    }
+    return shown;
+}
+
 // notes §9: each title at the height draw_button draws it, centred with TAB_PAD each side; the padding shrinks
 // so the tabs fit the panel, and below TAB_MIN_PAD they share out over more rows
 static void draw_tabs(void) {
@@ -897,6 +1020,10 @@ void synthlib_panel_ui_frame(void * user, int pixelWidth, int pixelHeight) {
     if ((due != NULL) && (gUi->hooks.release != NULL)) {
         gUi->hooks.release(user, due, gMouse);
     }
+
+    if ((due != NULL) && (front_shown() != NULL)) {
+        synthlib_front_panel_repeat(front_shown(), &kFrontSource, user, due, gMouse);
+    }
     render_backend_set_surface(pixelWidth, pixelHeight);
     set_render_width(pixelWidth);
     set_render_height(pixelHeight);
@@ -918,6 +1045,10 @@ void synthlib_panel_ui_frame(void * user, int pixelWidth, int pixelHeight) {
         gUi->hooks.drawBefore(user);   // after the tabs, which a patch bar may line up with
     }
     layout();
+
+    if (front_shown() != NULL) {   // notes §24: its page has no sections
+        synthlib_front_panel_draw(front_shown(), &kFrontSource, user);
+    }
 
     for (uint32_t k = 0; k < gCardCount; k++) {
         render_panel_overlay(mainArea, gCard[k], (tRgba)CARD_COLOUR);
@@ -975,16 +1106,7 @@ void synthlib_panel_ui_frame(void * user, int pixelWidth, int pixelHeight) {
         colour = lit ? colour : (tRgb)RGB_PANEL_UNAVAILABLE;   // notes §4: grey means only this
         set_rgb_colour(lit ? (tRgb)RGB_GREY_7 : (tRgb)RGB_GREY_5);
         fitted_text(pc->x, pc->w, pc->dial.coord.y - 14.0, c->label);
-        value_text(c, text, sizeof(text));
-        int32_t                  shown  = step_of(c);
-
-        if ((c->kind == eSynthLibControlDial) && (gUi->hooks.units != NULL)) {
-            (void)gUi->hooks.units(c->paramId, gValue + gBase, text, sizeof(text));
-        }
-
-        if ((gUi->hooks.display != NULL) && gUi->hooks.display(c->paramId, gValue + gBase, &shown, text, sizeof(text))) {   // notes §11
-            shown = (shown < 0) ? 0 : ((shown > steps_of(c)) ? steps_of(c) : shown);
-        }
+        int32_t                  shown  = control_text(c, text, sizeof(text));
 
         if (c->kind == eSynthLibControlCustom) {   // notes §14
             if (gUi->hooks.drawControl != NULL) {
@@ -1102,6 +1224,94 @@ void synthlib_panel_ui_open_menu(tRectangle under, const char *const * names, in
     open_list(under, names, count - 1, columns, cellWidth, pressAt);
 }
 
+// a press on a dial: a double-click resets it (notes §1), otherwise it is held; true when held
+static bool grab(void * user, const tSynthLibControl * c, tRectangle dial, bool resets) {
+    uint32_t id = c->paramId;
+
+    if (resets && double_clicked(c) && (id < SYNTHLIB_PANEL_UI_MAX_PARAMS) && gHasDefault[id]) {
+        edited(user, id, gDefault[id]);
+        return false;
+    }
+    gGrabbed      = c;
+    gGrabValue    = value_of(id);
+    gGrabDial     = dial;
+    gGrabSweep    = DIAL_SWEEP;
+    gGrabMiddle   = 0.0;
+    gGrabSlideX   = 0.0;
+    gGrabSlideY   = 0.0;
+    gGrabOwn.turn = NULL;
+    return true;
+}
+
+static bool grab_front(void * user, const tSynthLibFrontGrab * what) {
+    static uint32_t          pressed[SYNTHLIB_PANEL_UI_MAX_PARAMS / 32];   // an address for each id's double click
+    const tSynthLibControl * c = control_of(what->paramId, NULL);
+
+    if (what->turn != NULL) {
+        if (!what->places && double_clicked(&pressed[what->id % (SYNTHLIB_PANEL_UI_MAX_PARAMS / 32)])) {
+            what->turn(user, what->id, what->reset);
+            return false;
+        }
+        gOwnControl.steps = what->steps;
+        gGrabbed          = &gOwnControl;
+        gGrabValue        = what->at;
+        gGrabDial         = what->dial;
+        gGrabOwn          = *what;
+    } else if ((c == NULL) || !grab(user, c, what->dial, !what->places)) {
+        return false;
+    }
+    gGrabSweep  = what->sweep;
+    gGrabMiddle = what->middle;
+    gGrabSlideX = what->slideX;
+    gGrabSlideY = what->slideY;
+    gGrabFrom   = what->at;
+    gGrabAt     = gMouse;
+    return true;
+}
+
+static void grabbed_to(void * user, double value) {
+    gGrabValue = fmin(1.0, fmax(0.0, value));
+
+    if (gGrabOwn.turn != NULL) {
+        gGrabOwn.turn(user, gGrabOwn.id, gGrabValue);
+    } else {
+        edited(user, gGrabbed->paramId, gGrabValue);
+    }
+}
+
+// ---- The front panel's parameters - notes §24 ----------------------------------------------------------------
+
+static bool front_has(uint32_t paramId) {
+    return control_of(paramId, NULL) != NULL;
+}
+
+static int32_t front_steps(uint32_t paramId) {
+    return steps_of(control_of(paramId, NULL));
+}
+
+static int32_t front_text(uint32_t paramId, char * out, size_t len) {
+    return control_text(control_of(paramId, NULL), out, len);
+}
+
+static void front_name(uint32_t paramId, bool full, char * out, size_t len) {
+    const tSynthLibSection * section = NULL;
+    const tSynthLibControl * control = control_of(paramId, &section);
+    bool                     titled  = full && (section->title != NULL) && (section->title[0] != '\0');
+
+    snprintf(out, len, "%s%s%s", titled ? section->title : "", titled ? " " : "", control->label);
+}
+
+static const tSynthLibFrontSource kFrontSource = {
+    .has    = front_has,
+    .values = synthlib_panel_ui_values,
+    .steps  = front_steps,
+    .text   = front_text,
+    .name   = front_name,
+    .edit   = synthlib_panel_ui_edit,
+    .grab   = grab_front,
+    .undo   = front_undo,
+};
+
 // A press opens a list's menu, flips nothing yet (an Off/On flips on its release), resets a double-clicked dial,
 // or grabs a dial; true when it grabbed one, so the view holds the pointer
 static bool press_gesture(void * user, double x, double y) {
@@ -1116,7 +1326,10 @@ static bool press_gesture(void * user, double x, double y) {
         gMenuFor = NULL;
         return false;
     }
-    gUser = user;
+    gUser  = user;
+    gMouse = (tCoord){
+        x, y
+    };
 
     if ((gUi->hooks.press != NULL) && gUi->hooks.press(user, (tCoord){x, y})) {
         return false;
@@ -1129,6 +1342,9 @@ static bool press_gesture(void * user, double x, double y) {
         }
     }
 
+    if (front_shown() != NULL) {   // notes §24
+        return synthlib_front_panel_press(front_shown(), &kFrontSource, user, (tCoord){x, y});
+    }
     layout();
     int                    point = -1;
     const tPlacedSection * env   = envelope_at((tCoord){x, y}, &point);
@@ -1169,20 +1385,11 @@ static bool press_gesture(void * user, double x, double y) {
         open_value_menu(pc, (tCoord){x, y});
         return false;
     }
-    uint32_t id = pc->control->paramId;
-
-    if (double_clicked(pc->control) && (id < SYNTHLIB_PANEL_UI_MAX_PARAMS) && gHasDefault[id]) {   // notes §1
-        edited(user, id, gDefault[id]);
-        return false;
-    }
-    gGrabbed   = pc->control;
-    gGrabValue = value_of(id);
-    gGrabDial  = pc->dial;
-    return true;
+    return grab(user, pc->control, pc->dial, true);
 }
 
 void synthlib_panel_ui_drag_by(void * user, double dx, double dy) {
-    double move = (gDialMode == eDialModeHorizontal) ? dx : -dy;   // up or right raises it
+    double move  = (gDialMode == eDialModeHorizontal) ? dx : -dy;  // up or right raises it
 
     if (shift_modifier_held()) {
         move *= DRAG_FINE;   // notes §2
@@ -1191,13 +1398,14 @@ void synthlib_panel_ui_drag_by(void * user, double dx, double dy) {
     if (gGrabbed == NULL) {
         return;
     }
-    gGrabValue = fmin(1.0, fmax(0.0, gGrabValue + (move / DRAG_PIXELS)));
-    edited(user, gGrabbed->paramId, gGrabValue);
+    bool   onOff = (gGrabOwn.turn == NULL) && (steps_of(gGrabbed) == 1);
+
+    grabbed_to(user, gGrabValue + (move / (onOff ? DRAG_SWITCH : DRAG_PIXELS)));
 }
 
 bool synthlib_panel_ui_keeps_pointer(void * user) {
     (void)user;
-    return (gDialMode == eDialModeRotary) || (gEnvGrabbed != NULL);
+    return (gDialMode == eDialModeRotary) || (gGrabSlideX != 0.0) || (gGrabSlideY != 0.0) || (gEnvGrabbed != NULL) || synthlib_front_panel_drags();
 }
 
 // Rotary: the pointer stays, and the dial takes its angle
@@ -1205,6 +1413,11 @@ void synthlib_panel_ui_drag_to(void * user, double x, double y) {
     gMouse = (tCoord){
         x, y
     };                         // where a held Prev or Next is, for its repeats
+
+    if ((front_shown() != NULL) && synthlib_front_panel_drags()) {
+        synthlib_front_panel_drag_to(front_shown(), &kFrontSource, user, gMouse);
+        return;
+    }
 
     if (gEnvGrabbed != NULL) {   // notes §10
         tEnvEdit edits[2];
@@ -1221,10 +1434,27 @@ void synthlib_panel_ui_drag_to(void * user, double x, double y) {
     if ((gGrabbed == NULL) || (steps_of(gGrabbed) <= 0)) {
         return;
     }
+
+    if ((gGrabSlideX != 0.0) || (gGrabSlideY != 0.0)) {   // a slider goes with the pointer in every mode
+        double moved = (gGrabSlideX != 0.0) ? ((x - gGrabAt.x) / gGrabSlideX) : ((gGrabAt.y - y) / gGrabSlideY);
+
+        grabbed_to(user, round(fmin(1.0, fmax(0.0, gGrabFrom + (moved * (shift_modifier_held() ? DRAG_FINE : 1.0)))) * steps_of(gGrabbed)) / steps_of(gGrabbed));
+        return;
+    }
     uint32_t range = (uint32_t)steps_of(gGrabbed) + 1;
 
-    gGrabValue = (double)angle_to_value(calculate_mouse_angle((tCoord){x, y}, gGrabDial), range) / (double)steps_of(gGrabbed);
-    edited(user, gGrabbed->paramId, gGrabValue);
+    if (gGrabSweep != DIAL_SWEEP) {   // turned about its middle, then
+        double a = -gGrabMiddle * M_PI / 180.0, cx = gGrabDial.coord.x + (gGrabDial.size.w / 2.0), cy = gGrabDial.coord.y + (gGrabDial.size.h / 2.0);
+        double dx = x - cx, dy = y - cy;
+
+        x = cx + (dx * cos(a)) - (dy * sin(a));
+        y = cy + (dx * sin(a)) + (dy * cos(a));   // a selector's narrower travel
+        double at = (double)angle_to_value(calculate_mouse_angle((tCoord){x, y}, gGrabDial), SELECTOR_RANGE) / (SELECTOR_RANGE - 1.0);
+
+        grabbed_to(user, round((0.5 + ((at - 0.5) * DIAL_SWEEP / gGrabSweep)) * (range - 1u)) / (range - 1u));
+        return;
+    }
+    grabbed_to(user, (double)angle_to_value(calculate_mouse_angle((tCoord){x, y}, gGrabDial), range) / (double)steps_of(gGrabbed));
 }
 
 // A release ends a drag, and is where a menu's choice is taken (the press opened it, the release on an item picks)
@@ -1237,6 +1467,10 @@ static void release_gesture(void * user, double x, double y) {
     // an Off/On button flips if the release lands on it (buttonPress.h §1); one that repeated has stepped already (§4)
     bool         repeated = synthlib_button_repeated();
     const void * held     = synthlib_button_release();
+
+    if ((front_shown() != NULL) && synthlib_front_panel_release(front_shown(), &kFrontSource, user, held, (tCoord){x, y}, repeated)) {
+        return;
+    }
 
     if (repeated) {
         return;
@@ -1298,8 +1532,14 @@ void synthlib_panel_ui_scroll(void * user, double x, double y, double dy) {
     (void)x;
     (void)y;
 
-    if (!synthlib_popups_dispatch_scroll(-dy / 20.0) && gContextMenu.active) {
+    if (synthlib_popups_dispatch_scroll(-dy / 20.0)) {
+        return;
+    }
+
+    if (gContextMenu.active) {
         context_menu_scroll(dy / 20.0);
+    } else if (front_shown() != NULL) {
+        (void)synthlib_front_panel_scroll(front_shown(), -dy);
     }
 }
 

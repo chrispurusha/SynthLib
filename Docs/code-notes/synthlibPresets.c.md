@@ -29,7 +29,7 @@ range for a continuous one). Lines neither form takes are the plug-in's own
 
 ## 3. Threads
 
-The bank sits behind a mutex. A writer thread per list writes the file 250 ms after a store (to a `.tmp`, then
+The bank sits behind a mutex. One writer thread serves every list (up to 32, since 2026-12-22; it was one each, up to 4): it writes a list's file 250 ms after a store (to a `.tmp`, then
 renamed), and reads it again when another process has written it. The editor takes the lock and waits; the audio
 thread only tries it (`slp_get(..., wait false)`), and a busy lock leaves a program change for the next block.
 

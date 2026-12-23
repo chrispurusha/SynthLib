@@ -226,6 +226,12 @@ bool fx_delay_set_rate(tFxDelay * d, double rate) {
     return true;
 }
 
+void fx_delay_settle(tFxDelay * d) {
+    d->echoDelay = d->echoTarget;
+    d->mix       = d->mixTarget;
+    d->depth     = d->depthTarget;
+}
+
 void fx_delay_reset(tFxDelay * d) {
     memset(d->echo, 0, (d->echoMask + 1) * sizeof(float));
     memset(d->mod, 0, (d->modMask + 1) * sizeof(float));
@@ -243,9 +249,7 @@ void fx_delay_reset(tFxDelay * d) {
     }
 
     update(d);
-    d->echoDelay       = d->echoTarget;
-    d->mix             = d->mixTarget;
-    d->depth           = d->depthTarget;
+    fx_delay_settle(d);
 }
 
 void fx_delay_set(tFxDelay * d, eFxDelayType type, int time, int level, bool sync) {

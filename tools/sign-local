@@ -1,0 +1,31 @@
+#!/bin/zsh
+# Sign an application built for this Mac with the "Local App Signing" certificate, if the keychain has it, so macOS
+# keeps the permissions it was given from one build to the next. Without it, ad-hoc. Docs/build.md "Local signing".
+#
+#   sign-local <app> [codesign arguments for the ad-hoc case]
+
+NAME="${SYNTHLIB_SIGN_ID:-Local App Signing}"
+WAIT=30     # seconds: the first use asks in a window, and a build never hangs on it
+app="$1"
+shift
+
+if security find-identity -p codesigning | grep -qF "\"$NAME\""; then
+    codesign --force --sign "$NAME" "$app" 2>/dev/null &
+    job=$!
+
+    for i in {1..$((WAIT * 10))}; do
+        kill -0 $job 2>/dev/null || break
+        sleep 0.1
+    done
+
+    if kill -0 $job 2>/dev/null; then
+        kill $job
+        wait $job 2>/dev/null
+        print -u2 "warning: \"$NAME\" is waiting for its permission (Always Allow) - signed ad-hoc this time"
+    elif wait $job; then
+        print "Signed: $NAME"
+        exit 0
+    fi
+fi
+
+codesign --force --sign - "$@" "$app" 2>/dev/null || { print -u2 "warning: signing failed for $app"; exit 1; }

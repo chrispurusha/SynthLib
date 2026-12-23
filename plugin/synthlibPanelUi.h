@@ -24,12 +24,14 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 
 #include "synthlibTypes.h"
 #include "utilsGraphics.h"
 #include "menuBar.h"
 #include "contextMenu.h"
 #include "envelopeView.h"
+#include "synthlibFrontPanel.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -82,6 +84,29 @@ typedef struct {
     uint32_t                 count;
 } tSynthLibPage;
 
+// notes §23: the name a control on these pages shows for a value, for a host's own text; false where it shows a number
+static inline bool synthlib_panel_value_name(const tSynthLibPage * pages, uint32_t pageCount, uint32_t paramId, double normalized, char * out, size_t len) {
+    for (uint32_t p = 0; p < pageCount; p++) {
+        for (uint32_t s = 0; s < pages[p].count; s++) {
+            for (uint32_t c = 0; c < pages[p].sections[s].count; c++) {
+                const tSynthLibControl * control = &pages[p].sections[s].controls[c];
+
+                if (  (control->paramId != paramId) || (control->steps < 1) || (control->kind == eSynthLibControlGap)
+                   || ((control->names == NULL) && (control->kind != eSynthLibControlToggle))) {
+                    continue;
+                }
+                double                   at      = (normalized < 0.0) ? 0.0 : ((normalized > 1.0) ? 1.0 : normalized);
+                int32_t                  step    = (int32_t)((at * control->steps) + 0.5);
+
+                snprintf(out, len, "%s", (control->names != NULL) ? control->names[step] : ((step > 0) ? "ON" : "OFF"));
+                return true;
+            }
+        }
+    }
+
+    return false;
+}
+
 // notes §7: what a product adds around the sections. Every hook is OPTIONAL. values[] are the parameters of what
 // is shown (from the parameter base, notes §8), normalized, indexed by a control's paramId.
 typedef struct {
@@ -128,9 +153,11 @@ typedef struct {
     // notes §10: an envelope's times and levels from its dials; NULL as tEnvValues says
     double (*envSeconds)(uint32_t paramId, double normalized, void * user);
     double (*envLevel)(uint32_t paramId, double normalized, void * user);
-    const tMenuBarItem *  menuBar;
+    const tMenuBarItem *        menuBar;
     void (*tick)(void);                          // OPTIONAL, once a frame before the popups: the product's update check
-    tSynthLibPanelUiHooks hooks;
+    const tSynthLibFrontPanel * front;           // notes §24: the instrument's own front panel, drawn on frontPage
+    uint32_t                    frontPage;
+    tSynthLibPanelUiHooks       hooks;
 } tSynthLibPanelUi;
 
 // Once per process, before the first view: the product's prefs file, and the dial mode and look saved in it
@@ -150,6 +177,11 @@ void synthlib_panel_ui_set_steps(uint32_t paramId, int32_t steps);              
 void synthlib_panel_ui_set_sections(const tSynthLibSection * sections, uint32_t count); // notes §9: a page of a product's own tabs
 void synthlib_panel_ui_set_unity(uint32_t paramId, int32_t step, int32_t steps);        // notes §12: marked gold there, and its default
 uint32_t synthlib_panel_ui_page(void);                                                  // notes §9: the page shown
+// notes §25: an instrument's COMPARE. Keep the edited sound, load the stored one, then the edits back; false when none is kept
+void synthlib_panel_ui_compare_keep(void * user);
+bool synthlib_panel_ui_compare_back(void * user);
+bool synthlib_panel_ui_comparing(void * user);
+void synthlib_panel_ui_show_page(uint32_t page);                                        // as its tab does
 tRectangle synthlib_panel_ui_tab_rect(uint32_t page);                                   // where its tab was last drawn
 // notes §14: a product's own list under a rectangle, in columns of cellWidth (0 columns: as a list control's;
 // 0 width: fitted); chosen(user, index) on the release that picks
@@ -162,6 +194,8 @@ void synthlib_panel_ui_set_param_base(uint32_t base);
 void synthlib_panel_ui_set_value(uint32_t hostId, double normalized);         // for a product doing its own sync
 const double * synthlib_panel_ui_values(void);                                // every host id's, as the panel holds them
 void synthlib_panel_ui_edit(void * user, uint32_t hostId, double normalized); // a product's own control, through the host
+
+// notes §24: for a product's front panel (synthlibFrontPanel.c)
 
 // tSynthLibPanel's callbacks (synthlibPanelView.h): a product names these in its own tSynthLibPanel
 void synthlib_panel_ui_sync(void * user);

@@ -28,7 +28,7 @@
 
 #include "synthlibPresets.h"
 
-#define MAX_BANKS    (4)
+#define MAX_BANKS    (32)
 
 typedef struct {
     const tSlpDesc * d;
@@ -36,14 +36,16 @@ typedef struct {
     tSlpPreset       slot[SLP_SLOTS];
     uint8_t *        extra;     // SLP_SLOTS * extraSize
     int              users;
-    pthread_t        writer;
-    atomic_bool      dirty, stop;
+    atomic_bool      dirty, open;
     time_t           mtime;
     char             path[1024];
 } tBank;
 
 static tBank           gBanks[MAX_BANKS];
 static pthread_mutex_t gRegistry = PTHREAD_MUTEX_INITIALIZER;
+static pthread_t       gWriter;     // notes §3: one for every list
+static atomic_bool     gStop;
+static int             gOpen;       // the lists in use
 
 static tBank * bank_of(const tSlpDesc * d) {
     for (int i = 0; i < MAX_BANKS; i++) {
@@ -311,18 +313,26 @@ static void bank_write(tBank * b) {   // the lock held: only the user's
 }
 
 static void * bank_writer(void * arg) {   // notes §3: writes a store, reads another process's
-    tBank * b = arg;
+    (void)arg;
 
-    while (!atomic_load(&b->stop)) {
+    while (!atomic_load(&gStop)) {
         usleep(250000);
-        pthread_mutex_lock(&b->lock);
 
-        if (atomic_exchange(&b->dirty, false)) {
-            bank_write(b);
-        } else if (file_mtime(b) != b->mtime) {
-            bank_read(b);
+        for (int i = 0; i < MAX_BANKS; i++) {
+            tBank * b = &gBanks[i];
+
+            if (!atomic_load(&b->open)) {
+                continue;
+            }
+            pthread_mutex_lock(&b->lock);
+
+            if (atomic_exchange(&b->dirty, false)) {
+                bank_write(b);
+            } else if (file_mtime(b) != b->mtime) {
+                bank_read(b);
+            }
+            pthread_mutex_unlock(&b->lock);
         }
-        pthread_mutex_unlock(&b->lock);
     }
     return NULL;
 }
@@ -348,8 +358,12 @@ void slp_join(const tSlpDesc * d) {
         pthread_mutex_lock(&b->lock);
         bank_read(b);
         pthread_mutex_unlock(&b->lock);
-        atomic_store(&b->stop, false);
-        pthread_create(&b->writer, NULL, bank_writer, b);
+        atomic_store(&b->open, true);
+
+        if (gOpen++ == 0) {
+            atomic_store(&gStop, false);
+            pthread_create(&gWriter, NULL, bank_writer, NULL);
+        }
     }
     pthread_mutex_unlock(&gRegistry);
 }
@@ -359,8 +373,12 @@ void slp_leave(const tSlpDesc * d) {
     tBank * b = bank_of(d);
 
     if ((b != NULL) && (--b->users == 0)) {
-        atomic_store(&b->stop, true);
-        pthread_join(b->writer, NULL);
+        atomic_store(&b->open, false);
+
+        if (--gOpen == 0) {
+            atomic_store(&gStop, true);
+            pthread_join(gWriter, NULL);
+        }
         pthread_mutex_lock(&b->lock);
 
         if (atomic_exchange(&b->dirty, false)) {

@@ -16,3 +16,10 @@ The bank picker's dropdown is opened (from handle_alert_dialog_click()) on top o
 panel — the app's own render_context_menu() call elsewhere in the frame may run before or
 after render_alert_dialog(), so re-invoking it here (a harmless no-op redraw when it's not
 this dialog's own picker that's open) guarantees the flyout always ends up painted last.
+
+## 3. Pages (2026-12-22)
+
+An information message longer than the window has room for is shown a page at a time, broken between paragraphs: its
+button (and Enter) reads More until the last page, then OK. Close and Escape leave from any page. Until then the text
+stopped at 32 lines without a word, so the plug-ins' longer help screens lost their second half. The other kinds, which
+ask something, stay one page of 32 lines at the most.

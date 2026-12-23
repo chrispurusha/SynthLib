@@ -57,3 +57,9 @@ and GEN and MOD write the variations it touches. SELECT clears the selection, or
 
 `dsg_help()` gives the products' Help text for the sequencer, editing a pattern and the randomizer, so both products
 say the same. Each fits SynthLib's alert (32 lines).
+
+## 11. From a front panel (2026-12-22)
+
+The `dsg_variation` to `dsg_set_chain` functions let a product's drawn front panel show and write the same pattern as the
+grid: the variation shown, one step's level, a track or variation cleared, the last step and the chain. They edit the
+editor's copy as the grid does, so undo and the dragged clip follow.

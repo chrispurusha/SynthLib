@@ -33,3 +33,21 @@ its list.
 `BAR_X` (300) puts Prev where the AllAlikes' patch bar has it, and the second row's label ends just before it. A
 panel with more tabs than fit to the left of that runs its last tab under that label and Prev (five tabs, for one: the
 owner saw them clash). Such a product sets the host's `x`, where Prev starts; 0 keeps 300.
+
+## 6. Several banks (2026-12-22)
+
+A plug-in with more than one list of the same kind calls `slpb_set_banks()` (first user: PpgAlike): Load and Store then show them all
+in one browser as banks A, B, C... of 128, each bank's name in the Category column, and Prev and Next go through every
+bank in the order the browser lists them (`bank_browser_sort_mode()`), as the AllAlikes' own patch bars do. `list` is the
+bank of the preset shown, so `setCurrent` has to move it. Without that call the one list is bank A, as before.
+
+## 7. Around a load (2026-12-22)
+
+`slpb_set_around(before, after)` has the bar call the plug-in before the first value of a load moves and after the last, on the main
+thread, so that it can fade its output or put the sounding notes aside (first user: PpgAlike). Both are given the
+list loaded from, since a pattern needs no such care. Optional; the plug-ins that do not call it load as before.
+
+## 8. From a front panel (2026-12-22)
+
+`slpb_load()` loads a slot of a bank of the first row, `slpb_load_second()` one of the second, and `slpb_open_store()` opens
+the Store browser, for a drawn front panel's own program keys (PpgAlike; the patterns in 808Alike and 909Alike).

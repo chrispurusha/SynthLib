@@ -76,6 +76,11 @@ static void save(tDrRand * r, const tDsPattern * p, int v) {
     u->group     = r->group;
 }
 
+void drand_save(tDrRand * r, const tDsPattern * p, int variation) {
+    drand_group(r);
+    save(r, p, variation);
+}
+
 void drand_group(tDrRand * r) {   // notes §5
     r->group++;
 }
