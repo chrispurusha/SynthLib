@@ -158,6 +158,7 @@ tRectangle render_bezier_curve(tArea area, tCoord start, tCoord control, tCoord 
 tRectangle render_cable_shaded(tArea area, tCoord start, tCoord control, tCoord end, double thickness); // utilsGraphics.c notes §43
 tRectangle render_text(tArea area, tRectangle rectangle, const char * text);
 bool preload_glyph_textures(const char * fontPath, double fontSize);
+void synthlib_text_scale(double scale);                                                                 // notes §18
 double get_text_width(const char * text, double targetHeight, tCache useCache);
 double largest_text_width(int numItems, const char ** text, double targetHeight, tCache useCache);
 void free_textures(void);

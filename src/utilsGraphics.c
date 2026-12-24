@@ -669,6 +669,15 @@ static tGlyphStep next_glyph(const char * ch) {
     }
 }
 
+static double gTextScale = 1.0;   // utilsGraphics.h notes §18
+
+void synthlib_text_scale(double scale) {
+    if ((scale > 0.0) && (scale != gTextScale)) {
+        gTextScale = scale;
+        clear_text_width_cache();
+    }
+}
+
 static void internal_render_text(tRectangle rectangle, const char * text) {
     double        scaleFactor = 0.0;
     const char *  ch          = NULL;
@@ -681,6 +690,9 @@ static void internal_render_text(tRectangle rectangle, const char * text) {
     if (*text == '\0') {
         return;
     }
+    rectangle.coord.y -= rectangle.size.h * (gTextScale - 1.0) / 2.0;
+    rectangle.size.h  *= gTextScale;
+
     // rectangle is already in framebuffer pixels, so this is the true on-screen text height.
     // Round it to whole pixels and draw from a glyph atlas rasterized at exactly that size.
     int           pixelHeight = (int)lround(rectangle.size.h);
@@ -694,7 +706,7 @@ static void internal_render_text(tRectangle rectangle, const char * text) {
 
     // No glScalef: glyphs are blitted at their rasterized size, one texel per pixel. Positions are
     // snapped to whole pixels so that stays true for every glyph in the string.
-    scaleFactor = rectangle.size.h / (gMaxAscent + gMaxDescent);
+    scaleFactor        = rectangle.size.h / (gMaxAscent + gMaxDescent);
 
     // notes §14
     double        originX     = round(rectangle.coord.x);
@@ -708,7 +720,7 @@ static void internal_render_text(tRectangle rectangle, const char * text) {
     double        acrossScale = fit / (double)atlas->across;
     double        downScale   = fit / (double)atlas->down;
 
-    ch          = text;
+    ch                 = text;
 
     while (*ch) {
         // A whole UTF-8 sequence at a time, not a byte — see next_glyph().
@@ -2546,8 +2558,9 @@ double get_text_width(const char * text, double targetHeight, tCache useCache) {
             }
         }
     }
-    double       width = 0.0;
-    const char * ch    = text;
+    double       width  = 0.0;
+    double       height = targetHeight * gTextScale;
+    const char * ch     = text;
 
     // Walked with next_glyph(), exactly as render_text() walks it. If these two ever disagree about
     // how many glyphs a string is, every centred label and every width-fitted box is wrong by the
@@ -2555,7 +2568,7 @@ double get_text_width(const char * text, double targetHeight, tCache useCache) {
     while (*ch) {
         tGlyphStep step = next_glyph(ch);
 
-        width += get_char_width((char)step.glyph, targetHeight);
+        width += get_char_width((char)step.glyph, height);
         ch    += step.bytes;
     }
 

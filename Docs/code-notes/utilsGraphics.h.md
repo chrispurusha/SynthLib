@@ -196,3 +196,9 @@ it escapes when it ends. It leaves the click regions alone: it clips drawing onl
 turns clipping off. First used by a grid whose last row shows in part, so the mixer's top edge can follow
 the mouse (2026-12-19).
 
+
+## 18. `synthlib_text_scale()`
+
+All text larger or smaller than what it stands in, 1.0 to begin with: a product's "size of text" setting, beside `synthlib_scale_zoom()`, which scales
+everything. A text is drawn about the middle of the height it was asked for, so it stays centred in its box, and `get_text_width()` answers with the
+width it will be drawn at, so fitted and centred texts still fit.

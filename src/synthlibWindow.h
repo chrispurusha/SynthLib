@@ -91,6 +91,7 @@ typedef enum {
     eSynthLibCursorArrow = 0,
     eSynthLibCursorResizeLeftRight,
     eSynthLibCursorResizeUpDown,
+    eSynthLibCursorPencil,         // its tip is the point
     eSynthLibCursorCount
 } tSynthLibCursor;
 

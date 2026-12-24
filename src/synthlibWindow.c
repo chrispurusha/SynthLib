@@ -29,6 +29,7 @@ extern "C" {
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <math.h>
 
 #include "synthlibWindow.h"
 #include "synthlibDefs.h"
@@ -403,6 +404,40 @@ void * synthlib_window_create(const tSynthLibWindowConfig * config, const tSynth
 
 // ── Close ────────────────────────────────────────────────────────────────────
 
+#define PENCIL_SIZE    (24)
+
+// notes §6 in synthlibWindow.h.md: a pencil leaning right, its tip at the lower left
+static void pencil_at(double x, double y, double * shade, double * cover) {
+    double along = ((x - 2.0) + (22.0 - y)) * M_SQRT1_2, across = fabs((x - 2.0) - (22.0 - y)) * M_SQRT1_2;
+    double half = (along < 7.0) ? along * 3.4 / 7.0 : 3.4;
+    bool   body = (along >= 0.0) && (along <= 24.0) && (across <= half);
+    bool   edge = (across > half - 1.2) || (along < 3.2) || (along > 22.8) || (fabs(along - 19.5) < 0.6);
+    bool   halo = (along >= -1.0) && (along <= 25.0) && (across <= half + 1.0);
+
+    *cover += (body || halo) ? 1.0 : 0.0;
+    *shade += (halo && !(body && edge)) ? 1.0 : 0.0;
+}
+
+static GLFWcursor * make_pencil(void) {
+    unsigned char pixels[PENCIL_SIZE * PENCIL_SIZE * 4];
+    GLFWimage     image = {PENCIL_SIZE, PENCIL_SIZE, pixels};
+
+    for (int i = 0; i < PENCIL_SIZE * PENCIL_SIZE; i++) {
+        double          shade = 0.0, cover = 0.0;
+
+        for (int s = 0; s < 16; s++) {
+            pencil_at((i % PENCIL_SIZE) + ((s % 4) + 0.5) / 4.0, (i / PENCIL_SIZE) + ((s / 4) + 0.5) / 4.0, &shade, &cover);
+        }
+
+        unsigned char * p = &pixels[i * 4];
+
+        p[0] = p[1] = p[2] = (unsigned char)((cover > 0.0) ? 255.0 * shade / cover : 0.0);
+        p[3] = (unsigned char)(255.0 * cover / 16.0);
+    }
+
+    return glfwCreateCursor(&image, 2, 21);
+}
+
 void synthlib_window_set_cursor(tSynthLibCursor cursor) {   // notes §6 in synthlibWindow.h.md
     static GLFWcursor *    made[eSynthLibCursorCount];
     static tSynthLibCursor shown                       = eSynthLibCursorArrow;
@@ -414,7 +449,7 @@ void synthlib_window_set_cursor(tSynthLibCursor cursor) {   // notes §6 in synt
     }
 
     if ((made[cursor] == NULL) && (cursor != eSynthLibCursorArrow)) {
-        made[cursor] = glfwCreateStandardCursor(shape[cursor]);
+        made[cursor] = (cursor == eSynthLibCursorPencil) ? make_pencil() : glfwCreateStandardCursor(shape[cursor]);
     }
     glfwSetCursor(window, made[cursor]);   // NULL is the arrow
     shown = cursor;

@@ -82,3 +82,6 @@ always says what a press there would do. The resize shapes are made once, on fir
 when the shape is already the one shown, so it is cheap to call on every move. The arrow is GLFW's default cursor
 (NULL). First used 2026-12-19.
 
+`eSynthLibCursorPencil` (2026-12-24), for a view in a drawing mode, is drawn here into a 24 x 24 image, as GLFW has no standard one: a white pencil
+with a black outline and a thin white rim, so it shows on light and dark. Its hot spot is the tip, at the lower left.
+
