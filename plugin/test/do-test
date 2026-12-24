@@ -9,6 +9,7 @@
 #   onOffTest          synthlibOnOff.h: the bypass's fades, the input behind it, a host's pauses - address sanitizer
 #   throughTest        synthlibThrough.c: an effect passes its sound untouched, the instrument as before - address sanitizer
 #   stretchTest        audio/synthlibStretch.c and synthlibFft.c: pitch, level, length, attacks - address sanitizer
+#   typedTest          src/typedValue.c: what is typed over a dial - address sanitizer
 #   logTest            synthlibLog.c: the file gate on and off without a reload, and concurrent lines
 #                      arriving whole - built with ThreadSanitizer
 #
@@ -51,6 +52,10 @@ clang -std=gnu11 -Wall -Wextra -Werror -fsanitize=address,undefined -g -I"$PLUGI
 clang -std=gnu11 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined -g -I"$HERE/../../audio" -o "$WORK/stretchTest" \
     "$HERE/stretchTest.c" "$HERE/../../audio/"synthlib{Stretch,Between,Fft}.c
 "$WORK/stretchTest"
+
+clang -std=gnu11 -Wall -Wextra -Werror -fsanitize=address,undefined -g -I"$HERE/../../src" -I"$HERE/../../ThirdParty/glfw/include" -o "$WORK/typedTest" \
+    "$HERE/typedTest.c" "$HERE/../../src/typedValue.c" -lm
+"$WORK/typedTest"
 
 if [[ ! -d "$SDK/pluginterfaces" ]]; then
     print -u2 "VST3 SDK not found at $SDK - skipping the multi-instance test (set VST3_SDK)"

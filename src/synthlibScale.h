@@ -29,6 +29,7 @@ extern "C" {
 void synthlib_scale_init(int targetFrameBuffWidth);
 void synthlib_scale_query_initial(void * glfwWindow);
 void synthlib_scale_update(int width, int height);
+void synthlib_scale_zoom(double zoom);   // everything larger or smaller, 1.0 as it is without; kept through a resize
 void synthlib_scale_set_content_scale(void * glfwWindow, float xscale);
 
 #ifdef __cplusplus

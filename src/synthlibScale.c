@@ -33,8 +33,9 @@ extern "C" {
 // 2.0 (Retina-only) matches every embedding app's own previous hardcoded default — overwritten by
 // a real value the first time synthlib_scale_query_initial()/synthlib_scale_set_content_scale()
 // runs, same as before this was pushed down from each app's graphics.cpp.
-static float gContentScale         = 2.0f;
-static int   gTargetFrameBuffWidth = 1;
+static float  gContentScale         = 2.0f;
+static int    gTargetFrameBuffWidth = 1;
+static double gZoom                 = 1.0;
 
 void synthlib_scale_init(int targetFrameBuffWidth) {
     gTargetFrameBuffWidth = (targetFrameBuffWidth > 0) ? targetFrameBuffWidth : 1;
@@ -57,7 +58,14 @@ void synthlib_scale_update(int width, int height) {
     set_render_width(width);
     set_render_height(height);
     // notes §1
-    gGlobalGuiScale = 2.0 * (double)width / (double)gTargetFrameBuffWidth;
+    gGlobalGuiScale = gZoom * 2.0 * (double)width / (double)gTargetFrameBuffWidth;
+}
+
+void synthlib_scale_zoom(double zoom) {
+    if (zoom > 0.0) {
+        gGlobalGuiScale *= zoom / gZoom;
+        gZoom            = zoom;
+    }
 }
 
 void synthlib_scale_set_content_scale(void * glfwWindow, float xscale) {
