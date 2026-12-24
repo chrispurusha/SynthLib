@@ -305,6 +305,11 @@ build_app() {    # notes §7
         return 0
     fi
     install_bundle "$out" "$APP_INSTALL_DIR" "$HOME/Applications"
+
+    if [[ "${INSTALLED[-1]}" == "$APP_INSTALL_DIR/$PLUGIN_NAME.app" ]]; then    # one copy, or macOS may open the other
+        rm -rf "$out"
+        BUILT[-1]="${INSTALLED[-1]}"
+    fi
 }
 
 BUILT=()

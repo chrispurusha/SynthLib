@@ -92,4 +92,5 @@ also an argument: `./do-plugin two vst3`.
 
 `APP=1` gives the product an application, `<name>.app`, from the same objects; with several plug-ins (§6), `APP=<key>` names the
 one that has it. `APP_SOURCES` are compiled for it alone, and `LIBRARIAN` is the `tSynthLibLibrarianDesc` in them; without one
-there is no librarian. It is installed in `/Applications`, with an icon made from the product's `icon/AppIcon-1024.png`.
+there is no librarian. It is installed in `/Applications`, with an icon made from the product's `icon/AppIcon-1024.png`. Once installed,
+the copy in `build/` is removed: with two, Spotlight lists both and macOS may open either.
