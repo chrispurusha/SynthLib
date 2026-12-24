@@ -552,3 +552,16 @@ bool synthlib_update_is_plain_zip(const char * tag, const char * link) {
     snprintf(wanted, sizeof(wanted), "%s-%s.zip", repo, ((*tag == 'V') || (*tag == 'v')) ? (tag + 1) : tag);
     return (strcmp(at, tag) == 0) && (strcmp(file, wanted) == 0);
 }
+
+// notes §3
+void synthlib_update_limit_text(long resets, char * out, size_t len) {
+    time_t      now    = time(NULL);
+    time_t      when   = (time_t)resets + 59;  // the minute shown is over by then
+    char        at[16] = "later";
+    struct tm * local  = ((when > now) && (when < now + 7200)) ? localtime(&when) : NULL;
+
+    if (local != NULL) {
+        (void)strftime(at, sizeof(at), "after %H:%M", local);
+    }
+    snprintf(out, len, "GitHub allows only so many checks an hour, and they are used up. Try again %s.", at);
+}

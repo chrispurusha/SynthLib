@@ -22,6 +22,7 @@
 #define SYNTHLIB_UPDATE_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include "synthlibVersion.h"
 
 #ifdef __cplusplus
@@ -84,6 +85,9 @@ int synthlib_update_installed(const char * bundle, char paths[][SYNTHLIB_INSTALL
 void synthlib_update_remove_bundles(const char *const * bundles, int count, tSynthLibInstallDone done); // to the Trash
 
 bool synthlib_update_has_place(const char * bundle);                                                    // false: a Live script, and Live's library is not found
+
+// notes §3 - GitHub's hourly limit is reached: what to say. resets: when it ends, in seconds since 1970, or 0
+void synthlib_update_limit_text(long resets, char * out, size_t len);
 
 // notes §11 - is this link a release's one file for every platform, <repository>-<version>.zip?
 bool synthlib_update_is_plain_zip(const char * tag, const char * link);

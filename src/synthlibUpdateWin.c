@@ -116,7 +116,7 @@ double synthlib_update_progress(void) {
 }
 
 // GET an https URL: the body into a growing buffer (sink NULL) or a file. headers: more of them, or NULL. Returns the
-// HTTP status, 0 on failure.
+// HTTP status, 0 on failure. error: what went wrong, or on a 403 or 429 when GitHub will answer again.
 static int http_get(const char * url, const char * userAgent, const wchar_t * headers, int timeoutMs, char ** body, size_t * length, HANDLE sink,
                     char * error, size_t errorSize) {
     wchar_t      host[256];
@@ -171,6 +171,17 @@ static int http_get(const char * url, const char * userAgent, const wchar_t * he
     if (request != NULL) {
         ok = sHttp.sendRequest(request, headers, (headers != NULL) ? (DWORD)-1L : 0, NULL, 0, 0, 0) && sHttp.receiveResponse(request, NULL)
              && sHttp.queryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, NULL, &status, &size, NULL);
+    }
+
+    if (ok && ((status == 403) || (status == 429))) {
+        wchar_t resets[32] = L"";
+
+        size = sizeof(resets);
+
+        if (!sHttp.queryHeaders(request, WINHTTP_QUERY_CUSTOM, L"x-ratelimit-reset", resets, &size, NULL)) {
+            resets[0] = L'\0';
+        }
+        synthlib_update_limit_text(wcstol(resets, NULL, 10), error, errorSize);
     }
     chunk   = ok ? malloc(CHUNK_BYTES) : NULL;
     ok      = ok && (chunk != NULL);
@@ -434,7 +445,7 @@ static DWORD WINAPI fetch_thread(LPVOID arg) {
         job->done(NULL, 0, text);
     } else if (status != 200) {
         snprintf(text, sizeof(text), "GitHub answered %d.", status);
-        job->done(NULL, 0, ((status == 403) || (status == 429)) ? "GitHub allows only so many checks an hour, and they are used up. Try again later." : text);
+        job->done(NULL, 0, ((status == 403) || (status == 429)) ? error : text);
     } else {
         tJson j  = {body, body + length};
         bool  ok = json_take(&j, '[');

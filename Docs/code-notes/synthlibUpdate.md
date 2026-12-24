@@ -34,6 +34,9 @@ The fetch is the platform half: NSURLSession in `synthlibUpdateMac.m`, WinHTTP i
 elsewhere a stub answers that checks are not available yet. The answer arrives on a network thread and is handed to the UI thread
 under a mutex, with a redraw request so an idle application wakes to show it. `synthlib_open_url()` opens only https.
 
+When the hour's calls are used up GitHub answers 403 or 429, and its `x-ratelimit-reset` header says when it will answer
+again: the message gives that time on this computer's clock, rounded up to the minute, or "later" without it.
+
 ## 4. Preferences
 In the product's own `prefs.txt` (`prefs_get_string_from` / `prefs_set_string_in`, so a plug-in never writes
 another product's file): `updateCheckWeekly` (1 checks at most once a week, 0 never; default 1) and

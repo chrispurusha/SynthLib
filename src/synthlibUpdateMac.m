@@ -54,10 +54,14 @@ void synthlib_update_fetch(const char * repo, const char * userAgent, tSynthLibR
         }
 
         if (status != 200) {
-            char text[64];
+            char text[128];
 
-            snprintf(text, sizeof(text), "GitHub answered %ld.", (long)status);
-            done(NULL, 0, ((status == 403) || (status == 429)) ? "GitHub allows only so many checks an hour, and they are used up. Try again later." : text);
+            if ((status == 403) || (status == 429)) {
+                synthlib_update_limit_text([[(NSHTTPURLResponse *)response valueForHTTPHeaderField:@"x-ratelimit-reset"] integerValue], text, sizeof(text));
+            } else {
+                snprintf(text, sizeof(text), "GitHub answered %ld.", (long)status);
+            }
+            done(NULL, 0, text);
             return;
         }
         id      list   = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
