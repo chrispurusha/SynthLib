@@ -1,0 +1,8 @@
+#!/bin/zsh
+# Builds build/aurecord: plays an Audio Unit from a score to a WAV, and films its window. Docs/aurecord.md.
+set -e
+cd "${0:A:h}/.."
+mkdir -p build
+clang -O2 -Wall -Wextra -Wno-unused-parameter -fobjc-arc -mmacosx-version-min=12.0 tools/aurecord.m -o build/aurecord \
+      -framework Cocoa -framework AudioToolbox
+print "built ${PWD}/build/aurecord"

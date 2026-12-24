@@ -177,6 +177,11 @@ Two scripts here are sourced by every product's own, which then hold only what i
 - **`tools/release.zsh`** is the body of a `do-release` for every platform: the version, the checks, the `.dmg`, `.zip` or
   `.tar.gz`. See `Docs/code-notes/release.zsh.md`.
 
+## Playing a plug-in without a DAW
+
+`tools/do-aurecord` builds `build/aurecord`, which plays an installed Audio Unit from a score to a WAV and films its window:
+[aurecord.md](aurecord.md).
+
 ## Local signing
 
 `tools/sign-local <app>` signs an application built for this Mac. With a certificate called "Local App Signing" in the keychain every
