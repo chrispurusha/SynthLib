@@ -6,5 +6,5 @@ processor handles those in microcode, a hundred times slower, so a plug-in going
 Every wrapper (VST2, VST3, AU) sets flush-to-zero for the length of its render call and puts the host's own mode back
 before returning: the mode belongs to the host's thread, and other plug-ins in the same thread may want it otherwise.
 On Intel the MXCSR gets FTZ and DAZ; on ARM the FZ bit of FPCR (64-bit) or FPSCR (32-bit, the MPC). Apple's ARM cores
-handle denormals at full speed, so there it changes only results some 700 dB down. Integer paths (the firmware-exact
-FIXED modes) are not touched.
+handle denormals at full speed, so there it changes only results some 700 dB down. Integer paths are not
+touched.

@@ -70,7 +70,22 @@ release_begin() {
     release_stage "$1" "${VERSION#[Vv]}" "$3"
 }
 
+# Private code, or a name only private work uses, must not go out with a public product - notes §6. RELEASE_PRIVATE=1: this
+# one is private itself
+release_check_private() {
+    [[ -z $RELEASE_PRIVATE ]] || return 0
+    local words=${SYNTHLIB_PRIVATE_WORDS:-$HOME/.config/synthlib/private-words} folder found ask
+    ask=(-e '^(//|#) PRIVATE(,| for now)')
+
+    [[ -f $words ]] && ask+=(-f "$words")
+    for folder in "$PWD" $RELEASE_TOOLS/..; do
+        found=$(git -C "$folder" grep -nIE $ask 2>/dev/null | cut -c1-160) || true
+        [[ -z $found ]] || release_error "private code or names in ${folder:A:t}:\n$found"
+    done
+}
+
 release_stage() {    # <Name> <version> [folder]: the rest of release_begin, for a product with a version rule of its own
+    release_check_private
     PRODUCT=$1
     VERSION_CLEAN=$2
     : ${VERSION:=$2}

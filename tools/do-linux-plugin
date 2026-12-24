@@ -101,7 +101,7 @@ build_library() {
     local sources=()
     for src in $SL/src/*.(c|cpp) $SL/audio/*.c $SL/plugin/*.(c|cpp); do
         case ${src:t} in    # CoreMIDI, CoreAudio, the Audio Unit, the MPC's VST2, Windows' views
-            synthlibMidi.c|synthlibMidiPorts.c|device.c|synthlibPluginAu.c|synthlibPluginVst2.c|*Win.c|*Win.cpp) ;;
+            device.c|synthlibPluginAu.c|synthlibPluginVst2.c|*Win.c|*Win.cpp) ;;
             *) sources+=($src) ;;
         esac
     done

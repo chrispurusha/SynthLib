@@ -120,6 +120,11 @@ of `synthlibPanelView.m`; on the Mac that file compiles to nothing. The AllAlike
 `AllAlike/tools/do-windows-plugin`, which also links SynthLib's objects as an archive so unused files (the
 GLFW window) drop out, and puts FreeType in `build/windows-<arch>/deps`.
 
+**`tools/do-windows-app <folder>`** (2026-12-24) builds an application, Osmoser or SynthPatchLibEdit, as `tools/do-linux-app` does
+for Linux: `platform/windows/swaps.txt` names the files left out and every `.c` there is added. Both read
+`platform/extras.zsh` for sources and include folders outside `src/`. MIDI is winmm (`src/synthlibMidiWin.c`,
+`synthlibMidiPortsWin.c`); a product defines `SYNTHLIB_NO_WINDOWS_MIDI` to have none.
+
 To try a plug-in on Windows without a DAW, `tools/do-vst3hostwin.ps1` builds `tools/vst3hostwin.exe`, a small
 host with audio, MIDI in, the computer keyboard and both DPI modes (`Docs/code-notes/vst3hostwin.cpp.md`).
 
@@ -176,6 +181,12 @@ Two scripts here are sourced by every product's own, which then hold only what i
   `Docs/code-notes/doPlugin.zsh.md`.
 - **`tools/release.zsh`** is the body of a `do-release` for every platform: the version, the checks, the `.dmg`, `.zip` or
   `.tar.gz`. See `Docs/code-notes/release.zsh.md`.
+
+## Formatting (2026-12-24)
+
+`uncrustify.cfg` here is every project's, and `tools/doUncrustify.zsh` the body of each `do-uncrustify`, which names the folders
+(`format_sources`) and any files to leave (`SKIP`). One file is formatted at a time: uncrustify carries state from one file to the
+next. Files that say `Generated; do not edit` are left alone. Needs `brew install uncrustify`.
 
 ## Playing a plug-in without a DAW
 

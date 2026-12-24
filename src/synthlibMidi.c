@@ -18,6 +18,8 @@
  */
 // Notes: Docs/code-notes/synthlibMidi.c.md - "// notes §k" refers there.
 
+#if defined (__APPLE__)    // synthlibMidiWin.c and synthlibMidiAlsa.c elsewhere
+
 // See synthlibMidi.h for what this is and which of the two apps' versions it inherited from.
 
 #ifdef __cplusplus
@@ -77,3 +79,5 @@ bool synthlib_midi_send_to(const uint8_t * data, uint32_t length, MIDIEndpointRe
 #ifdef __cplusplus
 }
 #endif
+
+#endif // __APPLE__

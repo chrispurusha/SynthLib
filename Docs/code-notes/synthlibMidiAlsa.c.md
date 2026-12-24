@@ -43,7 +43,7 @@ editor never sends it.
 One sequencer client with one port, subscribed to from each source, and a thread blocked reading it that
 decodes each event back to bytes and hands them on with the source's endpoint. SysEx arrives in pieces (the
 kernel's ports deliver 256 bytes at a time); the parser is a byte stream, so they need no reassembly here, as
-on Windows (the applications' `platform/windows/synthlibMidiWin.c`).
+on Windows (`synthlibMidiWin.c`).
 
 ## 6. A source moved
 

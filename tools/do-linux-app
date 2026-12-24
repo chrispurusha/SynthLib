@@ -1,12 +1,11 @@
 #!/bin/zsh
 #
-# do-linux-app - cross-builds an application for Linux on this Mac, with zig: SynthPatchLibEdit's tools/do-linux made
-# generic, for Osmoser and G2Alike.
+# do-linux-app - cross-builds an application for Linux on this Mac, with zig. The twin of do-windows-app.
 #
 #   tools/do-linux-app ../Osmoser [x86_64] [aarch64] [--debug] [--clean]
 #
 # Result: <folder>/build-linux-<arch>/<Name>. THE SOURCES ARE src/ AND ../SynthLib/src/, less the files platform/linux/swaps.txt
-# names, plus platform/linux/*.c. G2Alike has no swaps.txt: its list is its CMakeLists.txt, with cmake/platform.cmake's
+# names, plus platform/linux/*.c and what platform/extras.zsh adds, as do-windows-app has it. G2Alike has no swaps.txt: its list is its CMakeLists.txt, with cmake/platform.cmake's
 # Linux changes made below.
 #
 # Environment: ZIG, LINUX_SYSROOT, LINUX_GLIBC (default 2.31), SYNTHLIB_DIR, G2AM_DIR, LINUX_VERSION.
@@ -48,18 +47,19 @@ LEFT_OUT=()
     p=${${(z)line}[1]}
     LEFT_OUT+=(${${p/#SynthLib\//$SL/}/#src\//$ROOT/src/})
 done
-SOURCES=(); EXTRA=()
+SOURCES=(); EXTRA=(); EXTRA_SOURCES=(); EXTRA_INCLUDES=()
+[[ -f $ROOT/platform/extras.zsh ]] && source $ROOT/platform/extras.zsh
 if [[ $NAME == G2Alike ]]; then
     G2AM=${G2AM_DIR:-$SL/../G2AlikeMaths}; G2AM=${G2AM:A}
     for f in ${(f)"$(sed -n '/^set(G2_SOURCES/,/^)/p' $ROOT/CMakeLists.txt | grep -oE '[^ "]+\.(c|cpp)')"}; do
         f=${${f/#\$\{SYNTHLIB_DIR\}/$SL}/#\$\{G2ALIKEMATHS_DIR\}/$G2AM}
         [[ $f == /* ]] || f=$ROOT/$f
-        case ${f:t} in audioOutput.c|synthlibMidi.c|synthlibMidiPorts.c) ;; *) SOURCES+=($f) ;; esac
+        [[ ${f:t} == audioOutput.c ]] || SOURCES+=($f)
     done
     SOURCES+=($ROOT/platform/windows/{audioOutputWin,miniaudioImpl}.c $LIN/*.c)
     EXTRA=(-include $LIN/linuxCompat.h -I$G2AM/engine -isystem $THIRD/libusb/libusb)
 else
-for src in $ROOT/src/*.(c|cpp)(N) $SL/src/*.(c|cpp)(N) $LIN/*.c; do
+for src in $ROOT/src/*.(c|cpp)(N) $SL/src/*.(c|cpp)(N) $EXTRA_SOURCES $LIN/*.c; do
     (( ${LEFT_OUT[(Ie)$src]} )) || SOURCES+=($src)
 done
 fi
@@ -73,7 +73,7 @@ if (( DEBUG )); then CONFIG=(-O1 -g -DDEBUG=1 -DENABLE_LOG_DEBUG=1); STRIP=(); e
 VERSION=${LINUX_VERSION:-$(git -C $ROOT describe --tags --always --dirty 2>/dev/null || echo 'development build')}
 DEFS=(-DGL_SILENCE_DEPRECATION=1 -D_GNU_SOURCE)
 [[ $VERSION != 'development build' ]] && DEFS+=("-DSYNTHLIB_VERSION_STRING=\"$VERSION\"")
-INCLUDES=($EXTRA -I$SL/src -I$ROOT/src -I$LIN -isystem $THIRD/glfw/include -isystem $THIRD/freetype/include
+INCLUDES=($EXTRA -I$SL/src -I$ROOT/src -I$LIN $EXTRA_INCLUDES -isystem $THIRD/glfw/include -isystem $THIRD/freetype/include
           -isystem $SYSROOT/include)
 FLAGS=($CONFIG $DEFS $INCLUDES)
 

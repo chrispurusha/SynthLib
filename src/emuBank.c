@@ -1163,16 +1163,14 @@ static void sfz_path(const tEmuBank * bank, const char * base, const char * samp
 
 // notes §9: every <region> as a zone, its opcodes from it and the <group>, <master>, <global> and <control> around it
 static void sfz_regions(tEmuBank * bank, tEmuPreset * out) {
-    static tSfzScope  control, global, master, group, region;
-    const tSfzScope * scopes[5] = {&control, &global, &master, &group, &region};
-    int               level     = -1;    // the header now open: 0 control .. 4 region
+    tSfzScope *       scope     = calloc(5, sizeof(tSfzScope)); // the call's own: two instances may read at once
+    const tSfzScope * scopes[5] = {&scope[0], &scope[1], &scope[2], &scope[3], &scope[4]};
+    int               level     = -1;                           // the header now open: 0 control .. 4 region
     const char *      p         = bank->text;
 
-    memset(&control, 0, sizeof(control));
-    memset(&global, 0, sizeof(global));
-    memset(&master, 0, sizeof(master));
-    memset(&group, 0, sizeof(group));
-    memset(&region, 0, sizeof(region));
+    if (scope == NULL) {
+        return;
+    }
 
     for ( ; ;) {
         while ((*p == ' ') || (*p == '\t') || (*p == '\n') || (*p == '\r')) {
@@ -1277,12 +1275,10 @@ static void sfz_regions(tEmuBank * bank, tEmuPreset * out) {
             snprintf(value, sizeof(value), "%.*s", (int)(end - v), v);
             sfz_set((tSfzScope *)scopes[level], name, value);
         }
-        p = (*end == '\0') ? end : end;
-
-        if (p == v) {
-            p++;
-        }
+        p = ((end == v) && (*end != '\0')) ? (end + 1) : end;
     }
+
+    free(scope);
 }
 
 static bool sfz_open(tEmuBank * bank, uint8_t * d, uint32_t size) {

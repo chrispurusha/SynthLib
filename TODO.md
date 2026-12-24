@@ -11,7 +11,7 @@ rendering and saving exactly as before.
 1. **The panel.** The page, dial and browser code in `*Draw.c`, on top of `synthlibPanelUi`.
 
 Stay in the products: oscillators, filters, envelopes, LFOs and arpeggiators (under a quarter alike: each is its
-instrument's own law), and what only ProphAlike and Z1Alike share, which belongs in AllAlike.
+instrument's own law). What several of AllAlike's synths share is in `AllAlike/Shared` since 2026-12-24.
 
 ## Installers for every application and plug-in (owner 2026-12-22)
 
@@ -328,7 +328,7 @@ default in SynthPatchLibEdit's `synthBackup.c`).
 Worth doing per-store rather than only for the cache: the cache can always be
 rebuilt from the synth, whereas `prefs.txt` is the one that actually hurts to
 lose. Small, self-contained, and shared by all three apps.
-- Resampler: two copies. Move GenBridge `poc/resampler.c` into `SynthLib/audio` (it has channels and a variable ratio for its drift loop), add a taps setting and a kernel that widens when converting down, then move Sn2Alike to it and delete `audio/synthlibResample.c`. GenBridge's latency and setpoint sums read its taps, so re-run its checks
+- Resampler: two of them. `audio/resampler.c` (GenBridge's until 2026-12-24) has channels and a variable ratio for the drift loop; give it a taps setting and a kernel that widens when converting down, then move Sn2Alike to it and delete `audio/synthlibResample.c`. GenBridge's latency and setpoint sums read its taps, so re-run its checks
 
 ## Update check on Linux (2026-12-08)
 

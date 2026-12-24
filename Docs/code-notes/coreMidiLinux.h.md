@@ -2,7 +2,7 @@
 
 `src/coreMidiLinux.h`: on Linux, CoreMIDI's few names, which the applications' `midiComms.c` use, built on
 the ALSA sequencer (`synthlibMidiAlsa.h`). An application's `src/sysIncludes.h` includes it on Linux in place
-of `<CoreMIDI/CoreMIDI.h>`, as Windows builds include their own `platform/windows/coreMidiWin.h`. The code
+of `<CoreMIDI/CoreMIDI.h>`, as a Windows build includes `coreMidiWin.h`. The code
 points at each as `// notes §k`.
 
 ## 1. `MIDIPacket`, `MIDIPacketList`

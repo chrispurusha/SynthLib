@@ -18,6 +18,8 @@
  */
 // Notes: Docs/code-notes/synthlibMidiPorts.c.md - "// notes §k" refers there.
 
+#if defined (__APPLE__)    // synthlibMidiPortsWin.c and synthlibMidiPortsAlsa.c elsewhere
+
 // See synthlibMidiPorts.h - and synthlibMidi.h, where the port choice is described.
 
 #ifdef __cplusplus
@@ -197,3 +199,5 @@ MIDIEndpointRef synthlib_midi_find_port(bool input, const char * name) {
 #ifdef __cplusplus
 }
 #endif
+
+#endif // __APPLE__

@@ -61,3 +61,11 @@ host scans is a second bundle with the same name and ids, and the host may load 
 
 `release_mac_plugins` also takes the application of each product that has one, to the top of the disk image beside a link to
 `/Applications`.
+
+## 6. Private code
+
+A private source file says so on a line of its own under its header: `// PRIVATE, never public.` or `// PRIVATE for now.`
+A release stops if a tracked file of the product or of SynthLib has such a line, or matches a word in
+`~/.config/synthlib/private-words` (or `$SYNTHLIB_PRIVATE_WORDS`): one extended regular expression a line, no empty lines,
+kept off the repository. Without that file only the lines are looked for. A private product sets `RELEASE_PRIVATE=1` before
+`release_begin` or `release_stage`.

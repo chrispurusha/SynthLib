@@ -1,0 +1,8 @@
+#!/bin/zsh
+
+# Formats SynthLib's sources in src/, by uncrustify.cfg beside this.
+
+cd ${0:a:h}
+source tools/doUncrustify.zsh
+
+format_sources src

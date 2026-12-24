@@ -6,7 +6,7 @@ at each as `// notes §k`.
 
 ## 1. The registry
 
-As Windows' (the applications' `synthlibMidiPortsWin.c` §1): an endpoint is a slot in a per-direction table of the ports seen,
+As Windows' (`synthlibMidiPortsWin.c` §1): an endpoint is a slot in a per-direction table of the ports seen,
 each by name and occurrence, with the direction in a high bit. A port's name is the sequencer's
 "Client:Port", or the port's name alone when it already begins with the client's ("UM-ONE MIDI 1", not
 "UM-ONE:UM-ONE MIDI 1"), which is what the MIDI Ports dialogue lists and what the choice saves.
