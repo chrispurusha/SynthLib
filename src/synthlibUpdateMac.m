@@ -89,7 +89,7 @@ void synthlib_update_fetch(const char * repo, const char * userAgent, tSynthLibR
             r->assetSha256[0] = '\0';
             r->assetBytes     = 0;
 
-            // notes §6 - the release's .dmg, with the SHA-256 GitHub computed when it was uploaded
+            // notes §6 - the release's .dmg, with the SHA-256 GitHub computed when it was uploaded; or §11's plain .zip
             for (id asset in ([item[@"assets"] isKindOfClass:[NSArray class]] ? item[@"assets"] : @[])) {
                 if (![asset isKindOfClass:[NSDictionary class]]) {
                     continue;
@@ -98,16 +98,25 @@ void synthlib_update_fetch(const char * repo, const char * userAgent, tSynthLibR
                 NSString * link   = asset[@"browser_download_url"];
                 NSString * digest = asset[@"digest"];
 
-                if (![name isKindOfClass:[NSString class]] || ![name hasSuffix:@".dmg"] || ![link isKindOfClass:[NSString class]]) {
+                if (![name isKindOfClass:[NSString class]] || ![link isKindOfClass:[NSString class]]) {
                     continue;
                 }
+                bool       image  = [name hasSuffix:@".dmg"];
+
+                if (!image && ((r->assetUrl[0] != '\0') || !synthlib_update_is_plain_zip(r->tag, [link UTF8String]))) {
+                    continue;
+                }
+                r->assetSha256[0] = '\0';
                 snprintf(r->assetUrl, sizeof(r->assetUrl), "%s", [link UTF8String]);
 
                 if ([digest isKindOfClass:[NSString class]] && [digest hasPrefix:@"sha256:"] && ([digest length] == 71)) {
                     snprintf(r->assetSha256, sizeof(r->assetSha256), "%s", [[digest substringFromIndex:7] UTF8String]);
                 }
                 r->assetBytes = [asset[@"size"] respondsToSelector:@selector(longValue)] ? [asset[@"size"] longValue] : 0;
-                break;
+
+                if (image) {
+                    break;
+                }
             }
 
             NSString * published = item[@"published_at"];   // "2026-12-03T09:39:37Z", UTC
@@ -211,6 +220,48 @@ static NSString * home_folder(void) {
     return (base != nil) ? [base stringByAppendingPathComponent:@"home"] : NSHomeDirectory();
 }
 
+// notes §11 - the User Library the newest Live was told to use, or the usual one; nil when there is none
+static NSString * live_library(void) {
+    NSFileManager * files  = [NSFileManager defaultManager];
+    NSString *      prefs  = [home_folder() stringByAppendingPathComponent:@"Library/Preferences/Ableton"];
+    NSString *      usual  = [home_folder() stringByAppendingPathComponent:@"Music/Ableton/User Library"];
+    NSString *      newest = nil;
+    NSDate *        when   = nil;
+    BOOL            folder = NO;
+
+    for (NSString * live in [files contentsOfDirectoryAtPath:prefs error:nil]) {
+        NSString * file = [[prefs stringByAppendingPathComponent:live] stringByAppendingPathComponent:@"Library.cfg"];
+        NSDate *   date = [[files attributesOfItemAtPath:file error:nil] fileModificationDate];
+
+        if ((date != nil) && ((when == nil) || ([date compare:when] == NSOrderedDescending))) {
+            newest = file;
+            when   = date;
+        }
+    }
+
+    if (newest != nil) {
+        NSXMLDocument * config = [[NSXMLDocument alloc] initWithContentsOfURL:[NSURL fileURLWithPath:newest] options:0 error:nil];
+        NSString *      path   = [[[config nodesForXPath:@"//UserLibrary/LibraryProject/ProjectPath/@Value" error:nil] firstObject] stringValue];
+        NSString *      name   = [[[config nodesForXPath:@"//UserLibrary/LibraryProject/ProjectName/@Value" error:nil] firstObject] stringValue];
+        NSString *      chosen = [path isAbsolutePath] && ([name length] > 0) ? [path stringByAppendingPathComponent:name] : nil;
+
+        // A test stays under its root, whatever the file says
+        if ((chosen != nil) && ((test_root() == nil) || [chosen hasPrefix:test_root()]) && [files fileExistsAtPath:chosen isDirectory:&folder] && folder) {
+            return chosen;
+        }
+    }
+    return ([files fileExistsAtPath:usual isDirectory:&folder] && folder) ? usual : nil;
+}
+
+static bool is_live_script(NSString * name) {
+    return [name hasSuffix:@SYNTHLIB_LIVE_SCRIPT];
+}
+
+// What it is called on the disk: a Live script is a folder with no extension
+static NSString * disk_name(NSString * name) {
+    return is_live_script(name) ? [name stringByDeletingPathExtension] : name;
+}
+
 // Where bundles of this kind go: everyone's folder, then the account's own
 static NSArray<NSString *> * folders_for(NSString * name) {
     NSString * ext    = [name pathExtension];
@@ -227,6 +278,10 @@ static NSArray<NSString *> * folders_for(NSString * name) {
     } else if ([ext isEqualToString:@"component"]) {
         shared = @"/Library/Audio/Plug-Ins/Components";
         own    = @"Library/Audio/Plug-Ins/Components";
+    } else if (is_live_script(name)) {
+        NSString * library = live_library();
+
+        return (library != nil) ? @[[library stringByAppendingPathComponent:@"Remote Scripts"]] : @[];
     } else {
         return @[];
     }
@@ -245,7 +300,7 @@ static NSArray<NSString *> * installed_copies(NSString * name, bool replaceRunni
     }
 
     for (NSString * folder in folders_for(name)) {
-        NSString * path = [[folder stringByAppendingPathComponent:name] stringByResolvingSymlinksInPath];
+        NSString * path = [[folder stringByAppendingPathComponent:disk_name(name)] stringByResolvingSymlinksInPath];
 
         if ([[NSFileManager defaultManager] fileExistsAtPath:path] && ![found containsObject:path]) {
             [found addObject:path];
@@ -328,6 +383,20 @@ static NSString * run_as_admin(NSString * script, bool * cancelled) {
     return failure;
 }
 
+// The download's files, in a folder: a disk image is mounted there and a zip unpacked
+static bool open_download(NSString * file, NSString * folder) {
+    if ([[file pathExtension] isEqualToString:@"zip"]) {
+        return run_tool(@"/usr/bin/ditto", @[@"-xk", file, folder]) == 0;
+    }
+    return run_tool(@"/usr/bin/hdiutil", @[@"attach", @"-readonly", @"-nobrowse", @"-noautoopen", @"-mountpoint", folder, file]) == 0;
+}
+
+static void close_download(NSString * file, NSString * folder) {
+    if (![[file pathExtension] isEqualToString:@"zip"]) {    // what a zip held goes with the work folder
+        run_tool(@"/usr/bin/hdiutil", @[@"detach", folder, @"-force"]);
+    }
+}
+
 // chosen: the bundles to install, or nil for whatever is installed already
 static void install_from(NSString * dmg, NSString * work, NSArray<NSString *> * chosen, bool replaceRunning, tSynthLibInstallDone done) {
     NSString *                          mount   = [work stringByAppendingPathComponent:@"mount"];
@@ -342,15 +411,17 @@ static void install_from(NSString * dmg, NSString * work, NSArray<NSString *> * 
 
     [files createDirectoryAtPath:mount withIntermediateDirectories:YES attributes:nil error:nil];
 
-    if (run_tool(@"/usr/bin/hdiutil", @[@"attach", @"-readonly", @"-nobrowse", @"-noautoopen", @"-mountpoint", mount, dmg]) != 0) {
-        done(false, false, "The downloaded disk image would not open.");
+    if (!open_download(dmg, mount)) {
+        done(false, false, "The download would not open.");
         return;
     }
 
-    for (NSString * name in [files contentsOfDirectoryAtPath:mount error:nil]) {
-        NSString * ext = [name pathExtension];
+    for (NSString * found in [files contentsOfDirectoryAtPath:mount error:nil]) {
+        NSString * script = [found stringByAppendingString:@SYNTHLIB_LIVE_SCRIPT];
+        NSString * name   = [chosen containsObject:script] ? script : found;
+        NSString * ext    = [name pathExtension];
 
-        if (![ext isEqualToString:@"app"] && ![ext isEqualToString:@"vst3"] && ![ext isEqualToString:@"component"]) {
+        if (!is_live_script(name) && ![ext isEqualToString:@"app"] && ![ext isEqualToString:@"vst3"] && ![ext isEqualToString:@"component"]) {
             continue;
         }
         NSArray<NSString *> * targets = installed_copies(name, replaceRunning);
@@ -361,24 +432,31 @@ static void install_from(NSString * dmg, NSString * work, NSArray<NSString *> * 
             }
 
             if ([targets count] == 0) {
-                targets = @[[[folders_for(name) firstObject] stringByAppendingPathComponent:name]];
+                NSString * folder = [folders_for(name) firstObject];
+
+                if (folder == nil) {
+                    close_download(dmg, mount);
+                    done(false, false, "Ableton Live's User Library was not found. Start Live once, then try again.");
+                    return;
+                }
+                targets = @[[folder stringByAppendingPathComponent:disk_name(name)]];
             }
         }
 
         for (NSString * target in targets) {
-            [plan addObject:@[[mount stringByAppendingPathComponent:name], target]];
+            [plan addObject:@[[mount stringByAppendingPathComponent:found], target]];
             admin    = admin || !writable(target);
             plugins  = plugins || ![ext isEqualToString:@"app"];
             relaunch = relaunch || [target isEqualToString:running];
 
-            if (![names containsObject:name]) {
-                [names addObject:name];
+            if (![names containsObject:found]) {
+                [names addObject:found];
             }
         }
     }
 
     if ([plan count] == 0) {
-        run_tool(@"/usr/bin/hdiutil", @[@"detach", mount, @"-force"]);
+        close_download(dmg, mount);
         done(false, false, (chosen != nil) ? "This release does not hold what was asked for."
              : "Nothing from this release is installed on this Mac, so there was nothing to replace.");
         return;
@@ -392,7 +470,7 @@ static void install_from(NSString * dmg, NSString * work, NSArray<NSString *> * 
     } else if (run_tool(@"/bin/sh", @[@"-c", script]) != 0) {
         failure = @"copying into place failed";
     }
-    run_tool(@"/usr/bin/hdiutil", @[@"detach", mount, @"-force"]);
+    close_download(dmg, mount);
 
     if (cancelled) {
         done(false, false, "Installing needs an administrator's password here, and none was given. Nothing was changed.");
@@ -441,12 +519,13 @@ static void fetch_and_install(const char * repo, const char * dmgUrl, const char
     // Only this repository's own release files, and only with a digest to check them against
     if ((dmgUrl == NULL) || (strncmp(dmgUrl, prefix, strlen(prefix)) != 0) || (sha256 == NULL) || (strlen(sha256) != 64)
         || (strspn(sha256, "0123456789abcdefABCDEF") != 64)) {
-        done(false, false, "This release has no disk image that can be checked, so it cannot be installed from here.");
+        done(false, false, "This release has no download that can be checked, so it cannot be installed from here.");
         return;
     }
     NSString *            expected = [[NSString stringWithUTF8String:sha256] lowercaseString];
     NSString *            work     = [NSTemporaryDirectory() stringByAppendingPathComponent:[[NSUUID UUID] UUIDString]];
-    NSString *            kept     = [keep stringByAppendingPathComponent:[expected stringByAppendingPathExtension:@"dmg"]];
+    NSString *            type     = (strcmp(dmgUrl + strlen(dmgUrl) - 4, ".zip") == 0) ? @"zip" : @"dmg";
+    NSString *            kept     = [keep stringByAppendingPathComponent:[expected stringByAppendingPathExtension:type]];
     NSFileManager *       files    = [NSFileManager defaultManager];
     NSMutableURLRequest * request  = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:[NSString stringWithUTF8String:dmgUrl]]
                                                              cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
@@ -458,7 +537,7 @@ static void fetch_and_install(const char * repo, const char * dmgUrl, const char
     NSURLSessionDownloadTask * task = [[NSURLSession sharedSession] downloadTaskWithRequest:request
                                                                           completionHandler:^(NSURL * location, NSURLResponse * response, NSError * error) {
         NSInteger  status = [response isKindOfClass:[NSHTTPURLResponse class]] ? [(NSHTTPURLResponse *)response statusCode] : 0;
-        NSString * dmg    = [work stringByAppendingPathComponent:@"update.dmg"];
+        NSString * dmg    = [work stringByAppendingPathComponent:[@"update" stringByAppendingPathExtension:type]];
 
         set_download(nil);
 
@@ -541,6 +620,10 @@ int synthlib_update_installed(const char * bundle, char paths[][SYNTHLIB_INSTALL
     return count;
 }
 
+bool synthlib_update_has_place(const char * bundle) {
+    return [folders_for([NSString stringWithUTF8String:bundle]) count] > 0;
+}
+
 // A free name in the Trash: "TiAlike.vst3", "TiAlike 2.vst3", ...
 static NSString * trash_path(NSString * path) {
     NSString * trash = [home_folder() stringByAppendingPathComponent:@".Trash"];
@@ -548,7 +631,8 @@ static NSString * trash_path(NSString * path) {
     NSString * to    = [trash stringByAppendingPathComponent:name];
 
     for (int n = 2; [[NSFileManager defaultManager] fileExistsAtPath:to]; n++) {
-        to = [trash stringByAppendingPathComponent:[NSString stringWithFormat:@"%@ %d.%@", [name stringByDeletingPathExtension], n, [name pathExtension]]];
+        to = [trash stringByAppendingPathComponent:[NSString stringWithFormat:@"%@ %d%s%@", [name stringByDeletingPathExtension], n,
+                                                    ([[name pathExtension] length] > 0) ? "." : "", [name pathExtension]]];
     }
     return to;
 }

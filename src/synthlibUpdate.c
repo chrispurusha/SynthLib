@@ -541,3 +541,14 @@ void synthlib_update_native_dialog(const char * title, const char * message, con
     }
 }
 #endif
+
+// notes §11 - https://github.com/<owner>/<repository>/releases/download/<tag>/<repository>-<version>.zip
+bool synthlib_update_is_plain_zip(const char * tag, const char * link) {
+    char repo[64], at[64], file[128], wanted[160];
+
+    if (sscanf(link, "https://github.com/%*[^/]/%63[^/]/releases/download/%63[^/]/%127[^/]", repo, at, file) != 3) {
+        return false;
+    }
+    snprintf(wanted, sizeof(wanted), "%s-%s.zip", repo, ((*tag == 'V') || (*tag == 'v')) ? (tag + 1) : tag);
+    return (strcmp(at, tag) == 0) && (strcmp(file, wanted) == 0);
+}

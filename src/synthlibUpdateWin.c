@@ -296,7 +296,8 @@ static bool ends_with(const char * text, const char * tail) {
     return (a >= b) && (_stricmp(text + a - b, tail) == 0);
 }
 
-// notes §9 - an asset, kept when it is the release's -windows.zip: its link, GitHub's digest and its size
+// notes §9 - an asset, kept when it is the release's -windows.zip, or for want of one §11's plain .zip:
+// its link, GitHub's digest and its size
 static bool parse_asset(tJson * j, tSynthLibRelease * r) {
     char name[256]  = "";
     char link[256]  = "";
@@ -337,14 +338,16 @@ static bool parse_asset(tJson * j, tSynthLibRelease * r) {
             return false;
         }
     }
+    bool windows = ends_with(name, "-windows.zip") && (link[0] != '\0') && !ends_with(r->assetUrl, "-windows.zip");
 
-    if ((r->assetUrl[0] == '\0') && ends_with(name, "-windows.zip") && (link[0] != '\0')) {
+    if (windows || ((r->assetUrl[0] == '\0') && synthlib_update_is_plain_zip(r->tag, link))) {
         snprintf(r->assetUrl, sizeof(r->assetUrl), "%s", link);
+        r->assetSha256[0] = '\0';
 
         if ((strncmp(digest, "sha256:", 7) == 0) && (strlen(digest) == 71)) {
             snprintf(r->assetSha256, sizeof(r->assetSha256), "%s", digest + 7);
         }
-        r->assetBytes = bytes;
+        r->assetBytes     = bytes;
     }
     return true;
 }
@@ -770,10 +773,130 @@ static bool has_extension(const wchar_t * name, const wchar_t * extension) {
     return (ext != NULL) && (_wcsicmp(ext, extension) == 0);
 }
 
+// The Value of an element of Live's Library.cfg, from its User Library's part
+static bool config_value(const char * part, const char * element, wchar_t * out) {
+    static const char *const kEntities[5][2] = {{"&amp;", "&"}, {"&apos;", "'"}, {"&quot;", "\""}, {"&lt;", "<"}, {"&gt;", ">"}};
+    char                     open[64];
+    char                     value[WIDE_PATH];
+    size_t                   n               = 0;
+    const char *             end             = strstr(part, "</UserLibrary>");
+    const char *             at;
+
+    snprintf(open, sizeof(open), "<%s Value=\"", element);
+    at = strstr(part, open);
+
+    if ((at == NULL) || ((end != NULL) && (at > end))) {
+        return false;
+    }
+
+    for (at += strlen(open); (*at != '\0') && (*at != '"') && (n + 1 < sizeof(value));) {
+        size_t length = 1;
+
+        value[n] = (*at == '/') ? '\\' : *at;
+
+        for (int e = 0; e < 5; e++) {
+            if (strncmp(at, kEntities[e][0], strlen(kEntities[e][0])) == 0) {
+                value[n] = kEntities[e][1][0];
+                length   = strlen(kEntities[e][0]);
+            }
+        }
+
+        n       += 1;
+        at      += length;
+    }
+
+    value[n] = '\0';
+    to_wide(value, out, WIDE_PATH);
+    return out[0] != L'\0';
+}
+
+static bool configured_library(const wchar_t * config, wchar_t * out) {
+    static char  text[64 * 1024];    // the User Library is at its start
+    FILE *       in = _wfopen(config, L"rb");
+    const char * part;
+    wchar_t      path[WIDE_PATH];
+    wchar_t      name[WIDE_PATH];
+    wchar_t      whole[WIDE_PATH];
+
+    if (in == NULL) {
+        return false;
+    }
+    text[fread(text, 1, sizeof(text) - 1, in)] = '\0';
+    fclose(in);
+    part                                       = strstr(text, "<UserLibrary>");
+
+    if ((part == NULL) || !config_value(part, "ProjectPath", path) || !config_value(part, "ProjectName", name)) {
+        return false;
+    }
+    _snwprintf(whole, WIDE_PATH, L"%ls\\%ls", path, name);
+    whole[WIDE_PATH - 1]                       = L'\0';
+    install_folder(whole, out, WIDE_PATH);
+    return is_directory(out);
+}
+
+// notes §11 - the User Library the newest Live was told to use, or the usual one; false when there is none
+static bool live_library(wchar_t * out) {
+    wchar_t          prefs[WIDE_PATH];
+    wchar_t          path[WIDE_PATH];
+    wchar_t          newest[WIDE_PATH] = L"";
+    FILETIME         when              = {0};
+    WIN32_FIND_DATAW found;
+    HANDLE           search            = INVALID_HANDLE_VALUE;
+
+    if (known_folder(L"APPDATA", L"Ableton", prefs)) {
+        _snwprintf(path, WIDE_PATH, L"%ls\\Live *", prefs);
+        search = FindFirstFileW(path, &found);
+    }
+
+    if (search != INVALID_HANDLE_VALUE) {
+        do {
+            WIN32_FILE_ATTRIBUTE_DATA about;
+
+            _snwprintf(path, WIDE_PATH, L"%ls\\%ls\\Preferences\\Library.cfg", prefs, found.cFileName);
+
+            if (GetFileAttributesExW(path, GetFileExInfoStandard, &about) && (CompareFileTime(&about.ftLastWriteTime, &when) > 0)) {
+                when = about.ftLastWriteTime;
+                wcscpy(newest, path);
+            }
+        } while (FindNextFileW(search, &found));
+
+        FindClose(search);
+    }
+
+    if ((newest[0] != L'\0') && configured_library(newest, out)) {
+        return true;
+    }
+
+    if (SHGetFolderPathW(NULL, CSIDL_PERSONAL, NULL, SHGFP_TYPE_CURRENT, path) != S_OK) {
+        return false;
+    }
+    _snwprintf(newest, WIDE_PATH, L"%ls\\Ableton\\User Library", path);
+    install_folder(newest, out, WIDE_PATH);
+    return is_directory(out);
+}
+
+static bool is_live_script(const wchar_t * name) {
+    return has_extension(name, L"" SYNTHLIB_LIVE_SCRIPT);
+}
+
+// What it is called on the disk: a Live script is a folder with no extension
+static int disk_length(const wchar_t * name) {
+    return (int)(wcslen(name) - (is_live_script(name) ? strlen(SYNTHLIB_LIVE_SCRIPT) : 0));
+}
+
 // The two places a file of this name may be: 0 everyone's, 1 the account's own. An application has its own folder there
 static bool place_for(const wchar_t * name, int place, wchar_t * out) {
     wchar_t below[WIDE_PATH];
     wchar_t dir[WIDE_PATH];
+
+    if (is_live_script(name)) {
+        if ((place != 0) || !live_library(dir)) {
+            return false;
+        }
+        _snwprintf(out, WIDE_PATH, L"%ls\\Remote Scripts\\%.*ls", dir, disk_length(name), name);
+        out[WIDE_PATH - 1] = L'\0';
+        return true;
+    }
 
     if (has_extension(name, L".exe")) {
         _snwprintf(below, WIDE_PATH, (place == 0) ? L"%.*ls" : L"Programs\\%.*ls", (int)wcslen(name) - 4, name);
@@ -945,6 +1068,13 @@ static void plan_chosen(tPlan * plan, const wchar_t * unpacked, const wchar_t * 
     wchar_t x64[WIDE_PATH];
     wchar_t arm64[WIDE_PATH];
 
+    if (is_live_script(name)) {
+        if (place_for(name, 0, path)) {
+            _snwprintf(x64, WIDE_PATH, L"%ls\\%.*ls", unpacked, disk_length(name), name);
+            plan_tree(plan, x64, path, name);
+        }
+        return;
+    }
     plan_file(plan, unpacked, name, false);
 
     if ((plan->count == before) && place_for(name, app ? 1 : 0, path)) {
@@ -1183,6 +1313,12 @@ static void install_unpacked(const wchar_t * work, const tNames * chosen, bool r
     }
 
     for (int i = 0; (chosen != NULL) && (i < chosen->count); i++) {
+        wchar_t place[WIDE_PATH];
+
+        if (is_live_script(chosen->name[i]) && !place_for(chosen->name[i], 0, place)) {
+            result_set(result, false, false, "Ableton Live's User Library was not found. Start Live once, then try again.");
+            return;
+        }
         plan_chosen(&plan, unpacked, chosen->name[i]);
     }
 
@@ -1326,7 +1462,7 @@ static void fetch_and_install(const tSynthLibInstall * what, bool replaceRunning
 
     // Only this repository's own release files, and only with a digest to check them against
     if ((what->assetUrl == NULL) || (strncmp(what->assetUrl, prefix, strlen(prefix)) != 0) || (what->sha256 == NULL) || (strlen(what->sha256) != 64)) {
-        done(false, false, "This release has no Windows zip that can be checked, so it cannot be installed from here.");
+        done(false, false, "This release has no download for Windows that can be checked, so it cannot be installed from here.");
         return;
     }
     job                 = calloc(1, sizeof(*job));
@@ -1367,12 +1503,20 @@ int synthlib_update_installed(const char * bundle, char paths[][SYNTHLIB_INSTALL
     to_wide(bundle, name, 64);
 
     for (int i = 0; i < 2; i++) {
-        if (place_for(name, i, path) && (is_file(path) || (has_extension(name, L".vst3") && is_directory(path))) && (count < max)) {
+        if (place_for(name, i, path) && (is_file(path) || (!has_extension(name, L".exe") && is_directory(path))) && (count < max)) {
             to_utf8(path, paths[count++], SYNTHLIB_INSTALL_PATH);
         }
     }
 
     return count;
+}
+
+bool synthlib_update_has_place(const char * bundle) {
+    wchar_t name[64];
+    wchar_t path[WIDE_PATH];
+
+    to_wide(bundle, name, 64);
+    return place_for(name, 0, path);
 }
 
 // ---- notes §10: Remove -----------------------------------------------------------------------------------------

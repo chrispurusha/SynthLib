@@ -63,11 +63,12 @@ void synthlib_update_install(const char * repo, const char * assetUrl, const cha
 void synthlib_update_relaunch(void);                   // asks to quit, then opens the new copy - notes §6
 void synthlib_update_set_test_root(const char * root); // notes §8 - "" for the real folders
 
-// notes §10 - for an installer: the bundles asked for, installed or not ("TiAlike.vst3"). macOS only so far. An
+// notes §10 - for an installer: the bundles asked for, installed or not ("TiAlike.vst3"). An
 // installed copy is replaced where it is; the rest go in /Applications and the system plug-in folders. keepIn, not
 // NULL: a folder the checked download stays in, so that the next install from the same release needs none.
 #define SYNTHLIB_INSTALL_MAX     (96)
 #define SYNTHLIB_INSTALL_PATH    (1024)
+#define SYNTHLIB_LIVE_SCRIPT     ".livescript"    // notes §11 - "SetPad.livescript": the folder SetPad, in Ableton Live's Remote Scripts
 typedef struct {
     const char *        repo;
     const char *        assetUrl;
@@ -81,6 +82,11 @@ void synthlib_update_install_bundles(const tSynthLibInstall * what, tSynthLibIns
 double synthlib_update_progress(void);                                                                  // of the download, 0-1; below 0 when none is running
 int synthlib_update_installed(const char * bundle, char paths[][SYNTHLIB_INSTALL_PATH], int max);       // where it is installed; how many
 void synthlib_update_remove_bundles(const char *const * bundles, int count, tSynthLibInstallDone done); // to the Trash
+
+bool synthlib_update_has_place(const char * bundle);                                                    // false: a Live script, and Live's library is not found
+
+// notes §11 - is this link a release's one file for every platform, <repository>-<version>.zip?
+bool synthlib_update_is_plain_zip(const char * tag, const char * link);
 
 // notes §2 - "V1.2.3" or "V1.2.3-beta.4", the V optional; false for anything else
 typedef struct {

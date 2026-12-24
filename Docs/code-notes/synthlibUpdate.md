@@ -171,3 +171,14 @@ administrator, with a Start menu entry, and with the folders beside it in the zi
 bundle with both machines' DLLs, as a host there may be an emulated Intel one. Removing sends an application's whole folder,
 its Start menu entry or the plug-in to the Recycle Bin, and refuses first if a file is open somewhere, since Windows would otherwise take
 half a folder.
+
+## 11. Live's own scripts
+Added 2026-12-24 for ChrisPurushaInstaller and SetPad. A control surface script for Ableton Live is a folder of Python in
+`Remote Scripts` in Live's User Library. `SetPad.livescript` stands for the folder `SetPad` in §10's calls: no file has that
+extension. The library is where the newest Live's `Library.cfg` says (its `ProjectPath` and `ProjectName`), else
+`~/Music/Ableton/User Library`, or `Ableton\User Library` in Documents on Windows. With neither there,
+`synthlib_update_has_place()` is false and an install says that Live has to be started once. It never makes a library.
+
+Such a release has one file for every platform, `<repository>-<version>.zip`, with the folder at its top. A release's `.dmg` or
+`-windows.zip` still comes first, and no other `.zip` (a Linux or MPC one) is ever taken. On the Mac the whole folder is swapped; on
+Windows each file is, so one the new version no longer has stays behind.
