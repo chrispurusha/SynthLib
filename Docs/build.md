@@ -170,7 +170,8 @@ seven of its products, taking the sources from each product's `do-plugin`.
 
 Two scripts here are sourced by every product's own, which then hold only what is the product's:
 
-- **`tools/doPlugin.zsh`** is the body of a `do-plugin`: the VST3 and the Audio Unit, universal, signed and installed. The Windows,
+- **`tools/doPlugin.zsh`** is the body of a `do-plugin`: the VST3, the Audio Unit and, where a product has one, the application
+  (`./do-plugin app`), universal, signed and installed. The Windows,
   Linux and MPC builds take the name, sources and defines from the same `do-plugin`. Its settings are in
   `Docs/code-notes/doPlugin.zsh.md`.
 - **`tools/release.zsh`** is the body of a `do-release` for every platform: the version, the checks, the `.dmg`, `.zip` or

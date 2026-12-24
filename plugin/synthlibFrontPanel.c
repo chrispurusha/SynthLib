@@ -17,6 +17,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 // Notes: Docs/code-notes/synthlibFrontPanel.md - "// notes §k" refers there.
+#include <ctype.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -117,6 +118,10 @@ static int                          gKey     = -1;                  // the key h
 static double                       gSlide;                         // notes §12: how far the panel is slid to the left, canvas units
 static bool                         gSliding;                       // its map is held
 
+static const char * host_name(void) {
+    return (gSource->host != NULL) ? gSource->host : "plug-in";
+}
+
 static double now_s(void) {
     struct timespec t;
 
@@ -175,7 +180,7 @@ static double knob_size(const tSynthLibFrontPart * p) {
 }
 
 static double button_h(const tSynthLibFrontPart * p) {
-    return ((gPanel->slotButtons || gPanel->metalButtons) && (p->h > 0.0)) ? p->h : gPanel->buttonH;
+    return ((gPanel->slotButtons || gPanel->metalButtons || gPanel->capButtons) && (p->h > 0.0)) ? p->h : gPanel->buttonH;
 }
 
 static double button_w(const tSynthLibFrontPart * p) {
@@ -481,11 +486,11 @@ static void draw_dome(double x, double y, double r, double angle, tRgb ink) {
 
 // ---- Chrome, lines and sliders - notes §15 ---------------------------------------------------------------------
 
-static void ticks(double x, double y, double r, double length, tRgb ink) {
+static void ticks(double x, double y, double r, double length, uint32_t count, tRgb ink) {
     set_rgb_colour(ink);
 
-    for (int k = 0; k < TICKS; k++) {
-        double angle = (KNOB_FROM + (KNOB_TRAVEL * k / (TICKS - 1))) * M_PI / 180.0;
+    for (uint32_t k = 0; k < count; k++) {
+        double angle = (KNOB_FROM + (KNOB_TRAVEL * k / (count - 1))) * M_PI / 180.0;
         double dx = sin(angle), dy = -cos(angle);
 
         render_line(mainArea, (tCoord){x + (dx * r), y + (dy * r)}, (tCoord){x + (dx * (r + length)), y + (dy * (r + length))}, 0.8);
@@ -829,7 +834,7 @@ static void draw_knob(void * user, const tSynthLibFrontPart * p) {
     tRgb              ink   = rgb(p->ink);
     tRgb              faint = between(ink, rgb(gPanel->buttonColour), 0.6);
 
-    for (int k = 0; (gPanel->knobStyle <= eSynthLibFrontKnobsPointer) && (k < KNOB_DOTS); k++) {
+    for (int k = 0; (gPanel->knobStyle <= eSynthLibFrontKnobsPointer) && (gPanel->knobLines < 2) && (k < KNOB_DOTS); k++) {
         double place = (double)k / (KNOB_DOTS - 1);
         double angle = (KNOB_FROM + (KNOB_TRAVEL * place)) * M_PI / 180.0;
         double r     = (size / 2.0) + (size * 0.14);
@@ -838,6 +843,9 @@ static void draw_knob(void * user, const tSynthLibFrontPart * p) {
     }
 
     if (gPanel->knobStyle == eSynthLibFrontKnobsPointer) {
+        if (gPanel->knobLines > 1) {   // notes §16
+            ticks(x, y, size * 0.58, size * 0.24, gPanel->knobLines, works ? ink : rgb(gPanel->dimInk));
+        }
         draw_pointer(x, y, size / 2.0, (KNOB_FROM + (KNOB_TRAVEL * at)) * M_PI / 180.0, works ? rgb(p->ink) : rgb(gPanel->dimInk));
     } else if (gPanel->knobStyle == eSynthLibFrontKnobsDome) {
         draw_dome(x, y, size / 2.0, (KNOB_FROM + (KNOB_TRAVEL * at)) * M_PI / 180.0, works ? rgb(p->ink) : rgb(gPanel->dimInk));
@@ -848,11 +856,11 @@ static void draw_knob(void * user, const tSynthLibFrontPart * p) {
 
         draw_steel(x, y, size / 2.0, (p->a == 1) ? &angle : NULL);
     } else if (gPanel->knobStyle == eSynthLibFrontKnobsChrome) {
-        ticks(x, y, size * 0.7, size * 0.09, ink);
+        ticks(x, y, size * 0.7, size * 0.09, TICKS, ink);
         draw_chrome(x, y, size / 2.0, (KNOB_FROM + (KNOB_TRAVEL * at)) * M_PI / 180.0);
     } else if (gPanel->knobStyle == eSynthLibFrontKnobsLine) {
         if (p->a != 1) {
-            ticks(x, y, size * 0.56, size * 0.1, ink);
+            ticks(x, y, size * 0.56, size * 0.1, TICKS, ink);
         }
         draw_black(x, y, size / 2.0, (KNOB_FROM + (KNOB_TRAVEL * at)) * M_PI / 180.0, rgb((p->fill != 0) ? p->fill : gPanel->litColour));
 
@@ -1501,6 +1509,39 @@ static void draw_dish_button(const tSynthLibFrontPart * p, double depth) {
     }
 }
 
+// notes §17
+static void soft(double x, double y, double w, double h, double r, tRgb c) {   // from its middle
+    slab(x - (w / 2.0) + r, y - (h / 2.0), w - (2.0 * r), h, c);
+    slab(x - (w / 2.0), y - (h / 2.0) + r, w, h - (2.0 * r), c);
+
+    for (int k = 0; k < 4; k++) {
+        disc(x + (((k & 1) ? 0.5 : -0.5) * w) + ((k & 1) ? -r : r), y + (((k & 2) ? 0.5 : -0.5) * h) + ((k & 2) ? -r : r), r, c);
+    }
+}
+
+static void draw_cap_button(const tSynthLibFrontPart * p, double depth, bool on) {
+    double w = button_w(p), h = button_h(p), r = fmin(w, h) * 0.16;
+    double x = at_x(p->x), y = at_y(p->y);
+    bool   works = p->does != eSynthLibFrontNothing;
+    tRgb   face  = between(rgb((p->fill != 0) ? p->fill : gPanel->buttonColour), (tRgb)RGB_BLACK, 0.18 * depth);
+    tRgb   glow  = rgb(gPanel->litColour);
+
+    soft(x, y, w + 1.6, h + 1.6, r + 0.8, between(face, (tRgb)RGB_BLACK, 0.6));
+    y += 0.5 * depth;
+    soft(x, y, w, h, r, on ? between(face, glow, 0.75) : between(face, (tRgb)RGB_WHITE, 0.16 * (1.0 - depth)));
+    soft(x, y, w - 1.6, h - 1.6, r - 0.4, on ? between(face, glow, 0.20) : face);
+
+    if (p->second != NULL) {
+        double th = fmin(fmax(gPanel->textH * 1.15, h * 0.28), h * 0.55);
+
+        draw_lines(p->second, x, y - (th / 2.0), w * 0.86, th, 0.5, on ? between(glow, (tRgb)RGB_WHITE, 0.35) : (works ? rgb(p->ink) : rgb(gPanel->dimInk)));
+    }
+
+    if (p->text != NULL) {
+        draw_lines(p->text, x, at_y(p->y) + (h / 2.0) + LEGEND_GAP, w + 9.0, gPanel->textH, 0.5, rgb(works ? gPanel->shiftInk : gPanel->dimInk));
+    }
+}
+
 // notes §14
 static void ellipse(double x, double y, double rx, double ry, tRgb c) {
     int rows = (int)ceil(ry * 4.0);
@@ -1539,6 +1580,11 @@ static void draw_push_button(void * user, const tSynthLibFrontPart * p) {
 
     if (gPanel->dishButtons) {
         draw_dish_button(p, depth);
+        return;
+    }
+
+    if (gPanel->capButtons) {
+        draw_cap_button(p, depth, part_lit(user, p));
         return;
     }
 
@@ -1781,7 +1827,11 @@ static void draw_display(void * user, const tSynthLibFrontPart * p) {
 
         if (recent && (gMissing != NULL)) {
             snprintf(s.line, sizeof(s.line), "%.22s", gMissing);
-            snprintf(s.bar, sizeof(s.bar), "NOT IN THIS PLUG-IN");
+            snprintf(s.bar, sizeof(s.bar), "NOT IN THIS %.10s", host_name());
+
+            for (char * c = s.bar; *c != '\0'; c++) {
+                *c = (char)toupper((unsigned char)*c);
+            }
         } else {
             gPanel->segments(user, recent ? gTouched : SYNTHLIB_FRONT_NONE, gTouchedOwn, gSource->values(), &s);
         }
@@ -1810,7 +1860,7 @@ static void draw_display(void * user, const tSynthLibFrontPart * p) {
             *c = (*c == '\n') ? ' ' : *c;
         }
 
-        snprintf(lower, sizeof(lower), "Not in this plug-in");
+        snprintf(lower, sizeof(lower), "Not in this %s", host_name());
     } else if (recent && (gTouched == SYNTHLIB_FRONT_OWN)) {
         tSynthLibFrontOwn state;
 

@@ -41,8 +41,8 @@ typedef struct {
     char url[256];
     bool prerelease;
     bool draft;
-    long published;   // seconds since 1970 (UTC), 0 when not known
-    char assetUrl[256];   // notes §6 - the release's file for this platform (.dmg, -windows.zip), "" when none
+    long published;     // seconds since 1970 (UTC), 0 when not known
+    char assetUrl[256]; // notes §6 - the release's file for this platform (.dmg, -windows.zip), "" when none
     char assetSha256[65];
     long assetBytes;
 } tSynthLibRelease;
@@ -60,8 +60,37 @@ void synthlib_open_url(const char * url);
 typedef void (*tSynthLibInstallDone)(bool ok, bool relaunchable, const char * message);
 bool synthlib_update_can_install(void);
 void synthlib_update_install(const char * repo, const char * assetUrl, const char * sha256, const char * userAgent, bool replaceRunning, tSynthLibInstallDone done);
-void synthlib_update_relaunch(void);   // quits, and opens the replaced application once this process has gone
-void synthlib_update_set_test_root(const char * root);   // notes §8 - "" for the real folders
+void synthlib_update_relaunch(void);                   // quits, and opens the replaced application once this process has gone
+void synthlib_update_set_test_root(const char * root); // notes §8 - "" for the real folders
+
+// notes §10 - for an installer: the bundles asked for, installed or not ("TiAlike.vst3"). macOS only so far. An
+// installed copy is replaced where it is; the rest go in /Applications and the system plug-in folders. keepIn, not
+// NULL: a folder the checked download stays in, so that the next install from the same release needs none.
+#define SYNTHLIB_INSTALL_MAX     (96)
+#define SYNTHLIB_INSTALL_PATH    (1024)
+typedef struct {
+    const char *        repo;
+    const char *        assetUrl;
+    const char *        sha256;
+    const char *        userAgent;
+    const char *        keepIn;
+    const char *const * bundles;
+    int                 count;
+} tSynthLibInstall;
+void synthlib_update_install_bundles(const tSynthLibInstall * what, tSynthLibInstallDone done);         // copied before it returns
+double synthlib_update_progress(void);                                                                  // of the download, 0-1; below 0 when none is running
+int synthlib_update_installed(const char * bundle, char paths[][SYNTHLIB_INSTALL_PATH], int max);       // where it is installed; how many
+void synthlib_update_remove_bundles(const char *const * bundles, int count, tSynthLibInstallDone done); // to the Trash
+
+// notes §2 - "V1.2.3" or "V1.2.3-beta.4", the V optional; false for anything else
+typedef struct {
+    int major;
+    int minor;
+    int patch;
+    int beta;          // 0: a final release
+} tSynthLibVersion;
+bool synthlib_version_parse(const char * text, tSynthLibVersion * v);
+int synthlib_version_compare(const tSynthLibVersion * a, const tSynthLibVersion * b);              // -1, 0, 1
 
 // notes §7 - for a product that draws no SynthLib popups (a panel of its own): answers in the system's dialogs.
 // Call once, before the first tick.

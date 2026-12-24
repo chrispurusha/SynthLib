@@ -34,6 +34,24 @@ void hardware_link_menu_init(const char * prefKey, const char * defaultLabel);
 void hardware_link_port_menu(tCoord anchor);
 tMenuItem * hardware_link_port_items(void);    // the same as a flyout, good until the next call
 
+// notes §10: what a Help menu says of the link, the same for every instrument: how to set it up, and how to use it in a
+// project. setup: how to choose its port and channel. playing: a way to play it besides a MIDI track, NULL for none.
+// Good until the next call
+const char * hardware_link_help_setup(const char * instrument, const char * setup);
+const char * hardware_link_help_project(const char * instrument, const char * playing);
+
+// A whole Help menu: the product's own topics, those two, updates and About
+typedef struct {
+    const char *      about;         // "About <product>..."
+    const char *      instrument;
+    const char *      setup;
+    const tMenuItem * topics;        // ends with a NULL label
+    void (*showUpdates)(int index);
+    void (*showAbout)(int index);
+} tHardwareLinkHelp;
+
+void hardware_link_help_menu(tCoord anchor, const tHardwareLinkHelp * help);   // help: static storage
+
 #ifdef __cplusplus
 }
 #endif

@@ -57,7 +57,7 @@ void synthlib_update_fetch(const char * repo, const char * userAgent, tSynthLibR
             char text[64];
 
             snprintf(text, sizeof(text), "GitHub answered %ld.", (long)status);
-            done(NULL, 0, text);
+            done(NULL, 0, ((status == 403) || (status == 429)) ? "GitHub allows only so many checks an hour, and they are used up. Try again later." : text);
             return;
         }
         id      list   = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
@@ -145,6 +145,7 @@ void synthlib_open_url(const char * url) {
 
 static char sRelaunchPath[PATH_MAX];
 static char sTestRoot[PATH_MAX];
+static NSURLSessionTask * sDownload;       // notes §10 - under @synchronized on the application
 
 void synthlib_update_set_test_root(const char * root) {
     snprintf(sTestRoot, sizeof(sTestRoot), "%s", (root != NULL) ? root : "");
@@ -197,36 +198,54 @@ static int run_tool(NSString * tool, NSArray<NSString *> * arguments) {
     return [task terminationStatus];
 }
 
-// notes §6 - where a bundle of this name is installed here: the running application, the application folders,
-// the system and user plug-in folders. Only what is already installed is replaced.
-static NSArray<NSString *> * installed_copies(NSString * name, bool replaceRunning) {
-    NSMutableArray<NSString *> * found = [NSMutableArray array];
-    NSString *                   ext   = [name pathExtension];
-    NSString *                   home  = NSHomeDirectory();
-    NSArray<NSString *> *        dirs  = @[];
-    const char *                 root  = (sTestRoot[0] != '\0') ? sTestRoot : getenv("SYNTHLIB_UPDATE_ROOT");   // notes §6, §8 - a test: every folder under it
-    NSString *                   base  = ((root != NULL) && (root[0] != '\0')) ? [NSString stringWithUTF8String:root] : nil;
+// notes §6, §8 - a test: every folder under it; nil for the real ones
+static NSString * test_root(void) {
+    const char * root = (sTestRoot[0] != '\0') ? sTestRoot : getenv("SYNTHLIB_UPDATE_ROOT");
 
-    if (base != nil) {
-        home = [base stringByAppendingPathComponent:@"home"];
-    }
+    return ((root != NULL) && (root[0] != '\0')) ? [NSString stringWithUTF8String:root] : nil;
+}
+
+static NSString * home_folder(void) {
+    NSString * base = test_root();
+
+    return (base != nil) ? [base stringByAppendingPathComponent:@"home"] : NSHomeDirectory();
+}
+
+// Where bundles of this kind go: everyone's folder, then the account's own
+static NSArray<NSString *> * folders_for(NSString * name) {
+    NSString * ext    = [name pathExtension];
+    NSString * base   = test_root();
+    NSString * shared = nil;
+    NSString * own    = nil;
 
     if ([ext isEqualToString:@"app"]) {
-        NSString * running = [[NSBundle mainBundle] bundlePath];
-
-        if (replaceRunning && (base == nil) && [[running lastPathComponent] isEqualToString:name] && ![running hasPrefix:@"/Volumes/"]) {   // not one run from a disk image
-            [found addObject:[running stringByResolvingSymlinksInPath]];
-        }
-        dirs = @[@"/Applications", [home stringByAppendingPathComponent:@"Applications"]];
+        shared = @"/Applications";
+        own    = @"Applications";
     } else if ([ext isEqualToString:@"vst3"]) {
-        dirs = @[@"/Library/Audio/Plug-Ins/VST3", [home stringByAppendingPathComponent:@"Library/Audio/Plug-Ins/VST3"]];
+        shared = @"/Library/Audio/Plug-Ins/VST3";
+        own    = @"Library/Audio/Plug-Ins/VST3";
     } else if ([ext isEqualToString:@"component"]) {
-        dirs = @[@"/Library/Audio/Plug-Ins/Components", [home stringByAppendingPathComponent:@"Library/Audio/Plug-Ins/Components"]];
+        shared = @"/Library/Audio/Plug-Ins/Components";
+        own    = @"Library/Audio/Plug-Ins/Components";
+    } else {
+        return @[];
+    }
+    return @[(base != nil) ? [base stringByAppendingPathComponent:shared] : shared, [home_folder() stringByAppendingPathComponent:own]];
+}
+
+// notes §6 - where a bundle of this name is installed here: the running application, the application folders,
+// the system and user plug-in folders
+static NSArray<NSString *> * installed_copies(NSString * name, bool replaceRunning) {
+    NSMutableArray<NSString *> * found   = [NSMutableArray array];
+    NSString *                   running = [[NSBundle mainBundle] bundlePath];
+
+    if (replaceRunning && (test_root() == nil) && [[name pathExtension] isEqualToString:@"app"] && [[running lastPathComponent] isEqualToString:name]
+        && ![running hasPrefix:@"/Volumes/"]) {   // not one run from a disk image
+        [found addObject:[running stringByResolvingSymlinksInPath]];
     }
 
-    for (NSString * dir in dirs) {
-        NSString * folder = ((base != nil) && [dir hasPrefix:@"/"] && ![dir hasPrefix:home]) ? [base stringByAppendingPathComponent:dir] : dir;
-        NSString * path   = [[folder stringByAppendingPathComponent:name] stringByResolvingSymlinksInPath];
+    for (NSString * folder in folders_for(name)) {
+        NSString * path = [[folder stringByAppendingPathComponent:name] stringByResolvingSymlinksInPath];
 
         if ([[NSFileManager defaultManager] fileExistsAtPath:path] && ![found containsObject:path]) {
             [found addObject:path];
@@ -236,8 +255,18 @@ static NSArray<NSString *> * installed_copies(NSString * name, bool replaceRunni
 }
 
 static bool writable(NSString * path) {
-    return (access([path fileSystemRepresentation], W_OK) == 0) &&
-           (access([[path stringByDeletingLastPathComponent] fileSystemRepresentation], W_OK) == 0);
+    NSString * folder = [path stringByDeletingLastPathComponent];
+    bool       there  = [[NSFileManager defaultManager] fileExistsAtPath:path];
+
+    if (there && (access([path fileSystemRepresentation], W_OK) != 0)) {
+        return false;
+    }
+
+    // A folder not made yet is made in the nearest one that is there
+    while (([folder length] > 1) && ![[NSFileManager defaultManager] fileExistsAtPath:folder]) {
+        folder = [folder stringByDeletingLastPathComponent];
+    }
+    return access([folder fileSystemRepresentation], W_OK) == 0;
 }
 
 // The swap, one bundle at a time: a copy beside it, then two renames, so a failure leaves the old one in place
@@ -251,6 +280,7 @@ static NSString * swap_script(NSArray<NSArray<NSString *> *> * plan, bool admin)
         NSString * fresh = shell_quoted([step[1] stringByAppendingString:@".update-new"]);
         NSString * old   = shell_quoted([step[1] stringByAppendingString:@".update-old"]);
 
+        [script appendFormat:@"mkdir -p %@ || exit 1\n", shell_quoted([step[1] stringByDeletingLastPathComponent])];
         [script appendFormat:@"rm -rf %@ %@ || exit 1\n", fresh, old];
         [script appendFormat:@"/usr/bin/ditto %@ %@ || exit 1\n", from, fresh];
         [script appendFormat:@"/usr/bin/xattr -dr com.apple.quarantine %@ 2>/dev/null\n", fresh];
@@ -258,14 +288,16 @@ static NSString * swap_script(NSArray<NSArray<NSString *> *> * plan, bool admin)
         if (admin) {    // as root, so give it back to the person installing, as their own install would be
             [script appendFormat:@"/usr/sbin/chown -R %u %@\n", (unsigned)getuid(), fresh];
         }
-        [script appendFormat:@"mv %@ %@ || exit 1\n", to, old];
-        [script appendFormat:@"mv %@ %@ || { mv %@ %@; exit 1; }\n", fresh, to, old, to];
+        [script appendFormat:@"[ ! -e %@ ] || mv %@ %@ || exit 1\n", to, to, old];
+        [script appendFormat:@"mv %@ %@ || { [ ! -e %@ ] || mv %@ %@; exit 1; }\n", fresh, to, old, old, to];
         [script appendFormat:@"rm -rf %@\n", old];
         components = components || [step[1] hasSuffix:@".component"];
     }
 
     if (components) {   // as do-plugin does: an Audio Unit host sees a replaced bundle only after a rescan
-        [script appendString:@"/usr/bin/killall -9 AudioComponentRegistrar 2>/dev/null\n"];
+        if (test_root() == nil) {
+            [script appendString:@"/usr/bin/killall -9 AudioComponentRegistrar 2>/dev/null\n"];
+        }
     }
     [script appendString:@"exit 0\n"];
     return script;
@@ -273,6 +305,9 @@ static NSString * swap_script(NSArray<NSArray<NSString *> *> * plan, bool admin)
 
 // notes §6 - a folder this account cannot write (Components after a macOS upgrade): macOS asks for the password
 static NSString * run_as_admin(NSString * script, bool * cancelled) {
+    if (test_root() != nil) {        // a test never asks
+        return @"a test may not ask for a password";
+    }
     NSString * escaped = [[[script stringByReplacingOccurrencesOfString:@"\\" withString:@"\\\\"]
                            stringByReplacingOccurrencesOfString:@"\"" withString:@"\\\""]
                           stringByReplacingOccurrencesOfString:@"\n" withString:@"\\n"];
@@ -293,13 +328,15 @@ static NSString * run_as_admin(NSString * script, bool * cancelled) {
     return failure;
 }
 
-static void install_from(NSString * dmg, NSString * work, bool replaceRunning, tSynthLibInstallDone done) {
+// chosen: the bundles to install, or nil for whatever is installed already
+static void install_from(NSString * dmg, NSString * work, NSArray<NSString *> * chosen, bool replaceRunning, tSynthLibInstallDone done) {
     NSString *                          mount   = [work stringByAppendingPathComponent:@"mount"];
     NSFileManager *                     files   = [NSFileManager defaultManager];
     NSMutableArray<NSArray<NSString *> *> * plan = [NSMutableArray array];
     NSMutableArray<NSString *> *        names   = [NSMutableArray array];
     bool                                admin   = false;
     bool                                relaunch = false;
+    bool                                plugins  = false;
     NSString *                          running = [[[NSBundle mainBundle] bundlePath] stringByResolvingSymlinksInPath];
     char                                message[512];
 
@@ -316,10 +353,22 @@ static void install_from(NSString * dmg, NSString * work, bool replaceRunning, t
         if (![ext isEqualToString:@"app"] && ![ext isEqualToString:@"vst3"] && ![ext isEqualToString:@"component"]) {
             continue;
         }
+        NSArray<NSString *> * targets = installed_copies(name, replaceRunning);
 
-        for (NSString * target in installed_copies(name, replaceRunning)) {
+        if (chosen != nil) {
+            if (![chosen containsObject:name]) {
+                continue;
+            }
+
+            if ([targets count] == 0) {
+                targets = @[[[folders_for(name) firstObject] stringByAppendingPathComponent:name]];
+            }
+        }
+
+        for (NSString * target in targets) {
             [plan addObject:@[[mount stringByAppendingPathComponent:name], target]];
             admin    = admin || !writable(target);
+            plugins  = plugins || ![ext isEqualToString:@"app"];
             relaunch = relaunch || [target isEqualToString:running];
 
             if (![names containsObject:name]) {
@@ -330,7 +379,8 @@ static void install_from(NSString * dmg, NSString * work, bool replaceRunning, t
 
     if ([plan count] == 0) {
         run_tool(@"/usr/bin/hdiutil", @[@"detach", mount, @"-force"]);
-        done(false, false, "Nothing from this release is installed on this Mac, so there was nothing to replace.");
+        done(false, false, (chosen != nil) ? "This release does not hold what was asked for."
+             : "Nothing from this release is installed on this Mac, so there was nothing to replace.");
         return;
     }
     NSString * script  = swap_script(plan, admin);
@@ -359,59 +409,199 @@ static void install_from(NSString * dmg, NSString * work, bool replaceRunning, t
         snprintf(sRelaunchPath, sizeof(sRelaunchPath), "%s", [running fileSystemRepresentation]);
     }
     snprintf(message, sizeof(message), "Installed %s. %s", [[names componentsJoinedByString:@", "] UTF8String],
-             relaunch ? "Relaunch to use the new version." : "Restart any program using it, such as your DAW, to use the new version.");
+             relaunch ? "Relaunch to use the new version." : ((chosen != nil) && !plugins) ? "" : "Restart any program using it, such as your DAW, to use the new version.");
     done(true, relaunch, message);
 }
 
-void synthlib_update_install(const char * repo, const char * dmgUrl, const char * sha256, const char * userAgent, bool replaceRunning,
-                             tSynthLibInstallDone done) {
+static void set_download(NSURLSessionTask * task) {
+    @synchronized ([NSFileManager defaultManager]) {
+        sDownload = task;
+    }
+}
+
+double synthlib_update_progress(void) {
+    @synchronized ([NSFileManager defaultManager]) {
+        return (sDownload != nil) ? [[sDownload progress] fractionCompleted] : -1.0;
+    }
+}
+
+static bool matches(NSString * file, NSString * expected) {
+    char got[65] = "";
+
+    return file_sha256(file, got) && [expected isEqualToString:[NSString stringWithUTF8String:got]];
+}
+
+// keep: a folder for the checked download, or nil
+static void fetch_and_install(const char * repo, const char * dmgUrl, const char * sha256, const char * userAgent, NSString * keep,
+                              NSArray<NSString *> * chosen, bool replaceRunning, tSynthLibInstallDone done) {
     char prefix[200];
 
     snprintf(prefix, sizeof(prefix), "https://github.com/%s/releases/download/", repo);
 
     // Only this repository's own release files, and only with a digest to check them against
-    if ((dmgUrl == NULL) || (strncmp(dmgUrl, prefix, strlen(prefix)) != 0) || (sha256 == NULL) || (strlen(sha256) != 64)) {
+    if ((dmgUrl == NULL) || (strncmp(dmgUrl, prefix, strlen(prefix)) != 0) || (sha256 == NULL) || (strlen(sha256) != 64)
+        || (strspn(sha256, "0123456789abcdefABCDEF") != 64)) {
         done(false, false, "This release has no disk image that can be checked, so it cannot be installed from here.");
         return;
     }
     NSString *            expected = [[NSString stringWithUTF8String:sha256] lowercaseString];
+    NSString *            work     = [NSTemporaryDirectory() stringByAppendingPathComponent:[[NSUUID UUID] UUIDString]];
+    NSString *            kept     = [keep stringByAppendingPathComponent:[expected stringByAppendingPathExtension:@"dmg"]];
+    NSFileManager *       files    = [NSFileManager defaultManager];
     NSMutableURLRequest * request  = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:[NSString stringWithUTF8String:dmgUrl]]
                                                              cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
                                                          timeoutInterval:DOWNLOAD_TIMEOUT_SECONDS];
 
     [request setValue:[NSString stringWithUTF8String:userAgent] forHTTPHeaderField:@"User-Agent"];
+    [files createDirectoryAtPath:work withIntermediateDirectories:YES attributes:nil error:nil];
 
     NSURLSessionDownloadTask * task = [[NSURLSession sharedSession] downloadTaskWithRequest:request
                                                                           completionHandler:^(NSURL * location, NSURLResponse * response, NSError * error) {
         NSInteger  status = [response isKindOfClass:[NSHTTPURLResponse class]] ? [(NSHTTPURLResponse *)response statusCode] : 0;
-        NSString * work   = [NSTemporaryDirectory() stringByAppendingPathComponent:[[NSUUID UUID] UUIDString]];
         NSString * dmg    = [work stringByAppendingPathComponent:@"update.dmg"];
+
+        set_download(nil);
 
         if ((error != nil) || (status != 200) || (location == nil)) {
             char text[256];
 
             snprintf(text, sizeof(text), "The download failed (%s).",
                      (error != nil) ? [[error localizedDescription] UTF8String] : "GitHub did not send the file");
+            [files removeItemAtPath:work error:nil];
             done(false, false, text);
             return;
         }
         // The downloaded file is deleted when this handler returns, so it moves first
-        [[NSFileManager defaultManager] createDirectoryAtPath:work withIntermediateDirectories:YES attributes:nil error:nil];
-        [[NSFileManager defaultManager] moveItemAtPath:[location path] toPath:dmg error:nil];
+        [files moveItemAtPath:[location path] toPath:dmg error:nil];
 
         dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
-            char got[65] = "";
-
-            if (!file_sha256(dmg, got) || ![expected isEqualToString:[NSString stringWithUTF8String:got]]) {
+            if (!matches(dmg, expected)) {
                 done(false, false, "The download does not match the checksum GitHub published for it, so it was not installed.");
             } else {
-                install_from(dmg, work, replaceRunning, done);
+                NSString * from = dmg;
+
+                if ((kept != nil) && [files createDirectoryAtPath:keep withIntermediateDirectories:YES attributes:nil error:nil]
+                    && [files moveItemAtPath:dmg toPath:kept error:nil]) {
+                    from = kept;
+                }
+                install_from(from, work, chosen, replaceRunning, done);
             }
-            [[NSFileManager defaultManager] removeItemAtPath:work error:nil];
+            [files removeItemAtPath:work error:nil];
         });
     }];
 
-    [task resume];
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        if ((kept != nil) && [files fileExistsAtPath:kept]) {
+            if (matches(kept, expected)) {      // checked again: it has been lying in a folder since
+                install_from(kept, work, chosen, replaceRunning, done);
+                [files removeItemAtPath:work error:nil];
+                return;
+            }
+            [files removeItemAtPath:kept error:nil];
+        }
+        set_download(task);
+        [task resume];
+    });
+}
+
+void synthlib_update_install(const char * repo, const char * dmgUrl, const char * sha256, const char * userAgent, bool replaceRunning,
+                             tSynthLibInstallDone done) {
+    fetch_and_install(repo, dmgUrl, sha256, userAgent, nil, nil, replaceRunning, done);
+}
+
+// ---- notes §10: chosen bundles ----------------------------------------------------------------------------------
+
+static NSArray<NSString *> * bundle_names(const char * const * bundles, int count) {
+    NSMutableArray<NSString *> * names = [NSMutableArray array];
+
+    for (int i = 0; i < count; i++) {
+        NSString * name = [NSString stringWithUTF8String:bundles[i]];
+
+        if (([name length] > 0) && [[name lastPathComponent] isEqualToString:name]) {    // a name, never a path
+            [names addObject:name];
+        }
+    }
+    return names;
+}
+
+void synthlib_update_install_bundles(const tSynthLibInstall * what, tSynthLibInstallDone done) {
+    fetch_and_install(what->repo, what->assetUrl, what->sha256, what->userAgent,
+                      (what->keepIn != NULL) ? [NSString stringWithUTF8String:what->keepIn] : nil,
+                      bundle_names(what->bundles, what->count), false, done);
+}
+
+int synthlib_update_installed(const char * bundle, char paths[][SYNTHLIB_INSTALL_PATH], int max) {
+    int count = 0;
+
+    for (NSString * path in installed_copies([NSString stringWithUTF8String:bundle], false)) {
+        if (count < max) {
+            snprintf(paths[count++], SYNTHLIB_INSTALL_PATH, "%s", [path fileSystemRepresentation]);
+        }
+    }
+    return count;
+}
+
+// A free name in the Trash: "TiAlike.vst3", "TiAlike 2.vst3", ...
+static NSString * trash_path(NSString * path) {
+    NSString * trash = [home_folder() stringByAppendingPathComponent:@".Trash"];
+    NSString * name  = [path lastPathComponent];
+    NSString * to    = [trash stringByAppendingPathComponent:name];
+
+    for (int n = 2; [[NSFileManager defaultManager] fileExistsAtPath:to]; n++) {
+        to = [trash stringByAppendingPathComponent:[NSString stringWithFormat:@"%@ %d.%@", [name stringByDeletingPathExtension], n, [name pathExtension]]];
+    }
+    return to;
+}
+
+void synthlib_update_remove_bundles(const char * const * bundles, int count, tSynthLibInstallDone done) {
+    NSArray<NSString *> * names = bundle_names(bundles, count);
+
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        NSFileManager *   files     = [NSFileManager defaultManager];
+        NSMutableString * script    = [NSMutableString string];
+        bool              cancelled = false;
+        int               found     = 0;
+        bool              units     = false;
+        NSString *        failure   = nil;
+
+        for (NSString * name in names) {
+            for (NSString * path in installed_copies(name, false)) {
+                found++;
+                units = units || [name hasSuffix:@".component"];
+
+                if ((test_root() == nil) && [files trashItemAtURL:[NSURL fileURLWithPath:path] resultingItemURL:nil error:nil]) {
+                    continue;
+                }
+                NSString * to = trash_path(path);
+
+                if (test_root() != nil) {
+                    [files createDirectoryAtPath:[to stringByDeletingLastPathComponent] withIntermediateDirectories:YES attributes:nil error:nil];
+                    failure = [files moveItemAtPath:path toPath:to error:nil] ? failure : @"a file could not be moved";
+                } else {
+                    [script appendFormat:@"mv -n %@ %@ || exit 1\n/usr/sbin/chown -R %u %@\n", shell_quoted(path), shell_quoted(to), (unsigned)getuid(), shell_quoted(to)];
+                }
+            }
+        }
+
+        if ([script length] > 0) {
+            failure = run_as_admin([script stringByAppendingString:@"exit 0\n"], &cancelled);
+        }
+
+        if (units && (test_root() == nil)) {
+            run_tool(@"/usr/bin/killall", @[@"-9", @"AudioComponentRegistrar"]);
+        }
+
+        if (cancelled) {
+            done(false, false, "Removing needs an administrator's password here, and none was given.");
+        } else if (failure != nil) {
+            char message[256];
+
+            snprintf(message, sizeof(message), "Not everything could be removed (%s).", [failure UTF8String]);
+            done(false, false, message);
+        } else {
+            done(true, false, (found > 0) ? "Moved to the Trash." : "It was not installed.");
+        }
+    });
 }
 
 void synthlib_update_relaunch(void) {

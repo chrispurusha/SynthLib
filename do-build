@@ -129,7 +129,7 @@ check_library() {
                 "$OUT/libfreetype.a" "$OUT/libglfw3.a" \
                 -framework Cocoa -framework CoreAudio -framework CoreMIDI -framework CoreFoundation \
                 -framework AudioToolbox -framework AudioUnit -framework Metal -framework QuartzCore \
-                -framework IOKit -lobjc -o "$work/all-$arch"
+                -framework IOKit -framework UniformTypeIdentifiers -lobjc -o "$work/all-$arch"
         print "==> check $arch: every object links, nothing unresolved or duplicated"
     done
 }

@@ -42,3 +42,29 @@ packets of up to six bytes with F0 and F7 left out, and is put back together her
 ## 7. Where there is no MIDI
 Windows, Linux and the editor-less builds compile the same file with nothing behind it: no ports, `eHardwareNoMidi`
 from every send, and a claim that always succeeds. So a plug-in needs no stand-in of its own.
+
+## 8. Controllers from the instrument
+`hardware_link_listen_controllers()` passes each controller message on, for an instrument that answers a request, or says
+its knobs moved, that way. Running status is followed. It shares the one input connection with §6.
+
+## 9. Playing the instrument
+A `tHardwarePlayer` sends an instance's notes from the audio thread, each stamped with the time it should sound: the
+block's own time plus its place in the block. The block's time runs on from the last by its length and is drawn to the
+host's clock a twentieth of the way each block, so the jitter of the audio callback does not reach the notes; more than
+30 ms apart (the transport stopped, a new buffer size) it starts again from the clock. The port is looked up on the main
+thread, `hardware_link_play_find()`, for looking is slow and may lock; it stays found when the link
+ends, so that the held keys can still be let go. Keys sent down are remembered, so that
+`hardware_player_quiet()` can let them go.
+
+## 10. The Help texts
+How to set Link up and how to use it in a project are the same for every instrument but for the port and channel, so
+the words are here and each plug-in gives its own line. They must fit the lowest panel, 320 high.
+
+`hardware_link_help_menu()` (2026-12-24) is the Help menu round them: the product's own topics, these two, Check for Updates and About.
+
+## 11. Paused for a transfer (2026-12-24)
+`hardwareStore` reads and writes the instrument's stored sounds and must have it to itself, but Link in the same process may
+already hold the lock. `hardware_link_pause(true)` makes every ordinary claim let go and fail, as if another instance had the
+instrument; the transfer then takes the lock with `hardware_link_claim_paused()`. An instance lets go at its next idle
+tick, a thirtieth of a second later, which is why the transfer waits before it claims. When
+the pause ends Link claims it again and sends its sound afresh.

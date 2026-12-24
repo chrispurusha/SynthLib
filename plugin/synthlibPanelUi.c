@@ -385,6 +385,18 @@ void synthlib_panel_ui_set_param_base(uint32_t base) {
     gBase = (base < SYNTHLIB_PANEL_UI_MAX_PARAMS) ? base : 0;
 }
 
+static bool     gEffect;         // notes §26
+static uint32_t gEngineParam;
+
+void synthlib_panel_ui_set_effect(bool effect, uint32_t engineParam) {
+    gEffect      = effect;
+    gEngineParam = engineParam;
+}
+
+bool synthlib_panel_ui_is_effect(void) {
+    return gEffect;
+}
+
 void synthlib_panel_ui_set_steps(uint32_t paramId, int32_t steps) {
     if (paramId < SYNTHLIB_PANEL_UI_MAX_PARAMS) {
         gSteps[paramId] = steps;
@@ -632,13 +644,17 @@ static int32_t step_of(const tSynthLibControl * c) {
     return (int32_t)((step < 0) ? 0 : ((step > steps) ? steps : step));
 }
 
+static bool no_engine(const tSynthLibControl * c) {
+    return gEffect && (c->paramId == gEngineParam);
+}
+
 // notes §3
 static bool lit_when(tSynthLibLitWhen lit) {
     return (lit.steps == 0) || (lround(value_of(lit.param) * lit.steps) == lit.step);
 }
 
 static bool control_lit(const tPlaced * pc) {
-    return lit_when(pc->section->lit) && lit_when(pc->control->lit)
+    return !no_engine(pc->control) && lit_when(pc->section->lit) && lit_when(pc->control->lit)
            && ((gUi->hooks.lit == NULL) || gUi->hooks.lit(gUser, pc->control->paramId, gValue + gBase));
 }
 
@@ -1035,7 +1051,8 @@ void synthlib_panel_ui_frame(void * user, int pixelWidth, int pixelHeight) {
         return;
     }
     set_rgb_colour((tRgb){0.95, 0.95, 0.97});
-    render_text(mainArea, (tRectangle){{MARGIN_X, TITLE_Y}, {0.0, 18.0}}, gUi->product);
+    snprintf(text, sizeof(text), "%s%s", gUi->product, gEffect ? " FX" : "");
+    render_text(mainArea, (tRectangle){{MARGIN_X, TITLE_Y}, {0.0, 18.0}}, text);
 
     if (gUi->pages != NULL) {
         draw_tabs();
@@ -1363,7 +1380,7 @@ static bool press_gesture(void * user, double x, double y) {
         return false;
     }
 
-    if (gUi->dimmedRefusesEdits && !control_lit(pc)) {
+    if (no_engine(pc->control) || (gUi->dimmedRefusesEdits && !control_lit(pc))) {
         return false;   // notes §3: greyed, it does nothing in this mode
     }
 

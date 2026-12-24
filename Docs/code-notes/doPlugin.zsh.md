@@ -1,6 +1,6 @@
 # tools/doPlugin.zsh
 
-The one build of a plug-in for the Mac. A product's `do-plugin` sets what is its own and sources this file as its last
+The one build of a plug-in, and of its application, for the Mac. A product's `do-plugin` sets what is its own and sources this file as its last
 line.
 
 ## 1. Settings
@@ -35,7 +35,8 @@ source "${SYNTHLIB_DIR:-$HERE/../SynthLib}/tools/doPlugin.zsh"
 | `MORE_AUDIO_UNITS` | | further entries for the same component: `"type|subtype|name|description"` |
 | `LOG_NAME` | the name in lower case | the log's gate file, `/tmp/<LOG_NAME>-log` |
 | `DEFAULT_VERSION`, `VERSION_STRING`, `BUNDLE_VERSION` | | §3 |
-| `FORMATS` | `(vst3 au)` | what no argument builds |
+| `FORMATS` | `(vst3 au)`, and `app` with `APP` | what no argument builds |
+| `APP`, `APP_SOURCES`, `LIBRARIAN` | | §7 |
 | `WARNFLAGS` | `(-Wall -Wextra)` | |
 | `MORE_DEFS`, `MORE_INCLUDES`, `MORE_LIBS`, `ARCHIVES` | | added to the compiler's and the linker's |
 | `PLUGINS`, `select_plugin` | | §6 |
@@ -86,3 +87,9 @@ and never the one in `build/`.
 
 `PLUGINS=(one two)` names them, and `select_plugin <name>` sets every setting that differs, `SOURCES` included. Each name is
 also an argument: `./do-plugin two vst3`.
+
+## 7. The application
+
+`APP=1` gives the product an application, `<name>.app`, from the same objects; with several plug-ins (§6), `APP=<key>` names the
+one that has it. `APP_SOURCES` are compiled for it alone, and `LIBRARIAN` is the `tSynthLibLibrarianDesc` in them; without one
+there is no librarian. It is installed in `/Applications`, with an icon made from the product's `icon/AppIcon-1024.png`.

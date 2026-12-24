@@ -91,12 +91,14 @@ bool preset_panel_key(int glfwKey, unsigned int codepoint);
 
 // What the menus and a front panel do
 int preset_panel_preset(void);
+uint8_t preset_panel_device(void);                                                      // the reader's: the instrument's id as set here, 0 without one
 bool preset_panel_edited(void);
 void * preset_panel_user(void);
 const char * preset_panel_name(void);                                                   // the sound's, as it is now
 void preset_panel_label(char * out, size_t len);                                        // "A012", "" with no preset
 void preset_panel_rest(char * label, size_t labelLen, char * name, size_t nameLen);     // "A012*" and the name; label may be NULL
 void preset_panel_load(int number);
+void preset_panel_play(const uint8_t * single);                                         // a sound from elsewhere, in the presets' form
 void preset_panel_step(int direction);                                                  // in the order the browser lists
 void preset_panel_step_bank(int direction);
 void preset_panel_load_browser(void);

@@ -17,6 +17,7 @@
 // Notes: Docs/code-notes/synthlibLevels.c.md - "// notes §k" refers there.
 
 #include <math.h>
+#include <stdio.h>
 #include <time.h>
 
 #include "synthlibDefs.h"
@@ -36,6 +37,7 @@
 #define SCOPE_COLOUR    {0.40, 0.95, 0.60}
 #define METER_W         (6.0)    // as synthlib_levels_draw()'s
 #define METER_GAP       (2.0)
+#define SCOPE_W         (74.0)
 
 static double seconds_now(void) {
     struct timespec now;
@@ -67,21 +69,69 @@ void sllv_note(tSlLevels * p, int note, bool on) {
     }
 }
 
-void sllv_draw(tSlLevels * p, const char * product, double canvasWidth) {
-    struct timespec now;
+static double title_end(const char * product) {
+    char title[64];
 
-    clock_gettime(CLOCK_MONOTONIC, &now);
-    double          seconds = (double)now.tv_sec + ((double)now.tv_nsec * 1e-9);
+    snprintf(title, sizeof(title), "%s%s", product, synthlib_panel_ui_is_effect() ? " FX" : "");
+    return MARGIN_X + get_text_width(title, 18.0, eNoCache);
+}
+
+static double draw_clip(const char * product, bool clip) {
+    double x = title_end(product) + CLIP_GAP;
+
+    synthlib_panel_ui_fitted_button((tRectangle){{x, TITLE_Y + 8.5 - (PANEL_CLIP_H / 2.0)}, {PANEL_CLIP_W, PANEL_CLIP_H}}, "CLIP",
+                                    clip ? (tRgb)CLIP_COLOUR : synthlib_button_off_colour((tRgb)CLIP_COLOUR),
+                                    clip ? (tRgb)RGB_BLACK : (tRgb)RGB_PANEL_OFF_TEXT);
+    return x + PANEL_CLIP_W;
+}
+
+void sllv_draw(tSlLevels * p, const char * product, double canvasWidth) {
+    double seconds = seconds_now();
 
     if (atomic_exchange(&p->clipped, false)) {
         p->clipUntil = seconds + CLIP_HOLD_S;
     }
-    bool            clip    = (seconds < p->clipUntil);
 
-    synthlib_panel_ui_fitted_button((tRectangle){{MARGIN_X + get_text_width(product, 18.0, eNoCache) + CLIP_GAP, TITLE_Y + 8.5 - (PANEL_CLIP_H / 2.0)}, {PANEL_CLIP_W, PANEL_CLIP_H}}, "CLIP",
-                                    clip ? (tRgb)CLIP_COLOUR : synthlib_button_off_colour((tRgb)CLIP_COLOUR),
-                                    clip ? (tRgb)RGB_BLACK : (tRgb)RGB_PANEL_OFF_TEXT);
+    if (synthlib_panel_ui_is_effect()) {   // notes §6
+        return;
+    }
+    (void)draw_clip(product, seconds < p->clipUntil);
     synthlib_levels_draw((tRectangle){{canvasWidth - MARGIN_X - LEVELS_W, LEVELS_Y}, {LEVELS_W, LEVELS_H}}, &p->levels, (tRgb)SCOPE_COLOUR);
+}
+
+static double draw_meter(tSynthLibMeter * meter, float peak, double x, double seconds) {
+    synthlib_meter_update(meter, peak, seconds);
+    synthlib_meter_draw((tRectangle){{x, LEVELS_Y}, {METER_W, LEVELS_H}}, meter);
+    return x + METER_W + METER_GAP;
+}
+
+double sllv_draw_taps(const tSynthLibTap * voices, const tSynthLibTap * output, bool clip, const char * product, double canvasWidth) {
+    static tSynthLibMeter meterVoices, meterLeft, meterRight;
+    double                seconds = seconds_now();
+    double                x       = canvasWidth - MARGIN_X - LEVELS_W;
+    bool                  apart   = (voices != output);
+    float                 l, r;
+
+    if (synthlib_panel_ui_is_effect()) {
+        return title_end(product);
+    }
+    double                end     = draw_clip(product, clip);
+
+    if ((voices == NULL) || (output == NULL)) {
+        return end;
+    }
+    x += apart ? 0.0 : (METER_W + (2.0 * METER_GAP));
+    synthlib_scope_draw((tRectangle){{x, LEVELS_Y}, {SCOPE_W, LEVELS_H}}, voices, (tRgb)SCOPE_COLOUR);
+    x += SCOPE_W + (2.0 * METER_GAP);
+
+    if (apart) {
+        synthlib_tap_take_peaks((tSynthLibTap *)voices, &l, &r);
+        x = draw_meter(&meterVoices, fmaxf(l, r), x, seconds) + METER_GAP;
+    }
+    synthlib_tap_take_peaks((tSynthLibTap *)output, &l, &r);
+    x  = draw_meter(&meterLeft, l, x, seconds);
+    (void)draw_meter(&meterRight, r, x, seconds);
+    return end;
 }
 
 void sllv_pair_draw(tSynthLibLevels * levels, tRectangle area) {

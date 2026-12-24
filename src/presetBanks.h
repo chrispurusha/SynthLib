@@ -74,6 +74,7 @@ const char * preset_banks_name(const tPresetBanks * pb, int number);
 bool preset_banks_copy(const tPresetBanks * pb, int number, uint8_t * out);                      // any thread; false: none, or being written
 int preset_banks_extra(const tPresetBanks * pb, int number);                                     // notes §9: any thread; 1 unless stored with more
 bool preset_banks_store(tPresetBanks * pb, int number, const uint8_t * single);
+bool preset_banks_store_run(tPresetBanks * pb, int number, const uint8_t * singles, int count);  // from number on, adding the banks it needs; written once
 bool preset_banks_store_extra(tPresetBanks * pb, int number, const uint8_t * single, int extra); // notes §9
 bool preset_banks_store_all(tPresetBanks * pb, const uint8_t * singles, int count);              // count sounds from the first
 bool preset_banks_move(tPresetBanks * pb, int bank, int to);                                     // notes §3

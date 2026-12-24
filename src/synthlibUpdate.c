@@ -31,9 +31,9 @@
 #include "prefs.h"
 
 #define WEEK_SECONDS      (7L * 24L * 60L * 60L)
-#define KEY_WEEKLY        "updateCheckWeekly"   // notes §4: 1 checks once a week, 0 never
-#define KEY_LAST_CHECK    "updateCheckLast"     // seconds since 1970 of the last answer
-#define TEST_NAME         "synthlib-update-test"   // notes §8: present, every product acts as an old release
+#define KEY_WEEKLY        "updateCheckWeekly"    // notes §4: 1 checks once a week, 0 never
+#define KEY_LAST_CHECK    "updateCheckLast"      // seconds since 1970 of the last answer
+#define TEST_NAME         "synthlib-update-test" // notes §8: present, every product acts as an old release
 #define TEST_VERSION      "V0.0.1"
 
 typedef enum {
@@ -42,13 +42,7 @@ typedef enum {
     eCheckAnswered,
 } tCheckState;
 
-// notes §2 - a release version: V1.2.3 or V1.2.3-beta.4 (the V optional); beta 0 is a final release
-typedef struct {
-    int major;
-    int minor;
-    int patch;
-    int beta;
-} tVersion;
+typedef tSynthLibVersion tVersion;
 
 static pthread_mutex_t sLock = PTHREAD_MUTEX_INITIALIZER;
 static bool            sNamed;
@@ -74,7 +68,7 @@ static bool            sInstallOk;
 static bool            sInstallRelaunch;
 static char            sInstallMessage[512];
 
-static bool parse_version(const char * text, tVersion * v) {
+bool synthlib_version_parse(const char * text, tVersion * v) {
     int consumed = 0;
 
     memset(v, 0, sizeof(*v));
@@ -134,7 +128,7 @@ static void format_date(long seconds, char * out, size_t size) {
     }
 }
 
-static int compare_versions(const tVersion * a, const tVersion * b) {
+int synthlib_version_compare(const tVersion * a, const tVersion * b) {
     if (a->major != b->major) {
         return (a->major < b->major) ? -1 : 1;
     }
@@ -214,13 +208,13 @@ static void releases_done(const tSynthLibRelease * releases, int count, const ch
     int      bestIndex   = -1;
 
     pthread_mutex_lock(&sLock);
-    haveCurrent = parse_version(sVersion, &current);
+    haveCurrent = synthlib_version_parse(sVersion, &current);
     takeBetas   = haveCurrent ? (current.beta > 0) : (strstr(sVersion, "-beta.") != NULL);   // a development build from a beta tag too
 
     for (int i = 0; i < count; i++) {
         tVersion v = {0};
 
-        if (releases[i].draft || !parse_version(releases[i].tag, &v)) {
+        if (releases[i].draft || !synthlib_version_parse(releases[i].tag, &v)) {
             continue;
         }
 
@@ -228,7 +222,7 @@ static void releases_done(const tSynthLibRelease * releases, int count, const ch
             continue;
         }
 
-        if ((bestIndex < 0) || (compare_versions(&v, &best) > 0)) {
+        if ((bestIndex < 0) || (synthlib_version_compare(&v, &best) > 0)) {
             best      = v;
             bestIndex = i;
         }
@@ -360,9 +354,9 @@ static void restart_weekly(bool confirmed) {
 static void show_answer(void) {
     static char message[512];
     tVersion    current      = {0};
-    bool        haveCurrent  = sRelease && parse_version(sVersion, &current);  // notes §2: a development build has no version to compare
+    bool        haveCurrent  = sRelease && synthlib_version_parse(sVersion, &current);  // notes §2: a development build has no version to compare
     tVersion    newest       = {0};
-    bool        newer        = sFound && parse_version(sNewest, &newest) && haveCurrent && (compare_versions(&newest, &current) > 0);
+    bool        newer        = sFound && synthlib_version_parse(sNewest, &newest) && haveCurrent && (synthlib_version_compare(&newest, &current) > 0);
     char        released[48] = "";
     char        built[32]    = "";
 
@@ -451,7 +445,7 @@ void synthlib_update_tick(const char * appName, const char * repo, const char * 
 #else
         snprintf(sTestFile, sizeof(sTestFile), "/tmp/" TEST_NAME);
 #endif
-        FILE * test = fopen(sTestFile, "r");
+        FILE *       test = fopen(sTestFile, "r");
 
         if (test != NULL) {
             char root[512] = "";
@@ -466,7 +460,7 @@ void synthlib_update_tick(const char * appName, const char * repo, const char * 
             synthlib_update_set_test_root(root);
             start_check(false);
         }
-        long last = atol(prefs_get_string_from(sApp, KEY_LAST_CHECK, "0"));
+        long         last = atol(prefs_get_string_from(sApp, KEY_LAST_CHECK, "0"));
 
         if (!sTestMode && sRelease && weekly_enabled() && ((long)time(NULL) - last >= WEEK_SECONDS)) {
             start_check(false);

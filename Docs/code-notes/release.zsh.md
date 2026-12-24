@@ -56,3 +56,8 @@ host scans is a second bundle with the same name and ids, and the host may load 
 
 `fill_app <app>`, if the product defines it, adds files to the application before the signature seals them. `$VST3_DIR` and
 `$AU_DIR` send the two plug-in formats to folders of their own.
+
+## 5. Applications
+
+`release_mac_plugins` also takes the application of each product that has one, to the top of the disk image beside a link to
+`/Applications`.

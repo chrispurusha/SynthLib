@@ -209,13 +209,15 @@ typedef struct {
     void (*hold)(void * user, uint32_t id, const int32_t * group, bool down);                // a Product button going down and coming up
     // notes §13: a display of characters in two lines, the product's own; true where it shows every control's value itself
     bool (*screen)(void * user, const double * values, tSynthLibFrontScreen * out);
-    bool knobFigures;                                                                        // 0 to 10 round each knob, but one whose a is 1; its text is its name, not drawn
+    bool     knobFigures;                                                                    // 0 to 10 round each knob, but one whose a is 1; its text is its name, not drawn
     // notes §14: touched: the parameter turned last while it is news, else SYNTHLIB_FRONT_NONE; part: the knob's id
     void (*segments)(void * user, uint32_t touched, uint32_t part, const double * values, tSynthLibFrontSegments * out);
-    bool ovalButtons;
-    bool metalButtons;                                                                       // notes §15: each its own w by h, in its fill
-    bool valueTags;                                                                          // notes §15: the control turned shows its value beside it
-    bool dishButtons;                                                                        // square keycaps, dished; second: on the cap; text: its name, not drawn
+    bool     ovalButtons;
+    bool     metalButtons;                                                                   // notes §15: each its own w by h, in its fill
+    bool     valueTags;                                                                      // notes §15: the control turned shows its value beside it
+    uint32_t knobLines;                                                                      // notes §16: a Pointer knob's lines round it, in place of its dots; 0 for dots
+    bool     dishButtons;                                                                    // square keycaps, dished; second: on the cap; text: its name, not drawn
+    bool     capButtons;                                                                     // notes §17: rubber keys, each its own w by h; second: on the cap, which lights with it; text: beneath
 } tSynthLibFrontPanel;
 
 // notes §6: who holds the parameters - the tabbed panel of a plug-in, or an editor
@@ -228,6 +230,7 @@ typedef struct {
     void (*edit)(void * user, uint32_t paramId, double normalized);
     bool (*grab)(void * user, const tSynthLibFrontGrab * what);           // the start of a drag on a knob; true when taken
     void (*undo)(bool redo);
+    const char * host;                                                    // what a control may be missing from; NULL "plug-in"
 } tSynthLibFrontSource;
 
 // For a product's hooks

@@ -36,3 +36,7 @@ added after the instrument's stay. While it reads, a box shows the count.
 ## 6. The menus
 Each opens from a `tMenuBarItem`. Add Banks and the Banks flyout appear only where a store can grow, Read from Hardware only with a
 reader. Sort is shared with every plug-in; Category is offered only where there are categories.
+
+## 7. A sound from elsewhere
+`preset_panel_play()` loads one that is neither a file's nor a preset's, for the stand-alone application's librarian. A plug-in
+that reads files itself is given one, written for it and removed.

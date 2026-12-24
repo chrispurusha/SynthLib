@@ -92,10 +92,15 @@ const char * hardware_link_port(void);                      // the chosen one, o
 int hardware_link_port_count(void);
 bool hardware_link_port_name(int index, char * out, size_t len);
 int hardware_link_port_index(void);                         // the output in use now, -1 when it is not there
+int hardware_link_input_index(void);                        // and the input it answers on
 
 // notes §2: one instance on the machine has the instrument; *lock is -1 when it holds nothing
 bool hardware_link_claim(int * lock);
 void hardware_link_release(int * lock);
+// notes §11: while paused every claim but claim_paused's fails and lets go of what it held, so a transfer of stored sounds
+// has the instrument to itself. Main thread
+void hardware_link_pause(bool paused);
+bool hardware_link_claim_paused(int * lock);
 
 // Any thread
 tHardwareResult hardware_link_send(const uint8_t * data, uint32_t length);
@@ -138,6 +143,22 @@ int hardware_link_identified(void);                         // the id once it ha
 // notes §6: every whole message from the instrument, on the MIDI thread; NULL stops
 tHardwareResult hardware_link_listen(void ( *message )(const uint8_t * m, size_t length));
 double hardware_link_heard(void);                           // when the last came, 0 none since the last start
+
+// notes §8: every controller from the instrument, on the MIDI thread; NULL stops
+tHardwareResult hardware_link_listen_controllers(void ( *controller )(uint8_t channel, uint8_t number, uint8_t value));
+
+// notes §9: notes to the instrument, at their place in the block. One an instance, all zero to begin with
+typedef struct {
+    double   at;                          // when this block sounds, host seconds
+    double   length;
+    uint32_t held[4];                     // the keys down
+    uint8_t  channel;                     // they were sent on
+} tHardwarePlayer;
+
+void hardware_link_play_find(void);                                                         // main thread, now and then: the port may come and go
+void hardware_player_block(tHardwarePlayer * p, uint32_t frames, double rate);              // audio thread, before the block's messages
+void hardware_player_send(tHardwarePlayer * p, const uint8_t m[3], double secondsIn);       // audio thread: note on, off, controller or bend
+void hardware_player_quiet(tHardwarePlayer * p);                                            // any thread, with no block running: lets every key go
 
 #ifdef __cplusplus
 }

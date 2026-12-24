@@ -21,14 +21,16 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "alertDialog.h"
 #include "contextMenu.h"
 #include "hardwareLinkMenu.h"
 #include "prefs.h"
 
-#define MAX_PORTS        (64)
-#define NAME_LENGTH      (256)
-#define ITEM             (tRgb)RGB_GREY_3
-#define ITEM_DISABLED    (tRgb)RGB_GREY_5
+#define MAX_PORTS         (64)
+#define MAX_HELP_ITEMS    (16)
+#define NAME_LENGTH       (256)
+#define ITEM              (tRgb)RGB_GREY_3
+#define ITEM_DISABLED     (tRgb)RGB_GREY_5
 
 static const char * gPrefKey;
 static const char * gDefaultLabel;
@@ -86,4 +88,73 @@ tMenuItem * hardware_link_port_items(void) {
 
 void hardware_link_port_menu(tCoord anchor) {
     open_context_menu(anchor, hardware_link_port_items(), 0, 0.0);
+}
+
+// ---- Help - notes §10 -----------------------------------------------------------------------------------------
+
+static char gHelp[2400];
+
+const char * hardware_link_help_setup(const char * instrument, const char * setup) {
+    snprintf(gHelp, sizeof(gHelp),
+             "Link makes this plug-in the editor of a real %s: it gets the sound when a project opens, with or without this "
+             "window, and every change after that. (On a Mac.)\n\n"
+             "1. %s\n"
+             "2. Turn on Link, in HARDWARE on the GLOBAL page. The sound goes at once, in place of the one being edited on the "
+             "instrument: if you want that one, store it there first.\n"
+             "3. Engine: On, the plug-in plays too. Off, only the instrument does.\n\n"
+             "Only the sound being edited is replaced. Link never writes to the instrument's stored sounds.\n\n"
+             "Amber on Link: NO PORT, the instrument is off or not connected; NO REPLY, it does not answer; BUSY, another copy "
+             "of the plug-in has it. Link keeps trying, and sends the sound when it can.",
+             instrument, setup);
+    return gHelp;
+}
+
+const char * hardware_link_help_project(const char * instrument, const char * playing) {
+    snprintf(gHelp, sizeof(gHelp),
+             "Notes: either turn on Notes, in HARDWARE, and the plug-in's own track plays the %s, with bend and pedals; "
+             "or leave it off and use a MIDI track that plays to its port and channel. Not both, or each note sounds twice.%s%s\n\n"
+             "Sound: the instrument is heard through your audio interface. Bring it in on an audio track. The plug-in's FX version can go "
+             "on that track, in place of this one: the sound passes through it unchanged, and a MIDI track plays the instrument.\n\n"
+             "Export: an offline export runs without the instrument. Record it to an audio track first, or export in real "
+             "time.\n\n"
+             "Opening a project: the instrument may be switched on before or after. It gets the project's sound as soon as it "
+             "is there.\n\n"
+             "Several tracks: one copy of the plug-in has the instrument at a time. For a second part, record the first, turn "
+             "its Link off and turn on the other's.",
+             instrument, (playing != NULL) ? " " : "", (playing != NULL) ? playing : "");
+    return gHelp;
+}
+
+static const tHardwareLinkHelp * gHelpMenu;
+
+static void action_setup(int index) {
+    (void)index;
+    show_alert("Using the Hardware", hardware_link_help_setup(gHelpMenu->instrument, gHelpMenu->setup));
+}
+
+static void action_project(int index) {
+    (void)index;
+    show_alert("Hardware in a Project", hardware_link_help_project(gHelpMenu->instrument, NULL));
+}
+
+void hardware_link_help_menu(tCoord anchor, const tHardwareLinkHelp * help) {
+    static tMenuItem items[MAX_HELP_ITEMS];
+    const tMenuItem  own[]    = {
+        {"Using the Hardware...",    ITEM,            action_setup,      0, NULL, 0, 0.0, NULL},
+        {"Hardware in a Project...", ITEM,            action_project,    0, NULL, 0, 0.0, NULL},
+        {"Check for Updates...",     ITEM,            help->showUpdates, 0, NULL, 0, 0.0, NULL},
+        {help->about,                ITEM,            help->showAbout,   0, NULL, 0, 0.0, NULL},
+        {NULL,                       (tRgb)RGB_BLACK, NULL,              0, NULL, 0, 0.0, NULL},
+    };
+    const int        ownCount = (int)(sizeof(own) / sizeof(own[0]));
+    int              count    = 0;
+
+    gHelpMenu = help;
+
+    for (int i = 0; (help->topics[i].label != NULL) && (count < (MAX_HELP_ITEMS - ownCount)); i++) {
+        items[count++] = help->topics[i];
+    }
+
+    memcpy(&items[count], own, sizeof(own));
+    open_context_menu(anchor, items, 0, 0.0);
 }

@@ -176,6 +176,8 @@ void synthlib_panel_ui_set_default(uint32_t paramId, double normalized);        
 void synthlib_panel_ui_set_steps(uint32_t paramId, int32_t steps);                      // over the control's own, from a parameter table
 void synthlib_panel_ui_set_sections(const tSynthLibSection * sections, uint32_t count); // notes §9: a page of a product's own tabs
 void synthlib_panel_ui_set_unity(uint32_t paramId, int32_t step, int32_t steps);        // notes §12: marked gold there, and its default
+void synthlib_panel_ui_set_effect(bool effect, uint32_t engineParam);                   // notes §26: every frame; "FX" in the title, that control greyed
+bool synthlib_panel_ui_is_effect(void);
 uint32_t synthlib_panel_ui_page(void);                                                  // notes §9: the page shown
 // notes §25: an instrument's COMPARE. Keep the edited sound, load the stored one, then the edits back; false when none is kept
 void synthlib_panel_ui_compare_keep(void * user);

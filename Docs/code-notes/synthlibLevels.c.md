@@ -32,3 +32,10 @@ reading and fall as the main ones. A drum machine keeps a tap per voice, written
 output pair after the Headroom (only when the host gives the plug-in that output), and draw each pair under the
 voice's MAIN/OWN button on GLOBAL through SynthLib's `drawBeside` hook (`synthlibPanelUi.md` §17). A voice on MAIN
 sends nothing to its own output, so its meters stay dark.
+
+## 6. Two taps (2026-12-24)
+`sllv_draw_taps()` is the same lamp, scope and meters for a plug-in that taps its voices before its effects as well: the scope and
+first meter show the voices, the pair the output. With one tap given twice there is no first meter. The seven Alikes with a
+real instrument each had a copy. In a plug-in's effect variant (`synthlib_panel_ui_is_effect()`) neither draws: the engine they show is not
+playing.
+It returns where the title and lamp end, for a preset bar that must start after them.

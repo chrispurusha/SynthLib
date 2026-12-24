@@ -31,6 +31,7 @@
 #include "contextMenu.h"
 #include "fileBrowser.h"
 #include "geometry.h"
+#include "soundFiles.h"
 #include "synthlibDefs.h"
 #include "synthlibGlobals.h"
 #include "synthlibNameField.h"
@@ -354,6 +355,41 @@ void preset_panel_load(int number) {
         gHost->load(gUser, preset_banks_single(gBanks, number), "", 0, number);
     }
     gPreset = number;
+    gEdited = false;
+    preset_panel_set_file("", 0);
+}
+
+uint8_t preset_panel_device(void) {
+    return ((gDesc != NULL) && (gDesc->reader != NULL)) ? gDesc->reader->device() : 0;
+}
+
+// notes §7
+void preset_panel_play(const uint8_t * single) {
+    char         path[1024], name[128];
+    const char * folder = getenv("TMPDIR");
+
+    if (gUser == NULL) {
+        return;
+    }
+
+    if (gHost->load != NULL) {
+        gHost->load(gUser, single, "", 0, 0);
+    } else {
+        gStore->name(single, name);
+
+        for (char * c = name; *c != '\0'; c++) {
+            *c = (*c == '/') ? '-' : *c;
+        }
+
+        snprintf(path, sizeof(path), "%s/%s.syx", (folder != NULL) ? folder : "/tmp", name);
+
+        if (!sound_file_write(path, single, gStore->singleLength)) {
+            return;
+        }
+        gHost->loadFile(gUser, path);
+        (void)remove(path);
+    }
+    gPreset = 0;
     gEdited = false;
     preset_panel_set_file("", 0);
 }

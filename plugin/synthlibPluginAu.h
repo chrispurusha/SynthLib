@@ -21,6 +21,7 @@
 #ifndef __SYNTHLIB_PLUGIN_AU_H__
 #define __SYNTHLIB_PLUGIN_AU_H__
 
+#include <AudioToolbox/AudioToolbox.h>
 #include <CoreFoundation/CoreFoundation.h>
 
 #include "synthlibPlugin.h"
@@ -40,6 +41,9 @@ typedef struct {
 } tSynthLibAuHandle;
 
 #define kSynthLibAuProperty_Instance    (64100)
+
+// The factory a bundle's plist names, and a stand-alone application registers
+AudioComponentPlugInInterface * SynthLibAUFactory(const AudioComponentDescription * inDesc);
 
 #ifdef __cplusplus
 }

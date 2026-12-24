@@ -4,7 +4,7 @@
 #
 #   release_begin <Name> "$@"            the version from the arguments, and the staging folder $RELEASE_DIR
 #   release_mac_app <Name>               the Xcode project's universal Release build, checked and signed
-#   release_mac_plugins <folder>...      ./do-plugin, each bundle checked
+#   release_mac_plugins <folder>...      ./do-plugin, each bundle checked, and the application of one that has it
 #   release_windows_exe <x64|arm64> <file>    a program tools/do-windows built, checked, into that folder
 #   release_linux_app <folder> <file>...      tools/do-linux-app, both architectures
 #   release_linux_plugins <folder>...    tools/do-linux-plugin, both architectures in each bundle
@@ -127,7 +127,7 @@ release_mac_app() {
     ln -s /Applications "$RELEASE_DIR/Applications"
 }
 
-release_mac_plugins() {    # BUNDLES lists what was built. $VST3_DIR and $AU_DIR, if set, put them elsewhere
+release_mac_plugins() {    # BUNDLES lists what was built, applications too. $VST3_DIR and $AU_DIR, if set, put them elsewhere
     local folder prefix out b
     BUNDLES=()
 
@@ -138,10 +138,15 @@ release_mac_plugins() {    # BUNDLES lists what was built. $VST3_DIR and $AU_DIR
         # --no-install: a release must not disturb what is installed for testing
         release_build env "${prefix}_VERSION=$VERSION_CLEAN" "${prefix}_PLUGIN_OUT_DIR=$out" SYNTHLIB_RELEASE_BUILD=1 \
             $folder/do-plugin --no-install all
-        for b in "$out"/*.vst3(N) "$out"/*.component(N); do
+        for b in "$out"/*.vst3(N) "$out"/*.component(N) "$out"/*.app(N); do
             release_check_bundle "$b"
             BUNDLES+=("${b:t}")
-            if [[ $b == *.vst3 ]]; then cp -R "$b" "${VST3_DIR:-$RELEASE_DIR}/"; else cp -R "$b" "${AU_DIR:-$RELEASE_DIR}/"; fi
+            case $b in
+                *.vst3)      cp -R "$b" "${VST3_DIR:-$RELEASE_DIR}/" ;;
+                *.component) cp -R "$b" "${AU_DIR:-$RELEASE_DIR}/" ;;
+                *)           cp -R "$b" "$RELEASE_DIR/"
+                             [[ -L $RELEASE_DIR/Applications ]] || ln -s /Applications "$RELEASE_DIR/Applications" ;;
+            esac
         done
         [[ -n $(print "$out"/*.vst3(N)) && -n $(print "$out"/*.component(N)) ]] \
             || release_error "${folder:t} did not build both formats, and a release ships both"

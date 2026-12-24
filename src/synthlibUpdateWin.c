@@ -531,7 +531,7 @@ static DWORD WINAPI fetch_thread(LPVOID arg) {
         job->done(NULL, 0, text);
     } else if (status != 200) {
         snprintf(text, sizeof(text), "GitHub answered %d.", status);
-        job->done(NULL, 0, text);
+        job->done(NULL, 0, ((status == 403) || (status == 429)) ? "GitHub allows only so many checks an hour, and they are used up. Try again later." : text);
     } else {
         tJson j  = {body, body + length};
         bool  ok = json_take(&j, '[');

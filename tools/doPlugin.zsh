@@ -1,12 +1,12 @@
-# The body of every product's do-plugin: the VST3 and the Audio Unit, universal, ad-hoc signed and installed. A do-plugin
+# The body of every product's do-plugin: the VST3, the Audio Unit and the stand-alone application, universal, ad-hoc signed and installed. A do-plugin
 # sets what is its own and sources this; Docs/code-notes/doPlugin.zsh.md lists the settings.
 #
-#   ./do-plugin            both formats, and installs them
-#   ./do-plugin vst3       one format; also au
+#   ./do-plugin            every format the product has, and installs them
+#   ./do-plugin vst3       one format; also au, and app
 #   ./do-plugin --no-install
 #
 # Environment, P being the product's PREFIX: P_VERSION, P_NO_INSTALL=1, P_NO_WERROR=1, P_PLUGIN_OUT_DIR, P_VST3_INSTALL,
-# P_AU_INSTALL; and for all of them VST3_SDK, SYNTHLIB_DIR, G2AM_DIR, SYNTHLIB_RELEASE_BUILD=1.
+# P_AU_INSTALL, P_APP_INSTALL; and for all of them VST3_SDK, SYNTHLIB_DIR, G2AM_DIR, SYNTHLIB_RELEASE_BUILD=1.
 
 SL="${SYNTHLIB_DIR:-${${(%):-%x}:A:h:h}}"
 SL="${SL:A}"
@@ -62,20 +62,27 @@ for arg in "$@"; do
     case "$arg" in
         vst3|VST3)       WANTED+=(vst3) ;;
         au|AU|audiounit) WANTED+=(au) ;;
-        all)             WANTED=(vst3 au) ;;
+        app|App)         WANTED+=(app) ;;
+        all)             WANTED=(vst3 au ${APP:+app}) ;;
         --no-install)    INSTALL=0 ;;
         *)
             if (( ${PLUGINS[(I)$arg]} )); then
                 CHOSEN+=("$arg")
                 continue
             fi
-            print -u2 "usage: ${ZSH_ARGZERO:t} [vst3|au|all] ${PLUGINS:+[${(j:|:)PLUGINS}] }[--no-install]"
+            print -u2 "usage: ${ZSH_ARGZERO:t} [vst3|au|app|all] ${PLUGINS:+[${(j:|:)PLUGINS}] }[--no-install]"
             exit 2
             ;;
     esac
 done
 (( ${#WANTED} )) && FORMATS=($WANTED)
-(( ${#FORMATS} )) || FORMATS=(vst3 au)
+(( ${#FORMATS} )) || FORMATS=(vst3 au ${APP:+app})    # notes §7: APP=1 in the do-plugin of a product that has one
+
+if (( ${FORMATS[(I)app]} )) && [[ -z $APP ]]; then
+    print "$PLUGIN_NAME has no stand-alone application."
+    FORMATS=(${FORMATS:#app})
+    (( ${#FORMATS} )) || exit 0
+fi
 
 OUT_DIR=$(own PLUGIN_OUT_DIR)
 if [[ -n $OUT_DIR && $OUT_DIR != $HERE/build ]] && (( INSTALL )); then    # notes §5
@@ -85,6 +92,7 @@ fi
 OUT_DIR="${OUT_DIR:-$HERE/build}"
 VST3_INSTALL_DIR=${$(own VST3_INSTALL):-/Library/Audio/Plug-Ins/VST3}
 AU_INSTALL_DIR=${$(own AU_INSTALL):-/Library/Audio/Plug-Ins/Components}
+APP_INSTALL_DIR=${$(own APP_INSTALL):-/Applications}
 
 if (( ${FORMATS[(I)vst3]} )) && [[ ! -d "$SDK/pluginterfaces" ]]; then
     print -u2 "error: VST3 SDK not found at $SDK"
@@ -176,7 +184,7 @@ install_bundle() {    # <bundle> <folder> <the per-user folder>
     INSTALLED+=("$2/$name")
 }
 
-plist() {    # <bundle id> <the rest of the dictionary>
+plist() {    # <bundle id> <the rest of the dictionary> [package type]
     cat <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -185,7 +193,7 @@ plist() {    # <bundle id> <the rest of the dictionary>
     <key>CFBundleExecutable</key><string>$PLUGIN_NAME</string>
     <key>CFBundleIdentifier</key><string>$1</string>
     <key>CFBundleName</key><string>$PLUGIN_NAME</string>
-    <key>CFBundlePackageType</key><string>BNDL</string>
+    <key>CFBundlePackageType</key><string>${3:-BNDL}</string>
     <key>CFBundleSignature</key><string>????</string>
     <key>CFBundleShortVersionString</key><string>$BUNDLE_VERSION</string>
     <key>CFBundleVersion</key><string>$BUNDLE_VERSION</string>
@@ -252,6 +260,53 @@ build_au() {
     return 0
 }
 
+app_icon() {    # <1024-pixel png> <.icns>
+    local set="$OBJDIR/$PLUGIN_NAME.iconset" size
+
+    mkdir -p "$set"
+    for size in 16 32 128 256 512; do
+        sips -z $size $size "$1" --out "$set/icon_${size}x${size}.png" >/dev/null
+        sips -z $((size * 2)) $((size * 2)) "$1" --out "$set/icon_${size}x${size}@2x.png" >/dev/null
+    done
+    iconutil -c icns "$set" -o "$2"
+}
+
+build_app() {    # notes §7
+    local out="$OUT_DIR/$PLUGIN_NAME.app" main="$OBJDIR/$PLUGIN_NAME-main" src own=() given=NULL
+
+    print "==> Application"
+    for src in $APP_SOURCES; do
+        own+=("$OBJDIR/$PLUGIN_NAME-app-${${src:t}%.*}.o")
+        compile "$src" "$own[-1]"
+    done
+    print "#include \"synthlibPluginApp.h\"" > "$main.c"
+    if [[ -n $LIBRARIAN ]]; then
+        print "extern const tSynthLibLibrarianDesc $LIBRARIAN;" >> "$main.c"
+        given="&$LIBRARIAN"
+    fi
+    print "int main(void) { return synthlib_app_main($given); }" >> "$main.c"
+    compile "$main.c" "$main.o"
+
+    rm -rf "$out"
+    mkdir -p "$out/Contents/MacOS" "$out/Contents/Resources"
+    clang++ $ARCHS $MIN -Wl,-dead_strip -Wl,-S $OBJECTS $own "$main.o" $LIBS $AU_LIBS -framework UniformTypeIdentifiers -o "$out/Contents/MacOS/$PLUGIN_NAME"
+    [[ -f $HERE/icon/AppIcon-1024.png ]] && app_icon "$HERE/icon/AppIcon-1024.png" "$out/Contents/Resources/AppIcon.icns"
+    plist "$BUNDLE_ID.app" "    <key>CFBundleIconFile</key><string>AppIcon</string>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>NSPrincipalClass</key><string>NSApplication</string>
+    <key>LSApplicationCategoryType</key><string>public.app-category.music</string>
+" APPL > "$out/Contents/Info.plist"
+    (( $+functions[fill_bundle] )) && fill_bundle "$out"
+    codesign --force --options runtime --sign - "$out" 2>/dev/null || print -u2 "warning: ad-hoc signing failed for $out"
+    BUILT+=("$out")
+
+    if (( INSTALL )) && pgrep -xq "$PLUGIN_NAME"; then
+        print -u2 "warning: $PLUGIN_NAME is running - quit it and run ${ZSH_ARGZERO:t} app again to install the new one"
+        return 0
+    fi
+    install_bundle "$out" "$APP_INSTALL_DIR" "$HOME/Applications"
+}
+
 BUILT=()
 INSTALLED=()
 mkdir -p "$OUT_DIR"
@@ -260,7 +315,9 @@ mkdir -p "$OUT_DIR"
 for plugin in $CHOSEN; do    # notes §6
     (( $+functions[select_plugin] )) && select_plugin "$plugin"
     compile_sources
-    for format in $FORMATS; do build_$format; done
+    for format in $FORMATS; do
+        [[ $format == app && $APP != (1|$plugin) ]] || build_$format
+    done
 done
 
 print ""
@@ -270,7 +327,7 @@ for bundle in $BUILT; do
 done
 
 if (( ${#INSTALLED} > 0 )); then
-    print "Installed ${#INSTALLED} of ${#BUILT}; a host picks them up on its next scan."
+    print "Installed ${#INSTALLED} of ${#BUILT}; a host picks the plug-ins up on its next scan."
 elif (( INSTALL )); then
     print "NOTHING WAS INSTALLED - see the warnings above."
 else

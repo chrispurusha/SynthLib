@@ -29,7 +29,7 @@
 
 #define SLP_SLOTS      (128)
 #define SLP_NAME       (24)
-#define SLP_MAX_IDS    (320)
+#define SLP_MAX_IDS    (384)
 
 enum {   // what a slot holds
     eSlpEmpty,

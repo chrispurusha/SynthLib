@@ -105,3 +105,13 @@ parameter's: `b` 2 puts its first place at the top or right, `a` draws a scale o
 
 A panel with no display sets `valueTags`: the control turned shows its value beside it, and a dead one says it is not in
 this plug-in. `synthlib_front_panel_time()` is for a lamp that blinks.
+
+## 16. Lines round a pointer (2026-12-23)
+`knobLines` draws that many lines out from a Pointer knob in place of its ring of dots, for a panel with its scales printed on
+it. They do not light with the value; the pointer shows it.
+
+## 17. Keycaps (2026-12-24)
+
+`capButtons`: rubber keys with round corners, each its own `w` by `h` in canvas units and in its `fill`. `second` is the
+legend on the cap and `text` the smaller one beneath, in `shiftInk`; both dim on a button that does nothing. A lit one glows
+in `litColour` through its rim and its legend.

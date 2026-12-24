@@ -207,3 +207,8 @@ product loads the stored preset; `_compare_back()` edits back those that differ,
 the button. The load may arrive from another thread, so the stored sound is noted half a second later; an edit after that,
 or another preset, ends the comparison, since that is now the sound. Only parameters are kept: a product restores a name
 itself. First users: ProphAlike and Z1Alike.
+
+## 26. A plug-in that is also an effect (2026-12-24)
+
+`synthlib_panel_ui_set_effect()`, from the product's per-frame sync, since two instances may share the panel: the title says "FX" and
+the parameter that switches the plug-in's own engine is greyed and takes no press. See `synthlibThrough.md`.

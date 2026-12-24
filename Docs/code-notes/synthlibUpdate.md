@@ -143,3 +143,18 @@ Tested 2026-12-08 on Windows 11 on ARM against V1.0.11 of both repositories, ins
 fetch, digest, unpacking, a single-file and a bundle `.vst3`, an `.exe` replaced while running, only the installed
 AllAlike plug-ins replaced, and nothing installed. Not tested yet: the elevated path, Relaunch Now, and a real
 release build's weekly check.
+
+## 10. Chosen bundles, for an installer
+Added 2026-12-24. `synthlib_update_install_bundles()` is §6 with two differences: the caller names the bundles, and one not
+installed yet goes in `/Applications` or the system plug-in folder of its kind. Everything else is the same code: the
+link and digest rules, the read-only mount, the copy and two renames, the password only when a folder needs it. A copy
+already installed is replaced where it is, in the account's own folder too, so there are never two.
+
+`keepIn` keeps the checked download, named by its SHA-256, so installing one plug-in after another from a release that
+holds sixteen fetches it once. It is checked against the digest again each time. The caller empties the folder.
+
+`synthlib_update_remove_bundles()` moves every installed copy to the Trash, never deletes, and leaves settings and presets
+alone. macOS moves what it can; the rest goes through the password script. `synthlib_update_progress()` is the running
+download's. With `SYNTHLIB_UPDATE_ROOT` set, installing and removing stay under that folder, its Trash included.
+
+macOS only: Windows has only its declarations. First user: ChrisPurushaInstaller.

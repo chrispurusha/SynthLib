@@ -36,10 +36,11 @@ typedef struct {
 } tSlLevels;
 
 void sllv_init(tSlLevels * p, double rate);
-void sllv_write(tSlLevels * p, const float * left, const float * right, uint32_t frames); // notes §1: the main output, last
-void sllv_note(tSlLevels * p, int note, bool on);                                         // notes §2: steadies the scope
+void sllv_write(tSlLevels * p, const float * left, const float * right, uint32_t frames);                                             // notes §1: the main output, last
+void sllv_note(tSlLevels * p, int note, bool on);                                                                                     // notes §2: steadies the scope
 void sllv_draw(tSlLevels * p, const char * product, double canvasWidth);
-void sllv_pair_draw(tSynthLibLevels * levels, tRectangle area);                             // notes §5: a left and right meter, centred in it                    // notes §3: from a drawBefore hook
+double sllv_draw_taps(const tSynthLibTap * voices, const tSynthLibTap * output, bool clip, const char * product, double canvasWidth); // notes §6
+void sllv_pair_draw(tSynthLibLevels * levels, tRectangle area);                                                                       // notes §5: a left and right meter, centred in it
 
 #ifdef __cplusplus
 }

@@ -2400,7 +2400,6 @@ bool synthlib_au_request_resize(void * inst, double width, double height) {
 static const tSynthLibPluginFormat gAuFormat;
 
 __attribute__((visibility("default")))
-AudioComponentPlugInInterface * SynthLibAUFactory(const AudioComponentDescription * inDesc);
 
 AudioComponentPlugInInterface * SynthLibAUFactory(const AudioComponentDescription * inDesc) {
     synthlib_plugin_set_format(&gAuFormat);

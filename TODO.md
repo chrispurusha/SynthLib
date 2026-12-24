@@ -15,6 +15,11 @@ instrument's own law), and what only ProphAlike and Z1Alike share, which belongs
 
 ## Installers for every application and plug-in (owner 2026-12-22)
 
+Owner, 2026-12-24: one installer application for all of the plug-ins and applications, a manager rather than a package: a row a
+product, a column a format, install, update, an older version, remove, and a list of what it installed. To build on
+`synthlibUpdate`, which already lists releases, checks digests and swaps bundles in, but only updates what is there. What follows was
+written for an installer a product.
+
 One installer a product on macOS, Windows and Linux, in place of dragging files out of a `.dmg` or a zip. It should put the
 application, VST3 and Audio Unit where they belong and let each be left out, replace an older copy, and remove everything again.
 Shared here rather than written per project, since the `do-release` scripts already repeat one another. To settle first:

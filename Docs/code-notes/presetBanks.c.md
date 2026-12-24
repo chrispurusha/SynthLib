@@ -70,3 +70,7 @@ A store of one bank writes plain numbers, "012 Name.syx", as single-bank instrum
 Some settings belong with a preset and have no place in the instrument's dump (a voice count). `extraPath` names a text file with a
 line "NNN V" for each; a preset with no line is 1. A store writes it with the sound, and sounds from elsewhere go back to 1. The
 values are atomic, so a program change on the audio thread reads them.
+
+## 10. Several at once
+`preset_banks_store_run()` stores consecutive presets with one write of the file, making the banks they need. One by one, each
+would write the whole file, and a failure would leave part of them behind.

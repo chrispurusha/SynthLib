@@ -300,6 +300,38 @@ bool preset_banks_store(tPresetBanks * pb, int number, const uint8_t * single) {
     return write_presets(pb);
 }
 
+bool preset_banks_store_run(tPresetBanks * pb, int number, const uint8_t * singles, int count) {
+    uint8_t * slot = pb->found;
+    int       have;
+
+    (void)preset_banks_refresh(pb);
+    have = preset_banks_count(pb);
+
+    if ((number < 1) || (count < 1) || ((number + count - 1) > preset_banks_capacity(pb))) {
+        return false;
+    }
+
+    if ((number + count - 1) > have) {
+        int banks = preset_banks_banks_for(pb, number + count - 1);
+
+        for (int i = have; i < (banks * (int)pb->desc.bankSize); i++) {
+            pb->desc.initSingle(slot);
+            pb->desc.address(slot, i + 1);
+            put(pb, i, slot);
+        }
+
+        atomic_store(&pb->banks, banks);
+    }
+
+    for (int i = 0; i < count; i++) {
+        memcpy(slot, singles + ((size_t)i * preset_banks_sound_size(pb)), preset_banks_sound_size(pb));
+        pb->desc.address(slot, number + i);
+        put(pb, number - 1 + i, slot);
+    }
+
+    return write_presets(pb);
+}
+
 bool preset_banks_store_extra(tPresetBanks * pb, int number, const uint8_t * single, int extra) {
     bool ok = preset_banks_store(pb, number, single);
 
