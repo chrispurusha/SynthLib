@@ -28,8 +28,6 @@
 
 #include "synthlibPresets.h"
 
-#define MAX_BANKS    (32)
-
 typedef struct {
     const tSlpDesc * d;
     pthread_mutex_t  lock;
@@ -41,14 +39,14 @@ typedef struct {
     char             path[1024];
 } tBank;
 
-static tBank           gBanks[MAX_BANKS];
+static tBank           gBanks[SLP_LISTS];
 static pthread_mutex_t gRegistry = PTHREAD_MUTEX_INITIALIZER;
 static pthread_t       gWriter;     // notes §3: one for every list
 static atomic_bool     gStop;
 static int             gOpen;       // the lists in use
 
 static tBank * bank_of(const tSlpDesc * d) {
-    for (int i = 0; i < MAX_BANKS; i++) {
+    for (int i = 0; i < SLP_LISTS; i++) {
         if (gBanks[i].d == d) {
             return &gBanks[i];
         }
@@ -318,7 +316,7 @@ static void * bank_writer(void * arg) {   // notes §3: writes a store, reads an
     while (!atomic_load(&gStop)) {
         usleep(250000);
 
-        for (int i = 0; i < MAX_BANKS; i++) {
+        for (int i = 0; i < SLP_LISTS; i++) {
             tBank * b = &gBanks[i];
 
             if (!atomic_load(&b->open)) {
@@ -341,7 +339,7 @@ void slp_join(const tSlpDesc * d) {
     pthread_mutex_lock(&gRegistry);
     tBank * b = bank_of(d);
 
-    for (int i = 0; (b == NULL) && (i < MAX_BANKS); i++) {
+    for (int i = 0; (b == NULL) && (i < SLP_LISTS); i++) {
         if (gBanks[i].d == NULL) {
             b    = &gBanks[i];
             memset(b, 0, sizeof(*b));

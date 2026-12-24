@@ -42,7 +42,6 @@
 #define NAME_SIZING    "WWWWWWWWWWWW"   // notes §1
 #define MAX_EXTRA      (16384)
 #define ROWS           (2)
-#define MAX_BANKS      (32) // as synthlibPresets.c
 
 typedef struct {            // notes §4: a row: a list's Prev, Next, Load and name
     tSynthLibNameField name;
@@ -60,10 +59,10 @@ static void                (*gBefore)(void * user, const tSlpDesc * list);     /
 static void                (*gAfter)(void * user, const tSlpDesc * list);
 static void *              gUser;
 static tRow                gRow[ROWS] = {{.shownSlot = -1}, {.shownSlot = -1}};
-static tBankBrowserItem    gItems[MAX_BANKS * SLP_SLOTS];
-static char                gItemNames[MAX_BANKS * SLP_SLOTS][SLP_NAME + 8];
+static tBankBrowserItem    gItems[SLP_LISTS * SLP_SLOTS];
+static char                gItemNames[SLP_LISTS * SLP_SLOTS][SLP_NAME + 8];
 static int                 gBrowsing;     // the row the browser was opened for
-static const char *        gBankNames[MAX_BANKS];
+static const char *        gBankNames[SLP_LISTS];
 static uint8_t             gExtraNow[MAX_EXTRA], gExtraThen[MAX_EXTRA];
 
 void slpb_init(const tSlpBarHost * host) {
@@ -88,7 +87,7 @@ static const tSlpDesc * list(int row) {
 
 static const tSlpDesc * bank_at(int row, int index, const char ** name) {   // notes §6; one list is bank A
     if ((row == 0) && (gHost != NULL) && (gBank != NULL)) {
-        return (index < MAX_BANKS) ? gBank(gUser, index, name) : NULL;
+        return (index < SLP_LISTS) ? gBank(gUser, index, name) : NULL;
     }
     return (index == 0) ? list(row) : NULL;
 }
@@ -180,7 +179,7 @@ static bool edited(const tSlpDesc * d, int slot) {   // notes §3: differs from 
 static uint32_t fill_items(int row, bool all);
 
 static void step_banks(int row, int direction) {   // notes §6: as the browser lists them
-    static uint32_t          order[MAX_BANKS * SLP_SLOTS];
+    static uint32_t          order[SLP_LISTS * SLP_SLOTS];
     const tSlpDesc *         d     = list(row);
     int                      slot  = current(d);
     int                      count = (int)fill_items(row, false);
@@ -189,7 +188,7 @@ static void step_banks(int row, int direction) {   // notes §6: as the browser 
     if (count == 0) {
         return;
     }
-    bank_browser_sorted_order(gItems, (uint32_t)count, gBankNames, MAX_BANKS, bank_browser_sort_mode(), order);
+    bank_browser_sorted_order(gItems, (uint32_t)count, gBankNames, SLP_LISTS, bank_browser_sort_mode(), order);
 
     for (int i = 0; (slot > 0) && (i < count) && (at < 0); i++) {
         const tBankBrowserItem * item = &gItems[order[i]];
@@ -323,7 +322,7 @@ static uint32_t fill_items(int row, bool all) {   // every bank's filled slots, 
     const tSlpDesc *  d;
     uint32_t          n = 0;
 
-    for (int b = 0; b < MAX_BANKS; b++) {
+    for (int b = 0; b < SLP_LISTS; b++) {
         gBankNames[b] = "";
     }
 
@@ -347,7 +346,7 @@ static uint32_t fill_items(int row, bool all) {   // every bank's filled slots, 
 
 static void open_browser(int row, const char * verb, const char * message, const char * button, bool all, tBankBrowserCallback done) {
     const tSlpDesc * d     = list(row);
-    uint32_t         names = banked(row) ? MAX_BANKS : 0;
+    uint32_t         names = banked(row) ? SLP_LISTS : 0;
     char             title[48];
 
     if (d != NULL) {
