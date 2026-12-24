@@ -74,11 +74,15 @@ tick, like a check's.
 6. A replaced running application offers Relaunch Now: a shell waits for this process to end and opens the new one.
    A plug-in, or an application replaced from inside a plug-in, needs its host restarted, and the answer says so.
    The running copy keeps working meanwhile: the old files stay mapped after the rename.
+   Relaunch Now only asks for the quit: it sets `synthlib_quit_requested()`, which the GLFW applications poll. A
+   plain Cocoa application has to act on it itself (`[NSApp terminate:nil]` from a timer), as
+   `synthlibPluginApp.m` does since 2026-12-24; before that the button did nothing there until a quit by hand.
 
 Any failure ends in "Update Not Installed" with Open Page. Releases are ad-hoc signed and not notarised, so what is
 installed is trusted on GitHub's HTTPS and its digest, as a manual download is. `SYNTHLIB_UPDATE_ROOT`, when set,
 looks every install folder up under that folder instead (and leaves the running application alone), which is how it
-is tested without touching real installs. Not tested yet: the password path and Relaunch Now in a real release.
+is tested without touching real installs. Relaunch Now was tested 2026-12-24 in
+a plain Cocoa application updating itself from a real release. Not tested yet: the password path.
 
 ## 7. Products that draw no SynthLib dialogs
 GenBridge (its plug-ins and the Monitor app) and MidiSyncTool draw their own panels through `synthlibPanelView.m`,

@@ -28,6 +28,7 @@
 #include "device.h"
 #include "prefs.h"
 #include "synthlibAuViewFactory.h"
+#include "synthlibGlobals.h"
 #include "synthlibHardwareNotes.h"
 #include "synthlibPlugin.h"
 #include "synthlibPluginApp.h"
@@ -820,6 +821,10 @@ static void * unit_instance(void) {
                       static int seconds;
 
                       (void)timer;
+                      if (synthlib_quit_requested()) {   // Relaunch Now, after an update
+                          [NSApp terminate:nil];
+                          return;
+                      }
                       [self audioMayHaveChanged];
 
                       if ((++seconds % (int)SAVE_EVERY_S) == 0) {

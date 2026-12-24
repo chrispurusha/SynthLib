@@ -60,7 +60,7 @@ void synthlib_open_url(const char * url);
 typedef void (*tSynthLibInstallDone)(bool ok, bool relaunchable, const char * message);
 bool synthlib_update_can_install(void);
 void synthlib_update_install(const char * repo, const char * assetUrl, const char * sha256, const char * userAgent, bool replaceRunning, tSynthLibInstallDone done);
-void synthlib_update_relaunch(void);                   // quits, and opens the replaced application once this process has gone
+void synthlib_update_relaunch(void);                   // asks to quit, then opens the new copy - notes §6
 void synthlib_update_set_test_root(const char * root); // notes §8 - "" for the real folders
 
 // notes §10 - for an installer: the bundles asked for, installed or not ("TiAlike.vst3"). macOS only so far. An
