@@ -29,7 +29,14 @@
 #include "synthlibSimpleWindow.h"
 #include "utilsGraphics.h"
 
+#if defined (_WIN32)
+#define FONT_PATH            "C:/Windows/Fonts/arial.ttf"
+#elif defined (__linux__)
+#include "synthlibFontLinux.h"
+#define FONT_PATH            synthlib_linux_font_path()
+#else
 #define FONT_PATH            "/System/Library/Fonts/Supplemental/Arial.ttf"
+#endif
 #define FONT_PRELOAD_SIZE    (16.0)
 #define BAR_GAP              (8.0)
 #define BAR_W                (8.0)

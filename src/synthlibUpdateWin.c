@@ -24,21 +24,25 @@
 #include <winhttp.h>
 #include <wincrypt.h>
 #include <shellapi.h>
+#include <shlobj.h>
+#include <commctrl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
+#include "synthlibJson.h"
 #include "synthlibUpdate.h"
+#include "synthlibUpdateWin.h"
 #include "synthlibGlobals.h"
-#include "alertDialog.h"
 
-#define MAX_RELEASES         (30)
-#define TIMEOUT_MS           (10000)
-#define DOWNLOAD_TIMEOUT_MS  (60000)
-#define WIDE_PATH            (1024)
-#define MAX_STEPS            (64)
-#define CHUNK_BYTES          (1 << 16)
+#define MAX_RELEASES           (30)
+#define TIMEOUT_MS             (10000)
+#define DOWNLOAD_TIMEOUT_MS    (60000)
+#define WIDE_PATH              (1024)
+#define MAX_STEPS              (384)
+#define CHUNK_BYTES            (1 << 16)
+#define GITHUB_HEADERS         L"Accept: application/vnd.github+json\r\nX-GitHub-Api-Version: 2022-11-28\r\n"
 
 // ---- notes §9: WinHTTP, loaded when first needed, so no product's link line has to name it ---------------------
 
@@ -66,7 +70,7 @@ static struct {
 } sHttp;
 
 static bool http_load(void) {
-    static INIT_ONCE once = INIT_ONCE_STATIC_INIT;
+    static INIT_ONCE once    = INIT_ONCE_STATIC_INIT;
     BOOL             pending = FALSE;
 
     if (InitOnceBeginInitialize(&once, 0, &pending, NULL) && pending) {
@@ -102,8 +106,18 @@ static void to_utf8(const wchar_t * text, char * out, int size) {
     }
 }
 
-// GET an https URL: the body into a growing buffer (sink NULL) or a file. Returns the HTTP status, 0 on failure.
-static int http_get(const char * url, const char * userAgent, bool api, int timeoutMs, char ** body, size_t * length, HANDLE sink,
+static volatile LONG sGotKb   = 0;    // notes §10 - the running download's, for synthlib_update_progress()
+static volatile LONG sTotalKb = 0;
+
+double synthlib_update_progress(void) {
+    LONG total = sTotalKb;
+
+    return (total > 0) ? ((double)sGotKb / (double)total) : -1.0;
+}
+
+// GET an https URL: the body into a growing buffer (sink NULL) or a file. headers: more of them, or NULL. Returns the
+// HTTP status, 0 on failure.
+static int http_get(const char * url, const char * userAgent, const wchar_t * headers, int timeoutMs, char ** body, size_t * length, HANDLE sink,
                     char * error, size_t errorSize) {
     wchar_t      host[256];
     wchar_t      path[1024];
@@ -131,7 +145,7 @@ static int http_get(const char * url, const char * userAgent, bool api, int time
     if (strncmp(url, "https://", 8) != 0) {
         return 0;
     }
-    slash = strchr(url + 8, '/');
+    slash   = strchr(url + 8, '/');
 
     if ((slash == NULL) || ((size_t)(slash - (url + 8)) >= sizeof(hostText))) {
         return 0;
@@ -155,15 +169,24 @@ static int http_get(const char * url, const char * userAgent, bool api, int time
     request = (connect != NULL) ? sHttp.openRequest(connect, L"GET", path, NULL, NULL, NULL, WINHTTP_FLAG_SECURE | WINHTTP_FLAG_REFRESH) : NULL;
 
     if (request != NULL) {
-        const wchar_t * headers = api ? L"Accept: application/vnd.github+json\r\nX-GitHub-Api-Version: 2022-11-28\r\n" : NULL;
-
-        ok = sHttp.sendRequest(request, headers, api ? (DWORD)-1L : 0, NULL, 0, 0, 0) && sHttp.receiveResponse(request, NULL)
+        ok = sHttp.sendRequest(request, headers, (headers != NULL) ? (DWORD)-1L : 0, NULL, 0, 0, 0) && sHttp.receiveResponse(request, NULL)
              && sHttp.queryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, NULL, &status, &size, NULL);
     }
-    chunk = ok ? malloc(CHUNK_BYTES) : NULL;
-    ok    = ok && (chunk != NULL);
+    chunk   = ok ? malloc(CHUNK_BYTES) : NULL;
+    ok      = ok && (chunk != NULL);
 
-    while (ok && (status == 200)) {
+    if (ok && (sink != NULL)) {
+        DWORD total = 0;
+
+        size = sizeof(total);
+
+        if (sHttp.queryHeaders(request, WINHTTP_QUERY_CONTENT_LENGTH | WINHTTP_QUERY_FLAG_NUMBER, NULL, &total, &size, NULL)) {
+            sGotKb   = 0;
+            sTotalKb = (LONG)(total / 1024);
+        }
+    }
+
+    while (ok && ((status == 200) || (status == 206))) {
         DWORD got = 0;
 
         if (!sHttp.readData(request, chunk, CHUNK_BYTES, &got)) {
@@ -182,6 +205,8 @@ static int http_get(const char * url, const char * userAgent, bool api, int time
                 snprintf(error, errorSize, "the download could not be saved");
                 ok = false;
             }
+            used  += got;
+            sGotKb = (LONG)(used / 1024);
             continue;
         }
 
@@ -195,12 +220,16 @@ static int http_get(const char * url, const char * userAgent, bool api, int time
                 ok = false;
                 break;
             }
-            buffer = grown;
+            buffer   = grown;
         }
         memcpy(buffer + used, chunk, got);
         used += got;
     }
     free(chunk);
+
+    if (sink != NULL) {
+        sTotalKb = 0;
+    }
 
     if (request != NULL) {
         sHttp.closeHandle(request);
@@ -230,153 +259,24 @@ static int http_get(const char * url, const char * userAgent, bool api, int time
     return (int)status;
 }
 
-// ---- notes §9: just enough JSON for GitHub's list of releases ---------------------------------------------------
+char * synthlib_win_fetch(const char * url, const char * userAgent, long from, long to, size_t * length) {
+    char    error[128];
+    char *  body = NULL;
+    wchar_t range[64];
+    int     status;
 
-typedef struct {
-    const char * p;
-    const char * end;
-} tJson;
+    _snwprintf(range, 64, L"Range: bytes=%ld-%ld\r\n", from, to);
+    *length = 0;
+    status  = http_get(url, userAgent, (to > 0) ? range : NULL, TIMEOUT_MS, &body, length, NULL, error, sizeof(error));
 
-static void json_space(tJson * j) {
-    while ((j->p < j->end) && ((*j->p == ' ') || (*j->p == '\t') || (*j->p == '\r') || (*j->p == '\n'))) {
-        j->p++;
+    if (status != ((to > 0) ? 206 : 200)) {
+        free(body);
+        return NULL;
     }
+    return body;
 }
 
-static bool json_take(tJson * j, char c) {
-    json_space(j);
-
-    if ((j->p < j->end) && (*j->p == c)) {
-        j->p++;
-        return true;
-    }
-    return false;
-}
-
-static bool json_peek(tJson * j, char c) {
-    json_space(j);
-    return (j->p < j->end) && (*j->p == c);
-}
-
-// A string into out (truncated to size; out NULL skips it). A \u escape outside ASCII becomes '?': only tags, links
-// and digests are kept, and those are ASCII.
-static bool json_string(tJson * j, char * out, size_t size) {
-    size_t used = 0;
-
-    if (!json_take(j, '"')) {
-        return false;
-    }
-
-    while (j->p < j->end) {
-        char c = *j->p++;
-
-        if (c == '"') {
-            if (out != NULL) {
-                out[used] = '\0';
-            }
-            return true;
-        }
-
-        if (c == '\\') {
-            if (j->p >= j->end) {
-                return false;
-            }
-            c = *j->p++;
-
-            if (c == 'u') {
-                unsigned code = 0;
-
-                if ((j->end - j->p < 4) || (sscanf(j->p, "%4x", &code) != 1)) {
-                    return false;
-                }
-                j->p += 4;
-                c     = (code < 0x80) ? (char)code : '?';
-            } else if (c == 'n') {
-                c = '\n';
-            } else if (c == 't') {
-                c = '\t';
-            } else if (c == 'r') {
-                c = '\r';
-            } else if (c == 'b') {
-                c = '\b';
-            } else if (c == 'f') {
-                c = '\f';
-            }   // otherwise \" \\ \/ stand for themselves
-        }
-
-        if ((out != NULL) && (used + 1 < size)) {
-            out[used++] = c;
-        }
-    }
-    return false;
-}
-
-static bool json_skip(tJson * j);
-
-static bool json_skip_container(tJson * j, char close, bool keyed) {
-    if (json_take(j, close)) {
-        return true;
-    }
-
-    do {
-        if (keyed && (!json_string(j, NULL, 0) || !json_take(j, ':'))) {
-            return false;
-        }
-
-        if (!json_skip(j)) {
-            return false;
-        }
-    } while (json_take(j, ','));
-
-    return json_take(j, close);
-}
-
-static bool json_skip(tJson * j) {
-    const char * start;
-
-    json_space(j);
-
-    if (j->p >= j->end) {
-        return false;
-    }
-
-    if (*j->p == '"') {
-        return json_string(j, NULL, 0);
-    }
-
-    if (*j->p == '{') {
-        j->p++;
-        return json_skip_container(j, '}', true);
-    }
-
-    if (*j->p == '[') {
-        j->p++;
-        return json_skip_container(j, ']', false);
-    }
-    start = j->p;   // a number, true, false or null
-
-    while ((j->p < j->end) && (strchr(",}] \t\r\n", *j->p) == NULL)) {
-        j->p++;
-    }
-    return j->p > start;
-}
-
-static bool json_bool(tJson * j, bool * out) {
-    json_space(j);
-    *out = (j->end - j->p >= 4) && (strncmp(j->p, "true", 4) == 0);
-    return json_skip(j);
-}
-
-static bool json_long(tJson * j, long * out) {
-    json_space(j);
-    *out = strtol(j->p, NULL, 10);
-    return json_skip(j);
-}
-
-// A string when there is one (null is skipped)
-static bool json_string_or_null(tJson * j, char * out, size_t size) {
-    return json_peek(j, '"') ? json_string(j, out, size) : json_skip(j);
-}
+// ---- notes §9: GitHub's list of releases ------------------------------------------------------------------------
 
 static long parse_utc(const char * text) {   // "2026-12-03T09:39:37Z"
     struct tm when = {0};
@@ -524,7 +424,7 @@ static DWORD WINAPI fetch_thread(LPVOID arg) {
     int                     status;
 
     remove_stale_update();
-    status = http_get(job->url, job->userAgent, true, TIMEOUT_MS, &body, &length, NULL, error, sizeof(error));
+    status = http_get(job->url, job->userAgent, GITHUB_HEADERS, TIMEOUT_MS, &body, &length, NULL, error, sizeof(error));
 
     if (status == 0) {
         snprintf(text, sizeof(text), "%s.", error);
@@ -774,6 +674,8 @@ typedef struct {
 typedef struct {
     tStep   steps[MAX_STEPS];
     int     count;
+    tStep   links[SYNTHLIB_INSTALL_MAX];    // notes §10 - an application, and its place in the Start menu
+    int     linkCount;
     bool    admin;
     bool    relaunch;
     wchar_t names[512];
@@ -792,8 +694,18 @@ static bool folder_writable(const wchar_t * file) {
     if (slash == NULL) {
         return false;
     }
+
+    // A folder not made yet is made in the nearest one that is there
+    for (*slash = L'\0'; !is_directory(probe); *slash = L'\0') {
+        slash = wcsrchr(probe, L'\\');
+
+        if (slash == NULL) {
+            return false;
+        }
+    }
+
     _snwprintf(slash, 64, L"\\.synthlib-update-%lu", (unsigned long)GetCurrentProcessId());
-    handle = CreateFileW(probe, GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, NULL);
+    handle               = CreateFileW(probe, GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, NULL);
 
     if (handle == INVALID_HANDLE_VALUE) {
         return false;
@@ -838,80 +750,227 @@ static void plan_same_machine(tPlan * plan, const wchar_t * unpacked, const wcha
     }
 }
 
+// A folder Windows names in the environment, as the install sees it
+static bool known_folder(const wchar_t * variable, const wchar_t * below, wchar_t * out) {
+    const wchar_t * where = _wgetenv(variable);
+    wchar_t         path[WIDE_PATH];
+
+    if (where == NULL) {
+        return false;
+    }
+    _snwprintf(path, WIDE_PATH, L"%ls\\%ls", where, below);
+    path[WIDE_PATH - 1] = L'\0';
+    install_folder(path, out, WIDE_PATH);
+    return true;
+}
+
+static bool has_extension(const wchar_t * name, const wchar_t * extension) {
+    const wchar_t * ext = wcsrchr(name, L'.');
+
+    return (ext != NULL) && (_wcsicmp(ext, extension) == 0);
+}
+
+// The two places a file of this name may be: 0 everyone's, 1 the account's own. An application has its own folder there
+static bool place_for(const wchar_t * name, int place, wchar_t * out) {
+    wchar_t below[WIDE_PATH];
+    wchar_t dir[WIDE_PATH];
+
+    if (has_extension(name, L".exe")) {
+        _snwprintf(below, WIDE_PATH, (place == 0) ? L"%.*ls" : L"Programs\\%.*ls", (int)wcslen(name) - 4, name);
+    } else if (has_extension(name, L".vst3")) {
+        _snwprintf(below, WIDE_PATH, (place == 0) ? L"VST3" : L"Programs\\Common\\VST3");
+    } else {
+        return false;
+    }
+
+    if (!known_folder((place == 1) ? L"LOCALAPPDATA" : has_extension(name, L".exe") ? L"ProgramFiles" : L"CommonProgramFiles", below, dir)) {
+        return false;
+    }
+    _snwprintf(out, WIDE_PATH, L"%ls\\%ls", dir, name);
+    out[WIDE_PATH - 1] = L'\0';
+    return true;
+}
+
+static const wchar_t *const kBundle[2][2] = {{L"x86_64-win", L"x64"}, {L"arm64-win", L"arm64"}};
+
+// A .vst3 that is a folder: each of its DLLs
+static void plan_bundle(tPlan * plan, const wchar_t * unpacked, const wchar_t * path, const wchar_t * name, bool all, const wchar_t * running) {
+    for (int k = 0; k < 2; k++) {
+        wchar_t inner[WIDE_PATH];
+        wchar_t from[WIDE_PATH];
+
+        _snwprintf(inner, WIDE_PATH, L"%ls\\Contents\\%ls\\%ls", path, kBundle[k][0], name);
+
+        if (all || is_file(inner)) {
+            _snwprintf(from, WIDE_PATH, L"%ls\\%ls\\%ls", unpacked, kBundle[k][1], name);
+            plan_add(plan, from, inner, name, running);
+        }
+    }
+}
+
 // notes §9 - where a file of this name is installed here, and which of the zip's files replaces each copy
 static void plan_file(tPlan * plan, const wchar_t * unpacked, const wchar_t * name, bool replaceRunning) {
-    wchar_t         running[WIDE_PATH];
-    wchar_t         temp[MAX_PATH];
-    wchar_t         root[WIDE_PATH];
-    wchar_t         base[WIDE_PATH];
-    wchar_t         dir[WIDE_PATH];
-    wchar_t         path[WIDE_PATH];
-    const wchar_t * ext = wcsrchr(name, L'.');
+    wchar_t running[WIDE_PATH];
+    wchar_t temp[MAX_PATH];
+    wchar_t root[WIDE_PATH];
+    wchar_t path[WIDE_PATH];
 
     this_module(running, WIDE_PATH);
     GetTempPathW(MAX_PATH, temp);
     test_root(root);
 
-    if ((ext != NULL) && (_wcsicmp(ext, L".exe") == 0)) {
+    if (has_extension(name, L".exe")) {
         const wchar_t * leaf = wcsrchr(running, L'\\');
-        wchar_t         stem[128];
 
         // The running application, unless it is a test or runs from inside the zip (Explorer unpacks that into %TEMP%)
         if (  replaceRunning && (root[0] == L'\0') && (leaf != NULL) && (_wcsicmp(leaf + 1, name) == 0)
            && (_wcsnicmp(running, temp, wcslen(temp)) != 0)) {
             plan_same_machine(plan, unpacked, running, name, running);
         }
-        _snwprintf(stem, 128, L"%.*ls", (int)(ext - name), name);
-
-        // Its own folder in Program Files, or in the account's Programs
-        for (int i = 0; i < 2; i++) {
-            const char * where = getenv((i == 0) ? "ProgramFiles" : "LOCALAPPDATA");
-
-            if (where == NULL) {
-                continue;
-            }
-            to_wide(where, base, WIDE_PATH);
-            _snwprintf(path, WIDE_PATH, (i == 0) ? L"%ls\\%ls" : L"%ls\\Programs\\%ls", base, stem);
-            install_folder(path, dir, WIDE_PATH);
-            _snwprintf(path, WIDE_PATH, L"%ls\\%ls", dir, name);
-            plan_same_machine(plan, unpacked, path, name, running);
-        }
-
-        return;
     }
 
-    if ((ext == NULL) || (_wcsicmp(ext, L".vst3") != 0)) {
-        return;
-    }
-
-    // The system's and the account's VST3 folders: a single-file .vst3 keeps its machine, a bundle each of its DLLs
     for (int i = 0; i < 2; i++) {
-        const char * where = getenv((i == 0) ? "CommonProgramFiles" : "LOCALAPPDATA");
-
-        if (where == NULL) {
+        if (!place_for(name, i, path)) {
             continue;
         }
-        to_wide(where, base, WIDE_PATH);
-        _snwprintf(path, WIDE_PATH, (i == 0) ? L"%ls\\VST3" : L"%ls\\Programs\\Common\\VST3", base);
-        install_folder(path, dir, WIDE_PATH);
-        _snwprintf(path, WIDE_PATH, L"%ls\\%ls", dir, name);
 
         if (is_directory(path)) {
-            static const wchar_t * kBundle[2][2] = {{L"x86_64-win", L"x64"}, {L"arm64-win", L"arm64"}};
-
-            for (int k = 0; k < 2; k++) {
-                wchar_t inner[WIDE_PATH];
-                wchar_t from[WIDE_PATH];
-
-                _snwprintf(inner, WIDE_PATH, L"%ls\\Contents\\%ls\\%ls", path, kBundle[k][0], name);
-
-                if (is_file(inner)) {
-                    _snwprintf(from, WIDE_PATH, L"%ls\\%ls\\%ls", unpacked, kBundle[k][1], name);
-                    plan_add(plan, from, inner, name, running);
-                }
-            }
+            plan_bundle(plan, unpacked, path, name, false, running);
         } else {
             plan_same_machine(plan, unpacked, path, name, running);
+        }
+    }
+}
+
+// ---- notes §10: chosen files -----------------------------------------------------------------------------------
+
+// The PC's own machine, whatever this process is built for: 0 x64, 1 arm64
+static int native_machine(void) {
+    typedef BOOL (WINAPI * tIsWow64Process2)(HANDLE, USHORT *, USHORT *);
+    tIsWow64Process2 ask     = (tIsWow64Process2)(void *)GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "IsWow64Process2");
+    USHORT           process = 0;
+    USHORT           native  = 0;
+
+    return ((ask != NULL) && ask(GetCurrentProcess(), &process, &native) && (native == 0xAA64 /* IMAGE_FILE_MACHINE_ARM64 */)) ? 1 : 0;
+}
+
+// Everything in a folder of the zip, to the same place beside an application
+static void plan_tree(tPlan * plan, const wchar_t * from, const wchar_t * to, const wchar_t * name) {
+    wchar_t          pattern[WIDE_PATH];
+    WIN32_FIND_DATAW found;
+    HANDLE           search;
+
+    _snwprintf(pattern, WIDE_PATH, L"%ls\\*", from);
+    search = FindFirstFileW(pattern, &found);
+
+    if (search == INVALID_HANDLE_VALUE) {
+        return;
+    }
+
+    do {
+        wchar_t a[WIDE_PATH];
+        wchar_t b[WIDE_PATH];
+
+        if (found.cFileName[0] == L'.') {
+            continue;
+        }
+        _snwprintf(a, WIDE_PATH, L"%ls\\%ls", from, found.cFileName);
+        _snwprintf(b, WIDE_PATH, L"%ls\\%ls", to, found.cFileName);
+
+        if (found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+            plan_tree(plan, a, b, name);
+        } else {
+            plan_add(plan, a, b, name, L"");
+        }
+    } while (FindNextFileW(search, &found));
+
+    FindClose(search);
+}
+
+// The folders beside a zip's one application (SynthPatchLibEdit's layouts) go with it
+static void plan_companions(tPlan * plan, const wchar_t * folder, const wchar_t * exe, const wchar_t * name) {
+    wchar_t          pattern[WIDE_PATH];
+    wchar_t          beside[WIDE_PATH];
+    WIN32_FIND_DATAW found;
+    HANDLE           search;
+    int              programs = 0;
+
+    _snwprintf(beside, WIDE_PATH, L"%.*ls", (int)(wcsrchr(exe, L'\\') - exe), exe);
+    _snwprintf(pattern, WIDE_PATH, L"%ls\\*", folder);
+
+    for (int pass = 0; pass < 2; pass++) {
+        search = FindFirstFileW(pattern, &found);
+
+        if (search == INVALID_HANDLE_VALUE) {
+            return;
+        }
+
+        do {
+            bool dir = (found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+
+            if (pass == 0) {
+                programs += (!dir && has_extension(found.cFileName, L".exe")) ? 1 : 0;
+            } else if (dir && (found.cFileName[0] != L'.') && !has_extension(found.cFileName, L".vst3")) {
+                wchar_t from[WIDE_PATH];
+                wchar_t to[WIDE_PATH];
+
+                _snwprintf(from, WIDE_PATH, L"%ls\\%ls", folder, found.cFileName);
+                _snwprintf(to, WIDE_PATH, L"%ls\\%ls", beside, found.cFileName);
+                plan_tree(plan, from, to, name);
+            }
+        } while (FindNextFileW(search, &found));
+
+        FindClose(search);
+
+        if (programs != 1) {
+            return;
+        }
+    }
+}
+
+static bool start_menu_link(const wchar_t * name, wchar_t * out) {
+    wchar_t below[WIDE_PATH];
+
+    _snwprintf(below, WIDE_PATH, L"Microsoft\\Windows\\Start Menu\\Programs\\%.*ls.lnk", (int)wcslen(name) - 4, name);
+    return known_folder(L"APPDATA", below, out);
+}
+
+// Each copy there is, or a new one: an application in the account's Programs, which needs no administrator, and a plug-in
+// in everyone's VST3 folder, where every host looks
+static void plan_chosen(tPlan * plan, const wchar_t * unpacked, const wchar_t * name) {
+    bool    app    = has_extension(name, L".exe");
+    int     native = native_machine();
+    int     before = plan->count;
+    wchar_t path[WIDE_PATH];
+    wchar_t x64[WIDE_PATH];
+    wchar_t arm64[WIDE_PATH];
+
+    plan_file(plan, unpacked, name, false);
+
+    if ((plan->count == before) && place_for(name, app ? 1 : 0, path)) {
+        _snwprintf(x64, WIDE_PATH, L"%ls\\x64\\%ls", unpacked, name);
+        _snwprintf(arm64, WIDE_PATH, L"%ls\\arm64\\%ls", unpacked, name);
+
+        if (!app && (native == 1) && is_file(x64) && is_file(arm64)) {    // an emulated host wants the x64 one
+            plan_bundle(plan, unpacked, path, name, true, L"");
+        } else {
+            plan_add(plan, ((native == 1) && is_file(arm64)) ? arm64 : x64, path, name, L"");
+        }
+    }
+
+    if (!app) {
+        return;
+    }
+
+    for (int i = before, end = plan->count; i < end; i++) {
+        tStep * step = &plan->steps[i];
+        wchar_t folder[WIDE_PATH];
+
+        _snwprintf(folder, WIDE_PATH, L"%.*ls", (int)(wcsrchr(step->from, L'\\') - step->from), step->from);
+        plan_companions(plan, folder, step->to, name);
+
+        if ((plan->linkCount < SYNTHLIB_INSTALL_MAX) && start_menu_link(name, plan->links[plan->linkCount].to)) {
+            wcscpy(plan->links[plan->linkCount++].from, step->to);
         }
     }
 }
@@ -959,7 +1018,7 @@ static void ps_quoted(FILE * out, const wchar_t * text) {
 }
 
 // notes §9 - the swap, one file at a time: a copy beside it, then two renames, so a failure leaves the old one
-static bool write_script(const tPlan * plan, const wchar_t * script, const wchar_t * errorFile) {
+static bool write_install_script(const tPlan * plan, const wchar_t * script, const wchar_t * errorFile) {
     FILE * out = _wfopen(script, L"wb");
 
     if (out == NULL) {
@@ -972,10 +1031,18 @@ static bool write_script(const tPlan * plan, const wchar_t * script, const wchar
           "    if (Test-Path -LiteralPath $old) {\r\n"
           "        try { Remove-Item -LiteralPath $old -Force } catch { $old = \"$to.update-old-\" + [guid]::NewGuid().ToString('N').Substring(0, 8) }\r\n"
           "    }\r\n"
+          "    New-Item -ItemType Directory -Force -Path (Split-Path -LiteralPath $to) | Out-Null\r\n"
           "    Copy-Item -LiteralPath $from -Destination $new -Force\r\n"
+          "    if (-not (Test-Path -LiteralPath $to)) { Move-Item -LiteralPath $new -Destination $to; return }\r\n"
           "    Move-Item -LiteralPath $to -Destination $old\r\n"
           "    try { Move-Item -LiteralPath $new -Destination $to } catch { Move-Item -LiteralPath $old -Destination $to; throw }\r\n"
           "    try { Remove-Item -LiteralPath $old -Force } catch { }\r\n"
+          "}\r\n"
+          "function Link($target, $link) {\r\n"
+          "    try {\r\n"
+          "        New-Item -ItemType Directory -Force -Path (Split-Path -LiteralPath $link) | Out-Null\r\n"
+          "        $s = (New-Object -ComObject WScript.Shell).CreateShortcut($link); $s.TargetPath = $target; $s.Save()\r\n"
+          "    } catch { }\r\n"
           "}\r\n"
           "try {\r\n", out);
 
@@ -984,6 +1051,14 @@ static bool write_script(const tPlan * plan, const wchar_t * script, const wchar
         ps_quoted(out, plan->steps[i].from);
         fputc(' ', out);
         ps_quoted(out, plan->steps[i].to);
+        fputs("\r\n", out);
+    }
+
+    for (int i = 0; i < plan->linkCount; i++) {
+        fputs("    Link ", out);
+        ps_quoted(out, plan->links[i].from);
+        fputc(' ', out);
+        ps_quoted(out, plan->links[i].to);
         fputs("\r\n", out);
     }
 
@@ -1001,7 +1076,7 @@ static int run_script(const wchar_t * script, bool admin, bool * cancelled) {
     SHELLEXECUTEINFOW info = {.cbSize = sizeof(info)};
     DWORD             code = (DWORD)-1;
 
-    *cancelled = false;
+    *cancelled        = false;
     system_tool(L"WindowsPowerShell\\v1.0\\powershell.exe", powershell, MAX_PATH);
     _snwprintf(arguments, WIDE_PATH + 128, L"-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File \"%ls\"", script);
 
@@ -1050,7 +1125,45 @@ static void result_set(tInstallResult * result, bool ok, bool relaunch, const ch
     snprintf(result->message, sizeof(result->message), "%s", message);
 }
 
-static void install_unpacked(const wchar_t * work, bool replaceRunning, tInstallResult * result) {
+// What the script left in its error file, or `otherwise`
+static void read_reason(const wchar_t * errorFile, char * reason, size_t size, const char * otherwise) {
+    FILE * file = _wfopen(errorFile, L"rb");
+
+    snprintf(reason, size, "%s", otherwise);
+
+    if (file != NULL) {
+        size_t got = fread(reason, 1, size - 1, file);
+
+        reason[got]                     = '\0';
+
+        if (got <= 3) {
+            snprintf(reason, size, "%s", otherwise);
+        } else if ((unsigned char)reason[0] == 0xEF) {    // a BOM
+            memmove(reason, reason + 3, got - 2);
+        }
+        reason[strcspn(reason, "\r\n")] = '\0';
+        fclose(file);
+    }
+}
+
+typedef struct {
+    wchar_t name[SYNTHLIB_INSTALL_MAX][64];
+    int     count;
+} tNames;
+
+// A name, never a path
+static void take_names(tNames * names, const char *const * bundles, int count) {
+    names->count = 0;
+
+    for (int i = 0; (i < count) && (names->count < SYNTHLIB_INSTALL_MAX); i++) {
+        if ((bundles[i][0] != '\0') && (bundles[i][0] != '.') && (strpbrk(bundles[i], "\\/:") == NULL)) {
+            to_wide(bundles[i], names->name[names->count++], 64);
+        }
+    }
+}
+
+// chosen: the files to install, or NULL for whatever is installed already
+static void install_unpacked(const wchar_t * work, const tNames * chosen, bool replaceRunning, tInstallResult * result) {
     static tPlan plan;
     wchar_t      unpacked[WIDE_PATH];
     wchar_t      script[WIDE_PATH];
@@ -1064,14 +1177,22 @@ static void install_unpacked(const wchar_t * work, bool replaceRunning, tInstall
     _snwprintf(unpacked, WIDE_PATH, L"%ls\\unpacked", work);
     _snwprintf(script, WIDE_PATH, L"%ls\\install.ps1", work);
     _snwprintf(errorFile, WIDE_PATH, L"%ls\\error.txt", work);
-    plan_all(&plan, unpacked, replaceRunning);
+
+    if (chosen == NULL) {
+        plan_all(&plan, unpacked, replaceRunning);
+    }
+
+    for (int i = 0; (chosen != NULL) && (i < chosen->count); i++) {
+        plan_chosen(&plan, unpacked, chosen->name[i]);
+    }
 
     if (plan.count == 0) {
-        result_set(result, false, false, "Nothing from this release is installed on this PC, so there was nothing to replace.");
+        result_set(result, false, false, (chosen != NULL) ? "This release does not hold what was asked for."
+                   : "Nothing from this release is installed on this PC, so there was nothing to replace.");
         return;
     }
 
-    if (!write_script(&plan, script, errorFile)) {
+    if (!write_install_script(&plan, script, errorFile)) {
         result_set(result, false, false, "The update could not be installed (its install script could not be written).");
         return;
     }
@@ -1083,19 +1204,9 @@ static void install_unpacked(const wchar_t * work, bool replaceRunning, tInstall
     }
 
     if (code != 0) {
-        char   reason[256] = "the install script failed";
-        FILE * file        = _wfopen(errorFile, L"rb");
+        char reason[256];
 
-        if (file != NULL) {
-            size_t got = fread(reason, 1, sizeof(reason) - 1, file);
-
-            if (got > 3) {
-                reason[got] = '\0';
-                memmove(reason, reason + ((unsigned char)reason[0] == 0xEF ? 3 : 0), got + 1);   // a BOM, if any
-                reason[strcspn(reason, "\r\n")] = '\0';
-            }
-            fclose(file);
-        }
+        read_reason(errorFile, reason, sizeof(reason), "the install script failed");
         snprintf(message, sizeof(message), "The update could not be installed (%s).", reason);
         result_set(result, false, false, message);
         return;
@@ -1115,23 +1226,41 @@ typedef struct {
     char                 sha256[65];
     char                 userAgent[160];
     bool                 replaceRunning;
+    wchar_t              keepIn[WIDE_PATH];     // "" not to keep the download
+    bool                 choosing;
+    tNames               names;
     tSynthLibInstallDone done;
 } tInstallJob;
 
+// notes §10 - the download named by its digest in the caller's folder: there already, and still what it says
+static bool kept_download(const tInstallJob * job, wchar_t * kept) {
+    wchar_t digest[65];
+    char    got[65] = "";
+
+    if (job->keepIn[0] == L'\0') {
+        return false;
+    }
+    to_wide(job->sha256, digest, 65);
+    _snwprintf(kept, WIDE_PATH, L"%ls\\%ls.zip", job->keepIn, digest);
+    kept[WIDE_PATH - 1] = L'\0';
+    return is_file(kept) && file_sha256(kept, got) && (_stricmp(got, job->sha256) == 0);
+}
+
 static DWORD WINAPI install_thread(LPVOID arg) {
-    tInstallJob * job = arg;
-    wchar_t       temp[MAX_PATH];
-    wchar_t       work[WIDE_PATH];
-    wchar_t       zip[WIDE_PATH];
-    wchar_t       unpacked[WIDE_PATH];
-    wchar_t       tar[MAX_PATH];
-    wchar_t       commandLine[WIDE_PATH * 2 + 64];
-    char          error[128];
-    char          got[65] = "";
-    char          text[256];
-    HANDLE        file;
-    int           status;
-    tInstallResult result = {0};
+    tInstallJob *  job             = arg;
+    wchar_t        temp[MAX_PATH];
+    wchar_t        work[WIDE_PATH];
+    wchar_t        zip[WIDE_PATH];
+    wchar_t        kept[WIDE_PATH] = L"";
+    wchar_t        unpacked[WIDE_PATH];
+    wchar_t        tar[MAX_PATH];
+    wchar_t        commandLine[WIDE_PATH * 2 + 64];
+    char           error[128];
+    char           got[65]         = "";
+    char           text[256];
+    HANDLE         file;
+    int            status;
+    tInstallResult result          = {0};
 
     GetTempPathW(MAX_PATH, temp);
     _snwprintf(work, WIDE_PATH, L"%lssynthlib-update-%lu-%lu", temp, (unsigned long)GetCurrentProcessId(), (unsigned long)GetTickCount());
@@ -1140,13 +1269,17 @@ static DWORD WINAPI install_thread(LPVOID arg) {
     CreateDirectoryW(work, NULL);
     CreateDirectoryW(unpacked, NULL);
 
-    file = CreateFileW(zip, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (kept_download(job, kept)) {
+        wcscpy(zip, kept);
+        goto unpack;
+    }
+    file   = CreateFileW(zip, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
 
     if (file == INVALID_HANDLE_VALUE) {
         result_set(&result, false, false, "The download could not be saved.");
         goto finish;
     }
-    status = http_get(job->url, job->userAgent, false, DOWNLOAD_TIMEOUT_MS, NULL, NULL, file, error, sizeof(error));
+    status = http_get(job->url, job->userAgent, NULL, DOWNLOAD_TIMEOUT_MS, NULL, NULL, file, error, sizeof(error));
     CloseHandle(file);
 
     if (status != 200) {
@@ -1159,6 +1292,15 @@ static DWORD WINAPI install_thread(LPVOID arg) {
         result_set(&result, false, false, "The download does not match the checksum GitHub published for it, so it was not installed.");
         goto finish;
     }
+
+    if (kept[0] != L'\0') {
+        SHCreateDirectoryExW(NULL, job->keepIn, NULL);
+
+        if (MoveFileExW(zip, kept, MOVEFILE_COPY_ALLOWED | MOVEFILE_REPLACE_EXISTING)) {
+            wcscpy(zip, kept);
+        }
+    }
+unpack:
     // notes §9 - Windows' own tar (10 1803 and later) unpacks a zip
     system_tool(L"tar.exe", tar, MAX_PATH);
     _snwprintf(commandLine, WIDE_PATH * 2 + 64, L"\"%ls\" -xf \"%ls\" -C \"%ls\"", tar, zip, unpacked);
@@ -1167,7 +1309,7 @@ static DWORD WINAPI install_thread(LPVOID arg) {
         result_set(&result, false, false, "The downloaded zip would not unpack.");
         goto finish;
     }
-    install_unpacked(work, job->replaceRunning, &result);
+    install_unpacked(work, job->choosing ? &job->names : NULL, job->replaceRunning, &result);
 
 finish:
     remove_tree(work);
@@ -1176,33 +1318,188 @@ finish:
     return 0;
 }
 
-void synthlib_update_install(const char * repo, const char * assetUrl, const char * sha256, const char * userAgent, bool replaceRunning,
-                             tSynthLibInstallDone done) {
+static void fetch_and_install(const tSynthLibInstall * what, bool replaceRunning, tSynthLibInstallDone done) {
     char          prefix[200];
     tInstallJob * job;
 
-    snprintf(prefix, sizeof(prefix), "https://github.com/%s/releases/download/", repo);
+    snprintf(prefix, sizeof(prefix), "https://github.com/%s/releases/download/", what->repo);
 
     // Only this repository's own release files, and only with a digest to check them against
-    if ((assetUrl == NULL) || (strncmp(assetUrl, prefix, strlen(prefix)) != 0) || (sha256 == NULL) || (strlen(sha256) != 64)) {
+    if ((what->assetUrl == NULL) || (strncmp(what->assetUrl, prefix, strlen(prefix)) != 0) || (what->sha256 == NULL) || (strlen(what->sha256) != 64)) {
         done(false, false, "This release has no Windows zip that can be checked, so it cannot be installed from here.");
         return;
     }
-    job = calloc(1, sizeof(*job));
+    job                 = calloc(1, sizeof(*job));
 
     if (job == NULL) {
         done(false, false, "Out of memory.");
         return;
     }
-    snprintf(job->url, sizeof(job->url), "%s", assetUrl);
-    snprintf(job->sha256, sizeof(job->sha256), "%s", sha256);
-    snprintf(job->userAgent, sizeof(job->userAgent), "%s", userAgent);
+    snprintf(job->url, sizeof(job->url), "%s", what->assetUrl);
+    snprintf(job->sha256, sizeof(job->sha256), "%s", what->sha256);
+    snprintf(job->userAgent, sizeof(job->userAgent), "%s", what->userAgent);
+    to_wide(what->keepIn, job->keepIn, WIDE_PATH);
+    job->choosing       = (what->bundles != NULL);
+    take_names(&job->names, what->bundles, what->count);
     job->replaceRunning = replaceRunning;
     job->done           = done;
 
     if (!start_thread(install_thread, job)) {
         free(job);
         done(false, false, "The download could not be started.");
+    }
+}
+
+void synthlib_update_install(const char * repo, const char * assetUrl, const char * sha256, const char * userAgent, bool replaceRunning,
+                             tSynthLibInstallDone done) {
+    fetch_and_install(&(tSynthLibInstall){.repo = repo, .assetUrl = assetUrl, .sha256 = sha256, .userAgent = userAgent}, replaceRunning, done);
+}
+
+void synthlib_update_install_bundles(const tSynthLibInstall * what, tSynthLibInstallDone done) {
+    fetch_and_install(what, false, done);
+}
+
+int synthlib_update_installed(const char * bundle, char paths[][SYNTHLIB_INSTALL_PATH], int max) {
+    wchar_t name[64];
+    wchar_t path[WIDE_PATH];
+    int     count = 0;
+
+    to_wide(bundle, name, 64);
+
+    for (int i = 0; i < 2; i++) {
+        if (place_for(name, i, path) && (is_file(path) || (has_extension(name, L".vst3") && is_directory(path))) && (count < max)) {
+            to_utf8(path, paths[count++], SYNTHLIB_INSTALL_PATH);
+        }
+    }
+
+    return count;
+}
+
+// ---- notes §10: Remove -----------------------------------------------------------------------------------------
+
+typedef struct {
+    tNames               names;
+    tSynthLibInstallDone done;
+} tRemoveJob;
+
+// Each to the Recycle Bin, or under a test root to its own. First sees that nothing has one of the files open: Windows
+// would recycle half a folder, and ask about the rest in a window nobody sees
+static bool write_remove_script(const tNames * names, const wchar_t * script, const wchar_t * errorFile, int * found, bool * admin) {
+    FILE *  out = _wfopen(script, L"wb");
+    wchar_t root[WIDE_PATH];
+    wchar_t path[WIDE_PATH];
+
+    if (out == NULL) {
+        return false;
+    }
+    test_root(root);
+    fputs("\xEF\xBB\xBF$ErrorActionPreference = 'Stop'\r\n$bin = ", out);
+    ps_quoted(out, root);
+    fputs("\r\nAdd-Type -AssemblyName Microsoft.VisualBasic\r\n"
+          "function Free($path) {\r\n"
+          "    Get-ChildItem -LiteralPath $path -Recurse -File -Force | ForEach-Object {\r\n"
+          "        $name = $_.Name\r\n"
+          "        try { [IO.File]::Open($_.FullName, 'Open', 'ReadWrite', 'None').Close() }\r\n"
+          "        catch [UnauthorizedAccessException] { }\r\n"
+          "        catch { throw \"$name is in use: quit your DAW or whatever else has it open\" }\r\n"
+          "    }\r\n"
+          "}\r\n"
+          "function Recycle($path) {\r\n"
+          "    if (-not (Test-Path -LiteralPath $path)) { return }\r\n"
+          "    if ($bin) {\r\n"
+          "        New-Item -ItemType Directory -Force -Path \"$bin\\Recycled\" | Out-Null\r\n"
+          "        Move-Item -LiteralPath $path -Destination (\"$bin\\Recycled\\\" + [guid]::NewGuid().ToString('N').Substring(0, 8) + ' ' + (Split-Path -Leaf $path))\r\n"
+          "    } elseif (Test-Path -LiteralPath $path -PathType Container) {\r\n"
+          "        [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($path, 'OnlyErrorDialogs', 'SendToRecycleBin')\r\n"
+          "    } else {\r\n"
+          "        [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($path, 'OnlyErrorDialogs', 'SendToRecycleBin')\r\n"
+          "    }\r\n"
+          "}\r\n"
+          "try {\r\n", out);
+
+    for (int pass = 0; pass < 2; pass++) {
+        for (int i = 0; i < names->count; i++) {
+            bool app = has_extension(names->name[i], L".exe");
+
+            for (int place = 0; place < 2; place++) {
+                if (!place_for(names->name[i], place, path) || (!is_file(path) && (app || !is_directory(path)))) {
+                    continue;
+                }
+
+                if (app) {    // the folder that is its own
+                    *wcsrchr(path, L'\\') = L'\0';
+                }
+                *found += pass;
+                *admin  = *admin || !folder_writable(path);
+                fputs((pass == 0) ? "    Free " : "    Recycle ", out);
+                ps_quoted(out, path);
+                fputs("\r\n", out);
+            }
+
+            if (app && (pass == 1) && start_menu_link(names->name[i], path) && is_file(path)) {
+                fputs("    Recycle ", out);
+                ps_quoted(out, path);
+                fputs("\r\n", out);
+            }
+        }
+    }
+
+    fputs("    exit 0\r\n} catch {\r\n    [IO.File]::WriteAllText(", out);
+    ps_quoted(out, errorFile);
+    fputs(", $_.Exception.Message)\r\n    exit 1\r\n}\r\n", out);
+    return fclose(out) == 0;
+}
+
+static DWORD WINAPI remove_thread(LPVOID arg) {
+    tRemoveJob * job       = arg;
+    wchar_t      temp[MAX_PATH];
+    wchar_t      work[WIDE_PATH];
+    wchar_t      script[WIDE_PATH];
+    wchar_t      errorFile[WIDE_PATH];
+    char         reason[256];
+    char         message[400];
+    int          found     = 0;
+    bool         admin     = false;
+    bool         cancelled = false;
+    int          code      = -1;
+
+    GetTempPathW(MAX_PATH, temp);
+    _snwprintf(work, WIDE_PATH, L"%lssynthlib-remove-%lu-%lu", temp, (unsigned long)GetCurrentProcessId(), (unsigned long)GetTickCount());
+    _snwprintf(script, WIDE_PATH, L"%ls\\remove.ps1", work);
+    _snwprintf(errorFile, WIDE_PATH, L"%ls\\error.txt", work);
+    CreateDirectoryW(work, NULL);
+
+    if (write_remove_script(&job->names, script, errorFile, &found, &admin)) {
+        code = (found > 0) ? run_script(script, admin, &cancelled) : 0;
+    }
+    read_reason(errorFile, reason, sizeof(reason), "the script that removes it failed");
+    remove_tree(work);
+
+    if (cancelled) {
+        job->done(false, false, "Removing needs an administrator's permission here, and it was not given. Nothing was changed.");
+    } else if (code != 0) {
+        snprintf(message, sizeof(message), "Not everything could be removed (%s).", reason);
+        job->done(false, false, message);
+    } else {
+        job->done(true, false, (found > 0) ? "Moved to the Recycle Bin." : "It was not installed.");
+    }
+    free(job);
+    return 0;
+}
+
+void synthlib_update_remove_bundles(const char *const * bundles, int count, tSynthLibInstallDone done) {
+    tRemoveJob * job = calloc(1, sizeof(*job));
+
+    if (job == NULL) {
+        done(false, false, "Out of memory.");
+        return;
+    }
+    take_names(&job->names, bundles, count);
+    job->done = done;
+
+    if (!start_thread(remove_thread, job)) {
+        free(job);
+        done(false, false, "It could not be started.");
     }
 }
 
@@ -1226,7 +1523,7 @@ void synthlib_update_relaunch(void) {
         quoted[used++] = *c;
     }
 
-    quoted[used] = L'\0';
+    quoted[used]      = L'\0';
     system_tool(L"WindowsPowerShell\\v1.0\\powershell.exe", powershell, MAX_PATH);
     _snwprintf(commandLine, WIDE_PATH * 2 + 256,
                L"\"%ls\" -NoProfile -NonInteractive -WindowStyle Hidden -Command \"Wait-Process -Id %lu -ErrorAction SilentlyContinue; Start-Process -FilePath '%ls'\"",
@@ -1241,17 +1538,109 @@ void synthlib_update_relaunch(void) {
     }
 }
 
-// notes §7 - no Windows product draws its own panel yet, so SynthLib's own alert stands in
+// ---- notes §7: the system's dialogs -----------------------------------------------------------------------------
+
+typedef struct tDialog {
+    UINT_PTR         timer;
+    wchar_t          title[256];
+    wchar_t          message[4096];
+    wchar_t          label[3][64];
+    int              labels;
+    void (*done)(int choice);
+    struct tDialog * next;
+} tDialog;
+
+static tDialog * sDialogs;    // waiting for their timers; the main thread's only
+
+static int show_dialog(const tDialog * d) {
+    typedef HRESULT (WINAPI * tTaskDialog)(const TASKDIALOGCONFIG *, int *, int *, BOOL *);
+    static const UINT kBoxes[3] = {MB_OK, MB_OKCANCEL, MB_YESNOCANCEL};
+    HMODULE           controls  = LoadLibraryW(L"comctl32.dll");
+    tTaskDialog       ask       = (controls != NULL) ? (tTaskDialog)(void *)GetProcAddress(controls, "TaskDialogIndirect") : NULL;
+    TASKDIALOG_BUTTON buttons[3];
+    TASKDIALOGCONFIG  config    = {.cbSize = sizeof(config)};
+    int               pressed   = 0;
+
+    for (int i = 0; i < d->labels; i++) {
+        buttons[i].nButtonID     = 100 + i;
+        buttons[i].pszButtonText = d->label[i];
+    }
+
+    config.hwndParent         = GetActiveWindow();
+    config.dwFlags            = TDF_ALLOW_DIALOG_CANCELLATION | TDF_POSITION_RELATIVE_TO_WINDOW;
+    config.pszWindowTitle     = d->title;
+    config.pszMainInstruction = d->title;
+    config.pszContent         = d->message;
+    config.cButtons           = (UINT)d->labels;
+    config.pButtons           = buttons;
+    config.nDefaultButton     = 100;
+
+    if ((ask != NULL) && SUCCEEDED(ask(&config, &pressed, NULL, NULL))) {
+        return ((pressed >= 100) && (pressed < 100 + d->labels)) ? (pressed - 100) : -1;
+    }
+
+    // Without version 6 of the common controls in the program's manifest: Windows' own words on the buttons
+    switch (MessageBoxW(GetActiveWindow(), d->message, d->title, kBoxes[d->labels - 1])) {
+        case IDOK:
+        case IDYES:
+            return 0;
+
+        case IDNO:
+            return 1;
+
+        default:
+            return (d->labels == 2) ? 1 : -1;
+    }
+}
+
+static VOID CALLBACK dialog_due(HWND hwnd, UINT message, UINT_PTR id, DWORD time) {
+    (void)hwnd;
+    (void)message;
+    (void)time;
+    KillTimer(NULL, id);
+
+    for (tDialog ** at = &sDialogs; *at != NULL; at = &(*at)->next) {
+        if ((*at)->timer == id) {
+            tDialog * d      = *at;
+
+            *at = d->next;
+
+            int       choice = show_dialog(d);
+
+            if (d->done != NULL) {
+                d->done(choice);
+            }
+            free(d);
+            return;
+        }
+    }
+}
+
+// Later, from the message loop: never from inside the frame or click that asked
 void synthlib_update_native_dialog(const char * title, const char * message, const char * label0, const char * label1,
                                    const char * label2, void (*done)(int choice)) {
-    (void)label0;
-    (void)label1;
-    (void)label2;
-    show_alert(title, message);
+    const char * labels[3] = {label0, label1, label2};
+    tDialog *    d         = calloc(1, sizeof(*d));
 
-    if (done != NULL) {
-        done(-1);
+    if (d == NULL) {
+        return;
     }
+    to_wide(title, d->title, 256);
+    to_wide(message, d->message, 4096);
+
+    for (int i = 0; i < 3; i++) {
+        if (labels[i] != NULL) {
+            to_wide(labels[i], d->label[d->labels++], 64);
+        }
+    }
+
+    if (d->labels == 0) {
+        wcscpy(d->label[d->labels++], L"OK");
+    }
+    d->done  = done;
+    d->next  = sDialogs;
+    sDialogs = d;
+    d->timer = SetTimer(NULL, 0, USER_TIMER_MINIMUM, dialog_due);
 }
 
 #endif // _WIN32

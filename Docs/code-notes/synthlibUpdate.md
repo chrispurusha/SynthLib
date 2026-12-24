@@ -141,7 +141,9 @@ Added 2026-12-08, the same answers as the Mac's through the same `synthlibUpdate
   (tried by making a file there), the script runs through `ShellExecuteEx` with the `runas` verb and Windows asks;
   declining changes nothing and says so.
 - **Relaunch Now** starts a hidden PowerShell that waits for this process to end and starts the new `.exe`.
-- **Native dialogs** (§7) fall back to SynthLib's alert: no Windows product draws its own panel yet.
+- **Native dialogs** (§7) are task dialogs since 2026-12-24, which need version 6 of the common controls in the program's
+  manifest; without it, a message box with Windows' own button words. Shown from a timer, so never from inside the frame that asked.
+- **The JSON reader** is `synthlibJson.h`, and `synthlibUpdateWin.h` offers the fetch, for a product's own requests.
 
 Tested 2026-12-08 on Windows 11 on ARM against V1.0.11 of both repositories, installing into a test folder: the
 fetch, digest, unpacking, a single-file and a bundle `.vst3`, an `.exe` replaced while running, only the installed
@@ -161,4 +163,11 @@ holds sixteen fetches it once. It is checked against the digest again each time.
 alone. macOS moves what it can; the rest goes through the password script. `synthlib_update_progress()` is the running
 download's. With `SYNTHLIB_UPDATE_ROOT` set, installing and removing stay under that folder, its Trash included.
 
-macOS only: Windows has only its declarations. First user: ChrisPurushaInstaller.
+First user: ChrisPurushaInstaller.
+
+**Windows** (2026-12-24). A file not installed yet: an `.exe` goes in its own folder in `%LOCALAPPDATA%\Programs`, which needs no
+administrator, with a Start menu entry, and with the folders beside it in the zip when it is the zip's only `.exe`
+(SynthPatchLibEdit's `layouts`). A `.vst3` goes in `%CommonProgramFiles%\VST3`: a single file on an Intel PC, and on an ARM one a
+bundle with both machines' DLLs, as a host there may be an emulated Intel one. Removing sends an application's whole folder,
+its Start menu entry or the plug-in to the Recycle Bin, and refuses first if a file is open somewhere, since Windows would otherwise take
+half a folder.
