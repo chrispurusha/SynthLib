@@ -224,11 +224,17 @@ public:
     ParamValue lastValue = -1.0;
     int        restarts = 0;
     int32      restartFlags = 0;
+    IEditController * readBack = nullptr;   // a host that asks the controller for the value it was just given
+    ParamValue readValue = -1.0;
     tresult PLUGIN_API queryInterface(const TUID, void ** o) override { *o = nullptr; return kNoInterface; }
     uint32 PLUGIN_API addRef(void) override { return 1; }
     uint32 PLUGIN_API release(void) override { return 1; }
     tresult PLUGIN_API beginEdit(ParamID) override { return kResultOk; }
-    tresult PLUGIN_API performEdit(ParamID id, ParamValue v) override { edits++; lastId = id; lastValue = v; return kResultOk; }
+    tresult PLUGIN_API performEdit(ParamID id, ParamValue v) override {
+        edits++; lastId = id; lastValue = v;
+        if (readBack != nullptr) { readValue = readBack->getParamNormalized(id); }
+        return kResultOk;
+    }
     tresult PLUGIN_API endEdit(ParamID) override { return kResultOk; }
     tresult PLUGIN_API restartComponent(int32 flags) override { restarts++; restartFlags |= flags; return kResultOk; }
 };
@@ -310,7 +316,9 @@ int main(void) {
     check("controller 2 edit reaches instance 2", fabs(f2->values[0] - 0.7) < 1e-9);
     check("instance 1 unchanged by controller 2", fabs(f1->values[0] - 0.3) < 1e-9);
 
+    p1.handler.readBack = p1.ctrl;
     synthlib_plugin_param_edited(f1, 1, 0.4);
+    check("a host reading the value back during the edit gets the new one", fabs(p1.handler.readValue - 0.4) < 1e-9);
     check("param_edited(inst 1) reaches handler 1", (p1.handler.edits == 1) && (p1.handler.lastId == 1)
           && (fabs(p1.handler.lastValue - 0.4) < 1e-9));
     check("param_edited(inst 1) does not reach handler 2", p2.handler.edits == 0);

@@ -1093,12 +1093,13 @@ public:
     // BEGIN, PERFORM, END, as one gesture. That is what lets a host record the move as automation
     // and show the parameter as touched, rather than seeing a value appear from nowhere. Main thread.
     void report_edit(uint32_t id, double normalized) {
+        setParamNormalized((ParamID)id, normalized);   // first: a host may read it back from here. notes §18
+
         if (componentHandler != nullptr) {
             componentHandler->beginEdit((ParamID)id);
             componentHandler->performEdit((ParamID)id, normalized);
             componentHandler->endEdit((ParamID)id);
         }
-        setParamNormalized((ParamID)id, normalized);
     }
 
     // ONLY THE CONTROLLER CAN SAY THIS. restartComponent() lives on IComponentHandler, which a

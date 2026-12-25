@@ -170,3 +170,10 @@ Cubase wants the list as well: it asks `IUnitInfo::getUnitByBus` which unit a MI
 of that unit only if the unit has a program list. Without it the program changes in a part were dropped with nothing said. So a
 plug-in with a program parameter gives one unit, the root, whose list has a program for each of the parameter's steps, named
 as the parameter's own text names them. One without a program parameter is not asked: the interface is not given at all.
+
+## 18. The controller's own copy before the host is told (2026-12-25)
+`report_edit()` stores the value, then calls `performEdit()`. Cubase takes a new value from the controller
+(`getParamNormalized()`) rather than from the call, and sends what it reads to the processor. With the two the other way
+round it read the value from before the edit, so a program change was undone a moment after it was made: the
+instrument loaded the new sound and Cubase put the old one's values back. `test/multiInstanceTest.cpp` has a host that
+reads the value back during the edit.
