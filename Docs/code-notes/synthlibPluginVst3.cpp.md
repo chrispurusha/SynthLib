@@ -162,3 +162,11 @@ set wantsTransport: without it the Audio Unit wrapper never asks the host for te
 no events and parameters go through `setParam` rather than `paramPoints`, since no block will use the points. The
 block in which the bypass is lifted was begun that way, so the plug-in runs from the next one: one block late, and
 faded in. The output buses then say they are silent, through the same silenceFlags as any other block of zeros.
+
+## 17. A list of programs (2026-12-25)
+
+A program change reaches a VST3 as a move of the parameter flagged `kIsProgramChange`. Ableton Live looks for the flag alone.
+Cubase wants the list as well: it asks `IUnitInfo::getUnitByBus` which unit a MIDI channel plays, and moves the program parameter
+of that unit only if the unit has a program list. Without it the program changes in a part were dropped with nothing said. So a
+plug-in with a program parameter gives one unit, the root, whose list has a program for each of the parameter's steps, named
+as the parameter's own text names them. One without a program parameter is not asked: the interface is not given at all.

@@ -17,6 +17,7 @@
 #include "pluginterfaces/vst/ivstaudioprocessor.h"
 #include "pluginterfaces/vst/ivsteditcontroller.h"
 #include "pluginterfaces/vst/ivstmessage.h"
+#include "pluginterfaces/vst/ivstunits.h"
 #include "pluginterfaces/vst/ivsthostapplication.h"
 #include "pluginterfaces/gui/iplugview.h"
 
@@ -82,7 +83,7 @@ static void fake_message(void * inst, const char *, int64_t value) {
     f->lastMessage = value;
 }
 
-static const tSynthLibParam gParams[2] = {
+static tSynthLibParam gParams[2] = {
     { 0, "One", "One", eSynthLibUnitPercent, 0.0, 100.0, 0.0, 0, SYNTHLIB_MIDI_MOD_WHEEL, 0 },
     { 1, "Two", "Two", eSynthLibUnitPercent, 0.0, 100.0, 0.0, 0, SYNTHLIB_MIDI_NONE, 0 },
 };
@@ -449,6 +450,30 @@ int main(void) {
     p3.proc->setActive(false);
     audio->release();
     free_pair(p3);
+
+    printf("a list of programs, only with a program parameter\n");
+    IEditController *     ctrl = nullptr;
+    IUnitInfo *           unit = nullptr;
+    UnitInfo              root = {};
+    ProgramListInfo       list = {};
+    UnitID                which = -1;
+    String128             name = {};
+    TUID                  cc;
+    tSynthLibParam        was  = gParams[1];
+    memcpy(cc, gCtrl, 16);
+    factory->createInstance(cc, IEditController::iid, (void **)&ctrl);
+    check("none without one", ctrl->queryInterface(IUnitInfo::iid, (void **)&unit) != kResultOk);
+    gParams[1].flags     = SYNTHLIB_PARAM_PROGRAM;
+    gParams[1].stepCount = 127;
+    check("one with it", (ctrl->queryInterface(IUnitInfo::iid, (void **)&unit) == kResultOk) && (unit->getUnitCount() == 1));
+    check("a channel's unit has the list of 128", (unit->getUnitByBus(kEvent, kInput, 0, 3, which) == kResultOk)
+          && (unit->getUnitInfo(0, root) == kResultOk) && (root.id == which)
+          && (unit->getProgramListInfo(0, list) == kResultOk) && (list.id == root.programListId) && (list.programCount == 128));
+    check("each program has a name", (unit->getProgramName(list.id, 127, name) == kResultOk) && (name[0] != 0)
+          && (unit->getProgramName(list.id, 128, name) != kResultOk));
+    unit->release();
+    ctrl->release();
+    gParams[1] = was;
 
     printf("%s (%d failure%s)\n", (gFailures == 0) ? "ALL PASSED" : "FAILED", gFailures, (gFailures == 1) ? "" : "s");
     return (gFailures == 0) ? 0 : 1;

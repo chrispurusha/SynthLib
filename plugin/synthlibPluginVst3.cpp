@@ -40,6 +40,7 @@
 #include "pluginterfaces/vst/ivstmessage.h"
 #include "pluginterfaces/vst/ivsthostapplication.h"
 #include "pluginterfaces/vst/ivstprocesscontext.h"
+#include "pluginterfaces/vst/ivstunits.h"
 
 #include "synthlibFpu.h"
 #include "synthlibOnOff.h"
@@ -1038,7 +1039,9 @@ private:
 // The controller
 // ------------------------------------------------------------------------------------------------
 
-class SynthLibController : public IEditController, public IMidiMapping, public IConnectionPoint {
+static const ProgramListID PROGRAM_LIST = 1;
+
+class SynthLibController : public IEditController, public IMidiMapping, public IConnectionPoint, public IUnitInfo {
 public:
     explicit SynthLibController(const tSynthLibPluginDesc * descriptor)
         : refCount(1), desc(descriptor) {
@@ -1116,6 +1119,11 @@ public:
         QUERY_INTERFACE(iid, obj, IEditController::iid, IEditController)
         QUERY_INTERFACE(iid, obj, IMidiMapping::iid, IMidiMapping)
         QUERY_INTERFACE(iid, obj, IConnectionPoint::iid, IConnectionPoint)
+        tSynthLibParamDesc program;
+
+        if (program_param(&program)) {
+            QUERY_INTERFACE(iid, obj, IUnitInfo::iid, IUnitInfo)   // notes §17
+        }
         *obj = nullptr;
         return kNoInterface;
     }
@@ -1304,6 +1312,116 @@ public:
 
     int32 PLUGIN_API getParameterCount(void) SMTG_OVERRIDE {
         return (int32)params.count;
+    }
+
+    // ---- IUnitInfo - notes §17: one unit with one list, the program parameter's ----------------
+    bool program_param(tSynthLibParamDesc * p) const {
+        void * inst = instance();
+
+        for (uint32_t i = 0; i < params.count; i++) {
+            if (synthlib_param_describe(desc, inst, i, p) && ((p->flags & SYNTHLIB_PARAM_PROGRAM) != 0u) && (p->stepCount > 0)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    int32 PLUGIN_API getUnitCount(void) SMTG_OVERRIDE {
+        return 1;
+    }
+
+    tresult PLUGIN_API getUnitInfo(int32 unitIndex, UnitInfo & info) SMTG_OVERRIDE {
+        memset(&info, 0, sizeof(info));
+
+        if (unitIndex != 0) {
+            return kResultFalse;
+        }
+        info.id            = kRootUnitId;
+        info.parentUnitId  = kNoParentUnitId;
+        info.programListId = PROGRAM_LIST;
+        copy_name(info.name, "Root");
+        return kResultOk;
+    }
+
+    int32 PLUGIN_API getProgramListCount(void) SMTG_OVERRIDE {
+        return 1;
+    }
+
+    tresult PLUGIN_API getProgramListInfo(int32 listIndex, ProgramListInfo & info) SMTG_OVERRIDE {
+        tSynthLibParamDesc p;
+
+        memset(&info, 0, sizeof(info));
+
+        if ((listIndex != 0) || !program_param(&p)) {
+            return kResultFalse;
+        }
+        info.id           = PROGRAM_LIST;
+        info.programCount = p.stepCount + 1;
+        copy_name(info.name, "Programs");
+        return kResultOk;
+    }
+
+    tresult PLUGIN_API getProgramName(ProgramListID listId, int32 programIndex, String128 name) SMTG_OVERRIDE {
+        tSynthLibParamDesc p;
+        char               text[128];
+
+        if ((listId != PROGRAM_LIST) || !program_param(&p) || (programIndex < 0) || (programIndex > p.stepCount)) {
+            return kResultFalse;
+        }
+
+        if (!synthlib_param_text(desc, instance(), &p, (double)programIndex / (double)p.stepCount, text, sizeof(text))) {
+            snprintf(text, sizeof(text), "%d", (int)programIndex + 1);
+        }
+        copy_name(name, text);
+        return kResultOk;
+    }
+
+    tresult PLUGIN_API getProgramInfo(ProgramListID listId, int32 programIndex, Steinberg::Vst::CString attributeId, String128 attributeValue) SMTG_OVERRIDE {
+        (void)listId;
+        (void)programIndex;
+        (void)attributeId;
+        attributeValue[0] = 0;
+        return kResultFalse;
+    }
+
+    tresult PLUGIN_API hasProgramPitchNames(ProgramListID listId, int32 programIndex) SMTG_OVERRIDE {
+        (void)listId;
+        (void)programIndex;
+        return kResultFalse;
+    }
+
+    tresult PLUGIN_API getProgramPitchName(ProgramListID listId, int32 programIndex, int16 midiPitch, String128 name) SMTG_OVERRIDE {
+        (void)listId;
+        (void)programIndex;
+        (void)midiPitch;
+        name[0] = 0;
+        return kResultFalse;
+    }
+
+    UnitID PLUGIN_API getSelectedUnit(void) SMTG_OVERRIDE {
+        return kRootUnitId;
+    }
+
+    tresult PLUGIN_API selectUnit(UnitID unitId) SMTG_OVERRIDE {
+        return (unitId == kRootUnitId) ? kResultOk : kResultFalse;
+    }
+
+    tresult PLUGIN_API getUnitByBus(MediaType type, BusDirection dir, int32 busIndex, int32 channel, UnitID & unitId) SMTG_OVERRIDE {
+        (void)channel;                   // any channel's program change
+
+        if ((type != kEvent) || (dir != kInput) || (busIndex != 0)) {
+            return kResultFalse;
+        }
+        unitId = kRootUnitId;
+        return kResultOk;
+    }
+
+    tresult PLUGIN_API setUnitProgramData(int32 listOrUnitId, int32 programIndex, IBStream * data) SMTG_OVERRIDE {
+        (void)listOrUnitId;
+        (void)programIndex;
+        (void)data;
+        return kResultFalse;
     }
 
     tresult PLUGIN_API getParameterInfo(int32 paramIndex, ParameterInfo & info) SMTG_OVERRIDE {
