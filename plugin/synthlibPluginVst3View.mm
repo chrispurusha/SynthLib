@@ -32,6 +32,7 @@
 
 #include "synthlibPlugin.h"
 #include "synthlibPluginVst3View.h"
+#include "synthlibEditorSize.h"
 
 using namespace Steinberg;
 
@@ -87,11 +88,11 @@ public:
             return false;       // no channel to the host; the caller must leave the window alone
         }
         ViewRect rect = {};
+        int      w, h;
 
-        rect.left   = 0;
-        rect.top    = 0;
-        rect.right  = (int32)width;
-        rect.bottom = (int32)height;
+        synthlib_editor_pixels(desc, 1.0, width, height, &w, &h);
+        rect.right  = w;
+        rect.bottom = h;
         return (plugFrame->resizeView(this, &rect) == kResultOk);
     }
 
@@ -195,10 +196,13 @@ public:
         if (size == nullptr) {
             return kInvalidArgument;
         }
+        int width, height;
+
+        synthlib_editor_pixels(desc, 1.0, currentWidth, currentHeight, &width, &height);
         size->left   = 0;
         size->top    = 0;
-        size->right  = (int32)currentWidth;
-        size->bottom = (int32)currentHeight;
+        size->right  = width;
+        size->bottom = height;
         return kResultOk;
     }
 
@@ -256,31 +260,11 @@ public:
         if (rect == nullptr) {
             return kInvalidArgument;
         }
-        const tSynthLibPluginDesc * d      = desc;
-        double                      wanted = (double)(rect->right - rect->left);
+        int width = (int)(rect->right - rect->left), height = (int)(rect->bottom - rect->top);
 
-        if (d->editorFreeAspect) {   // synthlibPlugin.h notes §25a
-            double minHeight = (d->editorAspect > 0.0) ? (d->editorMinWidth / d->editorAspect) : d->editorMinWidth;
-
-            rect->right = rect->left + (int32)lround(clamp_width(wanted));
-
-            if ((double)(rect->bottom - rect->top) < minHeight) {
-                rect->bottom = rect->top + (int32)lround(minHeight);
-            }
-            return kResultTrue;
-        }
-
-        if (d->editorAspect > 0.0) {
-            double fromHeight = (double)(rect->bottom - rect->top) * d->editorAspect;
-
-            wanted = (wanted + fromHeight) * 0.5;
-        }
-        wanted      = clamp_width(wanted);
-        rect->right = rect->left + (int32)lround(wanted);
-
-        if (d->editorAspect > 0.0) {
-            rect->bottom = rect->top + (int32)lround(wanted / d->editorAspect);
-        }
+        synthlib_editor_constrain(desc, 1.0, &width, &height);
+        rect->right  = rect->left + width;
+        rect->bottom = rect->top + height;
         return kResultTrue;
     }
 
@@ -302,14 +286,7 @@ private:
     }
 
     double clamp_width(double width) const {
-        if (width < desc->editorMinWidth) {
-            width = desc->editorMinWidth;
-        }
-
-        if ((desc->editorMaxWidth > 0.0) && (width > desc->editorMaxWidth)) {
-            width = desc->editorMaxWidth;
-        }
-        return width;
+        return synthlib_editor_clamp(desc, width);
     }
 
     std::atomic<int32>          refCount;

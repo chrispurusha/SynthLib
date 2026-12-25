@@ -34,6 +34,7 @@
 
 #include "synthlibPlugin.h"
 #include "synthlibPluginVst3View.h"
+#include "synthlibEditorSize.h"
 #include "synthlibViewX11.h"
 
 using namespace Steinberg;
@@ -140,9 +141,11 @@ public:
             return false;
         }
         ViewRect rect = {};
+        int      w, h;
 
-        rect.right  = pixels(width);
-        rect.bottom = pixels(height);
+        synthlib_editor_pixels(desc, scale, width, height, &w, &h);
+        rect.right  = w;
+        rect.bottom = h;
         return (plugFrame->resizeView(this, &rect) == kResultOk);
     }
 
@@ -166,7 +169,10 @@ public:
         scale = (double)factor;
 
         if (view != nullptr) {
-            view->resize(view->self, pixels(currentWidth), pixels(currentHeight));
+            int w, h;
+
+            synthlib_editor_pixels(desc, scale, currentWidth, currentHeight, &w, &h);
+            view->resize(view->self, w, h);
             request_resize(currentWidth, currentHeight);
         }
         return kResultOk;
@@ -209,7 +215,10 @@ public:
             return kResultFalse;
         }
         view->attach(view->self, (unsigned long)(uintptr_t)parent);
-        view->resize(view->self, pixels(currentWidth), pixels(currentHeight));
+        int w, h;
+
+        synthlib_editor_pixels(desc, scale, currentWidth, currentHeight, &w, &h);
+        view->resize(view->self, w, h);
         events.view = view;
         timer.view  = view;
         runLoop->registerEventHandler(&events, view->fd);
@@ -265,10 +274,13 @@ public:
         if (size == nullptr) {
             return kInvalidArgument;
         }
+        int width, height;
+
+        synthlib_editor_pixels(desc, scale, currentWidth, currentHeight, &width, &height);
         size->left   = 0;
         size->top    = 0;
-        size->right  = pixels(currentWidth);
-        size->bottom = pixels(currentHeight);
+        size->right  = width;
+        size->bottom = height;
         return kResultOk;
     }
 
@@ -319,38 +331,15 @@ public:
         if (rect == nullptr) {
             return kInvalidArgument;
         }
-        double wanted = (double)(rect->right - rect->left) / scale;
+        int width = (int)(rect->right - rect->left), height = (int)(rect->bottom - rect->top);
 
-        if (desc->editorFreeAspect) {   // synthlibPlugin.h notes §25a of the Windows view
-            double minHeight = (desc->editorAspect > 0.0) ? (desc->editorMinWidth / desc->editorAspect) : desc->editorMinWidth;
-
-            rect->right = rect->left + pixels(clamp_width(wanted));
-
-            if ((double)(rect->bottom - rect->top) / scale < minHeight) {
-                rect->bottom = rect->top + pixels(minHeight);
-            }
-            return kResultTrue;
-        }
-
-        if (desc->editorAspect > 0.0) {
-            double fromHeight = (double)(rect->bottom - rect->top) / scale * desc->editorAspect;
-
-            wanted = (wanted + fromHeight) * 0.5;
-        }
-        wanted      = clamp_width(wanted);
-        rect->right = rect->left + pixels(wanted);
-
-        if (desc->editorAspect > 0.0) {
-            rect->bottom = rect->top + pixels(wanted / desc->editorAspect);
-        }
+        synthlib_editor_constrain(desc, scale, &width, &height);
+        rect->right  = rect->left + width;
+        rect->bottom = rect->top + height;
         return kResultTrue;
     }
 
 private:
-    int32 pixels(double logical) const {
-        return (int32)lround(logical * scale);
-    }
-
     void forget(void) {
         for (size_t i = 0; i < gOpenViews.size(); i++) {
             if (gOpenViews[i] == this) {
@@ -365,14 +354,7 @@ private:
     }
 
     double clamp_width(double width) const {
-        if (width < desc->editorMinWidth) {
-            width = desc->editorMinWidth;
-        }
-
-        if ((desc->editorMaxWidth > 0.0) && (width > desc->editorMaxWidth)) {
-            width = desc->editorMaxWidth;
-        }
-        return width;
+        return synthlib_editor_clamp(desc, width);
     }
 
     std::atomic<int32>          refCount;
