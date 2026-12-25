@@ -57,6 +57,7 @@ struct tSset {
     _Atomic size_t     bytes;
     atomic_int         ready;
     atomic_bool        on, quit;
+    bool               nearest;         // notes §8
     tSsetSet *         retired;         // the worker's
     float *            scratch;
     uint32_t           rng;
@@ -360,6 +361,49 @@ void sset_block(tSset * p, bool inside) {   // notes §3
     }
 }
 
+static void ask(tSset * p, int key) {   // notes §2: the ring's one writer
+    if (!atomic_exchange(&p->asked[key], true)) {
+        unsigned in = atomic_load(&p->ringIn);
+
+        if (in - atomic_load(&p->ringOut) < RING) {
+            atomic_store(&p->ring[in % RING], (unsigned)key);
+            atomic_store(&p->ringIn, in + 1u);
+            pthread_cond_signal(&p->wake);   // notes §1: without the lock
+        } else {
+            atomic_store(&p->asked[key], false);
+        }
+    }
+}
+
+void sset_nearest(tSset * p, bool on) {
+    if (p != NULL) {
+        p->nearest = on;
+    }
+}
+
+void sset_ask(tSset * p, int voice, int alt, int velocity) {
+    if ((p != NULL) && (voice >= 0) && (voice < p->voices)) {
+        ask(p, voice * KEYS_PER_VOICE + ((alt != 0) ? 128 : 0) + (velocity & 127));
+    }
+}
+
+static tSsetSet * nearest_set(tSset * p, int key) {   // notes §8: the same sound at the velocity closest, its settings of a moment ago or not
+    int first = key - (key % 128);
+
+    for (int away = 0; away < 128; away++) {
+        for (int side = -1; side <= 1; side += 2) {
+            int        at = key + away * side;
+            tSsetSet * s  = ((at >= first) && (at < first + 128)) ? atomic_load(&p->entry[at]) : NULL;
+
+            if (s != NULL) {
+                return s;
+            }
+        }
+    }
+
+    return NULL;
+}
+
 bool sset_take(tSset * p, int voice, int alt, int velocity, uint32_t sig, int avoid, tSsetHit * hit, int * variant) {   // notes §2
     if ((p == NULL) || !atomic_load_explicit(&p->on, memory_order_relaxed) || (voice < 0) || (voice >= p->voices)) {
         return false;
@@ -370,18 +414,12 @@ bool sset_take(tSset * p, int voice, int alt, int velocity, uint32_t sig, int av
     atomic_store_explicit(&p->used[key], atomic_fetch_add_explicit(&p->clock, 1u, memory_order_relaxed) + 1u, memory_order_relaxed);
 
     if ((s == NULL) || (s->sig != sig)) {
-        if (!atomic_exchange(&p->asked[key], true)) {
-            unsigned in = atomic_load(&p->ringIn);
+        ask(p, key);
+        s = p->nearest ? nearest_set(p, key) : NULL;
 
-            if (in - atomic_load(&p->ringOut) < RING) {
-                atomic_store(&p->ring[in % RING], (unsigned)key);
-                atomic_store(&p->ringIn, in + 1u);
-                pthread_cond_signal(&p->wake);   // notes §1: without the lock
-            } else {
-                atomic_store(&p->asked[key], false);
-            }
+        if (s == NULL) {
+            return false;
         }
-        return false;
     }
     atomic_fetch_add(&s->refs, 1);
     int        count = atomic_load_explicit(&s->count, memory_order_acquire);

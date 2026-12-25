@@ -57,3 +57,10 @@ drum engines) rather than stopping dead. `sset_sound_start()` takes a render (fa
 `sset_sound_step()` gives one sample and says whether it still sounds, `sset_sound_fade()` makes both fade from now (a closed hat
 choking an open one) and `sset_sound_cut()` stops both at once (hats that are one circuit). The engine keeps its own
 bit of which voices are playing, and its own rules for which hits may come from a set.
+
+## 8. A machine too slow for the voice itself (2026-12-25)
+
+On an Akai MPC the circuits cannot be played live at all: with several sounding they cost more than half a core of a fast Mac. There the caller
+asks for `sset_nearest()`: a hit whose set is not ready is still asked for, and meanwhile takes the nearest set there is for the same sound -
+the closest velocity, whatever settings it was rendered with. `sset_ask()` has sets made before the first hit. Until a sound's first render
+is ready `sset_take()` returns false, and the caller plays nothing. Off, nothing changes: a render whose settings moved is never used.

@@ -27,6 +27,7 @@
 #include <unistd.h>
 
 #include "synthlibPresets.h"
+#include "synthlibPluginFiles.h"
 
 typedef struct {
     const tSlpDesc * d;
@@ -61,6 +62,15 @@ static void * extra_of(tBank * b, int slot) {
 
 static void dir_of(const tSlpDesc * d, char * dir, size_t size) {   // the product's settings folder
     const char * home = getenv("HOME");
+
+#if defined (SYNTHLIB_DRIVE_PRESETS) && defined (__linux__)   // the MPC: <drive>/<this folder>/<product>, beside "VST2 Plugins"
+    char         drive[600];
+
+    if (synthlib_plugin_library_dir((const void *)slp_join, 4, drive, sizeof(drive))) {
+        snprintf(dir, size, "%s/" SYNTHLIB_DRIVE_PRESETS "/%s", drive, d->product);
+        return;
+    }
+#endif
 
 #ifdef __APPLE__
     snprintf(dir, size, "%s/Library/Application Support/%s", home ? home : ".", d->product);

@@ -192,7 +192,7 @@ release_linux_app() {
     local folder=${1:A} arch file; shift
     print "==> ${folder:t} for Linux (x86_64 + aarch64)"
     for arch in x86_64 aarch64; do rm -f $folder/build-linux-$arch/$1; done    # never an older one
-    LINUX_VERSION=$VERSION release_build $RELEASE_TOOLS/do-linux-app $folder
+    LINUX_VERSION=$VERSION SYNTHLIB_RELEASE_BUILD=1 release_build $RELEASE_TOOLS/do-linux-app $folder
 
     for arch in x86_64 aarch64; do
         release_check_linux $folder/build-linux-$arch/$1 $arch "$VERSION"
@@ -204,7 +204,7 @@ release_linux_app() {
 release_linux_plugins() {    # $PLUGIN_VERSION_TEXT: the version they show, where it is not VERSION_CLEAN
     local folders=(${@:A}) f bundle arch text=${PLUGIN_VERSION_TEXT:-$VERSION_CLEAN}
     print "==> plug-ins for Linux (x86_64 + aarch64): ${(j:, :)${folders:t}}"
-    LINUX_VERSION=$text release_build $RELEASE_TOOLS/do-linux-plugin $folders
+    LINUX_VERSION=$text SYNTHLIB_RELEASE_BUILD=1 release_build $RELEASE_TOOLS/do-linux-plugin $folders
 
     for f in $folders; do
         bundle=$f/build/linux/${f:t}.vst3
@@ -234,6 +234,10 @@ release_read_me() {    # the product's own text, and under it the build
         | $lines > "$RELEASE_DIR/Read Me First.txt"
 }
 
+release_contents() {    # the plug-ins and the programs a Linux release holds, one a line
+    print -l $RELEASE_DIR/*.vst3(N:t) $RELEASE_DIR/x86_64/*(N.x:t)
+}
+
 release_pack() {
     local out="$DIST/$ARCHIVE" note
     mkdir -p "$DIST"
@@ -252,8 +256,10 @@ release_pack() {
         linux)    # a .zip can lose a program's executable bit. Linux owners, not this Mac's; no AppleDouble files
             out+=.tar.gz
             rm -f "$out"
-            COPYFILE_DISABLE=1 tar -C "$STAGE" --uid 0 --gid 0 --uname root --gname root --no-xattrs --exclude '.DS_Store' \
-                -czf "$out" "$ARCHIVE"
+            local files=($RELEASE_DIR/*(N:t))
+            release_contents > "$RELEASE_DIR/Contents.txt"    # first in the archive: notes §7
+            ( cd "$STAGE" && COPYFILE_DISABLE=1 tar --uid 0 --gid 0 --uname root --gname root --no-xattrs --exclude '.DS_Store' \
+                -czf "$out" "$ARCHIVE/Contents.txt" $ARCHIVE/${^files:#Contents.txt} )
             note="needs: glibc 2.31 or later, X11 (or XWayland), libGL, libasound" ;;
         *)    # no enclosing folder: Extract All makes one
             out+=.zip

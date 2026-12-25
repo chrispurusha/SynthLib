@@ -25,6 +25,7 @@
 #include <time.h>
 
 #include "synthlibUpdate.h"
+#include "synthlibUpdateLinux.h"
 #include "synthlibDefs.h"
 #include "synthlibGlobals.h"
 #include "alertDialog.h"
@@ -429,6 +430,10 @@ static void show_answer(void) {
 void synthlib_update_tick(const char * appName, const char * repo, const char * version, bool releaseBuild, const char * built) {
     bool answered = false;
 
+#if defined (__linux__)
+    synthlib_linux_dialogs_tick();
+#endif
+
     if (!sNamed) {
         snprintf(sApp, sizeof(sApp), "%s", appName);
         snprintf(sRepo, sizeof(sRepo), "%s", repo);
@@ -496,8 +501,8 @@ void synthlib_update_check_now(void) {
     start_check(true);
 }
 
-// notes §3 - the platform half: synthlibUpdateMac.m, synthlibUpdateWin.c, and nothing yet elsewhere
-#if !defined (__APPLE__) && !defined (_WIN32)
+// notes §3 - the platform half: synthlibUpdateMac.m, synthlibUpdateWin.c, synthlibUpdateLinux.c, and nothing elsewhere
+#if !defined (__APPLE__) && !defined (_WIN32) && !defined (__linux__)
 
 void synthlib_update_fetch(const char * repo, const char * userAgent, tSynthLibReleasesDone done) {
     (void)repo;

@@ -27,6 +27,7 @@
 
 #ifdef SYNTHLIB_HAVE_VST2_ABI
 
+#include <ctype.h>
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
@@ -510,6 +511,14 @@ static VstIntPtr get_chunk(tVst2 * v, void ** out) {
 }
 
 // As synthlibPluginAu.c's apply_class_info
+static void params_from_plugin(tVst2 * v) {   // notes §11: the plug-in's own values, as it has them
+    for (uint32_t i = 0; (v->desc->cb.getParam != NULL) && (i < v->params.count); i++) {
+        if (!synthlib_param_is_wrapper(v->params.ids[i])) {
+            (void)synthlib_params_set(&v->params, v->params.ids[i], v->desc->cb.getParam(v->inst, v->params.ids[i]));
+        }
+    }
+}
+
 static VstIntPtr set_chunk(tVst2 * v, const void * data, size_t len) {
     const tSynthLibPluginDesc * d          = v->desc;
     uint32_t                    capacity   = (v->params.count > 0u) ? v->params.count : 1u;
@@ -546,14 +555,7 @@ static VstIntPtr set_chunk(tVst2 * v, const void * data, size_t len) {
             }
         }
 
-        if (d->cb.getParam != NULL) {
-            for (uint32_t i = 0; i < v->params.count; i++) {
-                if (synthlib_param_is_wrapper(v->params.ids[i])) {
-                    continue;
-                }
-                (void)synthlib_params_set(&v->params, v->params.ids[i], d->cb.getParam(v->inst, v->params.ids[i]));
-            }
-        }
+        params_from_plugin(v);
     }
     free(values);
     return 1;
@@ -594,8 +596,18 @@ static VstIntPtr dispatcher(struct AEffect * e, VstInt32 opcode, VstInt32 index,
             program_name(v, index, str, kVstMaxProgNameLen + 1);
             return ((index >= 0) && ((uint32_t)index < v->programs)) ? 1 : 0;
 
-        case effGetParamLabel:
-            copy_string(str, STRING_MAX, describe(v, index, &p) ? synthlib_param_units(p.unit) : "");
+        case effGetParamLabel:   // only where the value's own text has no unit: a host shows the two together
+            copy_string(str, STRING_MAX, "");
+
+            if (describe(v, index, &p)) {
+                char text[128] = "";
+
+                (void)synthlib_param_text(d, v->inst, &p, synthlib_params_get(&v->params, p.id), text, sizeof(text));
+
+                if ((text[0] != '\0') && isdigit((unsigned char)text[strlen(text) - 1])) {
+                    copy_string(str, STRING_MAX, synthlib_param_units(p.unit));
+                }
+            }
             return 0;
 
         case effGetParamDisplay:
@@ -845,6 +857,7 @@ struct AEffect * VSTPluginMain(audioMasterCallback master) {
         destroy(v);
         return NULL;
     }
+    params_from_plugin(v);
     v->pending = (_Atomic uint64_t *)calloc(v->params.count + 1u, sizeof(*v->pending));
     v->dirty   = (atomic_bool *)calloc(v->params.count + 1u, sizeof(*v->dirty));
 

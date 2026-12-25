@@ -31,7 +31,7 @@
 #include <string.h>
 #include <time.h>
 
-#include "synthlibJson.h"
+#include "synthlibReleaseList.h"
 #include "synthlibUpdate.h"
 #include "synthlibUpdateWin.h"
 #include "synthlibGlobals.h"
@@ -287,136 +287,6 @@ char * synthlib_win_fetch(const char * url, const char * userAgent, long from, l
     return body;
 }
 
-// ---- notes §9: GitHub's list of releases ------------------------------------------------------------------------
-
-static long parse_utc(const char * text) {   // "2026-12-03T09:39:37Z"
-    struct tm when = {0};
-
-    if (sscanf(text, "%d-%d-%dT%d:%d:%dZ", &when.tm_year, &when.tm_mon, &when.tm_mday, &when.tm_hour, &when.tm_min, &when.tm_sec) != 6) {
-        return 0;
-    }
-    when.tm_year -= 1900;
-    when.tm_mon  -= 1;
-    return (long)_mkgmtime(&when);
-}
-
-static bool ends_with(const char * text, const char * tail) {
-    size_t a = strlen(text);
-    size_t b = strlen(tail);
-
-    return (a >= b) && (_stricmp(text + a - b, tail) == 0);
-}
-
-// notes §9 - an asset, kept when it is the release's -windows.zip, or for want of one §11's plain .zip:
-// its link, GitHub's digest and its size
-static bool parse_asset(tJson * j, tSynthLibRelease * r) {
-    char name[256]  = "";
-    char link[256]  = "";
-    char digest[80] = "";
-    long bytes      = 0;
-
-    if (!json_take(j, '{')) {
-        return json_skip(j);
-    }
-
-    if (!json_take(j, '}')) {
-        do {
-            char key[48];
-            bool ok;
-
-            if (!json_string(j, key, sizeof(key)) || !json_take(j, ':')) {
-                return false;
-            }
-
-            if (strcmp(key, "name") == 0) {
-                ok = json_string_or_null(j, name, sizeof(name));
-            } else if (strcmp(key, "browser_download_url") == 0) {
-                ok = json_string_or_null(j, link, sizeof(link));
-            } else if (strcmp(key, "digest") == 0) {
-                ok = json_string_or_null(j, digest, sizeof(digest));
-            } else if (strcmp(key, "size") == 0) {
-                ok = json_long(j, &bytes);
-            } else {
-                ok = json_skip(j);
-            }
-
-            if (!ok) {
-                return false;
-            }
-        } while (json_take(j, ','));
-
-        if (!json_take(j, '}')) {
-            return false;
-        }
-    }
-    bool windows = ends_with(name, "-windows.zip") && (link[0] != '\0') && !ends_with(r->assetUrl, "-windows.zip");
-
-    if (windows || ((r->assetUrl[0] == '\0') && synthlib_update_is_plain_zip(r->tag, link))) {
-        snprintf(r->assetUrl, sizeof(r->assetUrl), "%s", link);
-        r->assetSha256[0] = '\0';
-
-        if ((strncmp(digest, "sha256:", 7) == 0) && (strlen(digest) == 71)) {
-            snprintf(r->assetSha256, sizeof(r->assetSha256), "%s", digest + 7);
-        }
-        r->assetBytes     = bytes;
-    }
-    return true;
-}
-
-static bool parse_release(tJson * j, tSynthLibRelease * r) {
-    char published[40] = "";
-
-    memset(r, 0, sizeof(*r));
-
-    if (!json_take(j, '{')) {
-        return false;
-    }
-
-    if (json_take(j, '}')) {
-        return true;
-    }
-
-    do {
-        char key[48];
-        bool ok;
-
-        if (!json_string(j, key, sizeof(key)) || !json_take(j, ':')) {
-            return false;
-        }
-
-        if (strcmp(key, "tag_name") == 0) {
-            ok = json_string_or_null(j, r->tag, sizeof(r->tag));
-        } else if (strcmp(key, "html_url") == 0) {
-            ok = json_string_or_null(j, r->url, sizeof(r->url));
-        } else if (strcmp(key, "prerelease") == 0) {
-            ok = json_bool(j, &r->prerelease);
-        } else if (strcmp(key, "draft") == 0) {
-            ok = json_bool(j, &r->draft);
-        } else if (strcmp(key, "published_at") == 0) {
-            ok = json_string_or_null(j, published, sizeof(published));
-        } else if ((strcmp(key, "assets") == 0) && json_take(j, '[')) {
-            ok = true;
-
-            if (!json_take(j, ']')) {
-                do {
-                    ok = parse_asset(j, r);
-                } while (ok && json_take(j, ','));
-
-                ok = ok && json_take(j, ']');
-            }
-        } else {
-            ok = json_skip(j);
-        }
-
-        if (!ok) {
-            return false;
-        }
-    } while (json_take(j, ','));
-
-    r->published = (published[0] != '\0') ? parse_utc(published) : 0;
-    return json_take(j, '}');
-}
-
 // ---- notes §3: the check ---------------------------------------------------------------------------------------
 
 typedef struct {
@@ -447,22 +317,9 @@ static DWORD WINAPI fetch_thread(LPVOID arg) {
         snprintf(text, sizeof(text), "GitHub answered %d.", status);
         job->done(NULL, 0, ((status == 403) || (status == 429)) ? error : text);
     } else {
-        tJson j  = {body, body + length};
-        bool  ok = json_take(&j, '[');
+        count = parse_release_list(body, length, releases, MAX_RELEASES);
 
-        if (ok && !json_take(&j, ']')) {
-            do {
-                tSynthLibRelease r;
-
-                ok = parse_release(&j, &r);
-
-                if (ok && (count < MAX_RELEASES) && (r.tag[0] != '\0') && (r.url[0] != '\0')) {
-                    releases[count++] = r;
-                }
-            } while (ok && json_take(&j, ','));
-        }
-
-        if (ok) {
+        if (count >= 0) {
             job->done(releases, count, NULL);
         } else {
             job->done(NULL, 0, "GitHub's answer was not a list of releases.");

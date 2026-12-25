@@ -41,6 +41,10 @@ void sset_free(tSset * p);                                                      
 void sset_enable(tSset * p, bool on);                                                                                      // any thread
 bool sset_enabled(const tSset * p);
 
+// notes §8: for a machine too slow to play the voice itself. Both before the audio starts
+void sset_nearest(tSset * p, bool on);                         // a hit with no set yet takes the nearest one there is
+void sset_ask(tSset * p, int voice, int alt, int velocity);    // a set to have ready
+
 // the audio thread
 void sset_block(tSset * p, bool inside);                                                                             // notes §3: around every render
 bool sset_take(tSset * p, int voice, int alt, int velocity, uint32_t sig, int avoid, tSsetHit * hit, int * variant); // notes §2: false asks for the set

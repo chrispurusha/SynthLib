@@ -32,6 +32,9 @@ bool synthlib_plugin_library_dir(const void * symbol, int up, char * out, size_t
 // on the first call when missing, so the user finds where to put it
 bool synthlib_plugin_user_bank(const void * symbol, int up, const char * folder, const char * name, char * out, size_t len);
 
+// the same folder, any file in it by its whole name (any case); nothing is made
+bool synthlib_plugin_user_file(const void * symbol, int up, const char * folder, const char * file, char * out, size_t len);
+
 // notes §3: a product's own file in the user's settings; out
 const char * synthlib_plugin_settings_path(const char * product, const char * file, char * out, size_t len);
 // notes §3: where a product's file of presets is on this system; driveFolder: the user's banks on an MPC drive (§2); out,

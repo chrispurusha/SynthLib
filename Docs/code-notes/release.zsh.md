@@ -69,3 +69,9 @@ A release stops if a tracked file of the product or of SynthLib has such a line,
 `~/.config/synthlib/private-words` (or `$SYNTHLIB_PRIVATE_WORDS`): one extended regular expression a line, no empty lines,
 kept off the repository. Without that file only the lines are looked for. A private product sets `RELEASE_PRIVATE=1` before
 `release_begin` or `release_stage`.
+
+## 7. What a Linux archive holds
+
+The first file in a Linux `.tar.gz` is `Contents.txt`: each plug-in (`X.vst3`) and program (`X`) in it, one a line. ChrisPurushaInstaller reads the
+archive's first bytes for it, so it offers only what is there. Being first is what makes that possible: a `.tar.gz` has no list of its own.
+An archive from before 2026-12-25 has none, and everything the product's `installer.txt` names is offered.

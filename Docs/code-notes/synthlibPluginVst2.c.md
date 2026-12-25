@@ -58,3 +58,9 @@ change, suspend and resume); the SDK asks for a harmless parameter 0, and a plug
 one (a voice count dropping to one voice, an oscillator shape). The saved state is unaffected: it is stored by
 parameter id, not host index. The spare's value is not saved.
 
+
+## 11. The plug-in's values, at the start and after a load (2026-12-25)
+
+The host reads a parameter from the wrapper's store. At the start that held the table's defaults, which is wrong for a dial that shows
+something else's value (an arpeggiator's selected step: the table said 80 %, the pattern's first step 0 %). So the store is filled from
+`getParam` when an instance is made, as it already was after a saved state.

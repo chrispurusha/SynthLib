@@ -8,7 +8,7 @@
 # names, plus platform/linux/*.c and what platform/extras.zsh adds, as do-windows-app has it. G2Alike has no swaps.txt: its list is its CMakeLists.txt, with cmake/platform.cmake's
 # Linux changes made below.
 #
-# Environment: ZIG, LINUX_SYSROOT, LINUX_GLIBC (default 2.31), SYNTHLIB_DIR, G2AM_DIR, LINUX_VERSION.
+# Environment: ZIG, LINUX_SYSROOT, LINUX_GLIBC (default 2.31), SYNTHLIB_DIR, G2AM_DIR, LINUX_VERSION, SYNTHLIB_RELEASE_BUILD.
 
 SCRIPT=${0:A:h}
 ROOT=${1:A}; (( $# > 0 )) && shift
@@ -44,7 +44,7 @@ done
 # --- the sources -----------------------------------------------------------------------------------
 LEFT_OUT=()
 [[ -f $LIN/swaps.txt ]] && for line in ${(f)"$(grep -v '^#' $LIN/swaps.txt | grep -v '^[[:space:]]*$')"}; do
-    p=${${(z)line}[1]}
+    p=${line%%[[:space:]]*}
     LEFT_OUT+=(${${p/#SynthLib\//$SL/}/#src\//$ROOT/src/})
 done
 SOURCES=(); EXTRA=(); EXTRA_SOURCES=(); EXTRA_INCLUDES=()
@@ -59,7 +59,7 @@ if [[ $NAME == G2Alike ]]; then
     SOURCES+=($ROOT/platform/windows/{audioOutputWin,miniaudioImpl}.c $LIN/*.c)
     EXTRA=(-include $LIN/linuxCompat.h -I$G2AM/engine -isystem $THIRD/libusb/libusb)
 else
-for src in $ROOT/src/*.(c|cpp)(N) $SL/src/*.(c|cpp)(N) $EXTRA_SOURCES $LIN/*.c; do
+for src in $ROOT/src/*.(c|cpp)(N) $SL/src/*.(c|cpp)(N) $EXTRA_SOURCES $LIN/*.c(N); do
     (( ${LEFT_OUT[(Ie)$src]} )) || SOURCES+=($src)
 done
 fi
@@ -73,6 +73,7 @@ if (( DEBUG )); then CONFIG=(-O1 -g -DDEBUG=1 -DENABLE_LOG_DEBUG=1); STRIP=(); e
 VERSION=${LINUX_VERSION:-$(git -C $ROOT describe --tags --always --dirty 2>/dev/null || echo 'development build')}
 DEFS=(-DGL_SILENCE_DEPRECATION=1 -D_GNU_SOURCE)
 [[ $VERSION != 'development build' ]] && DEFS+=("-DSYNTHLIB_VERSION_STRING=\"$VERSION\"")
+[[ -z $SYNTHLIB_RELEASE_BUILD ]] || DEFS+=(-DSYNTHLIB_RELEASE_BUILD=1)
 INCLUDES=($EXTRA -I$SL/src -I$ROOT/src -I$LIN $EXTRA_INCLUDES -isystem $THIRD/glfw/include -isystem $THIRD/freetype/include
           -isystem $SYSROOT/include)
 FLAGS=($CONFIG $DEFS $INCLUDES)

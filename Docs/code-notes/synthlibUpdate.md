@@ -185,3 +185,26 @@ extension. The library is where the newest Live's `Library.cfg` says (its `Proje
 Such a release has one file for every platform, `<repository>-<version>.zip`, with the folder at its top. A release's `.dmg` or
 `-windows.zip` still comes first, and no other `.zip` (a Linux or MPC one) is ever taken. On the Mac the whole folder is swapped; on
 Windows each file is, so one the new version no longer has stays behind.
+
+## 12. Linux (`synthlibUpdateLinux.c`)
+Added 2026-12-25. The same check, download, digest and swap as elsewhere; the parts it shares with Windows, reading a release's list and
+choosing its file, are in `synthlibReleaseList.h`.
+
+**libcurl by dlopen.** A product runs without it, and says so when asked to check. Nothing else is linked in for it.
+
+**The file** is the release's `*-linux.tar.gz`, checked against GitHub's SHA-256 and unpacked by `tar`.
+
+**Where things go.** A program `X` goes in `~/.local/opt/X/X`, with a `.desktop` file so that the applications menu has it; `X.app` stands for it in
+§10's calls. A plug-in goes in `~/.vst3`. A copy already in `/usr/local/lib/vst3` or `/usr/lib/vst3` is replaced where it is, through `pkexec` if the
+account may not write there. A program that updates itself is replaced where it runs.
+
+**Remove** goes to the desktop's Trash, as the freedesktop specification lays it out. A program that is running is refused.
+
+**Dialogs.** A product that draws none has `zenity`, then `kdialog`, then `xmessage`. Each is its own process: the answer is read by
+`synthlib_linux_dialogs_tick()`, on the thread that calls `synthlib_update_tick()`.
+
+**A USB rule** in the archive that is not in `/etc/udev/rules.d` is named at the end of an install, with the command that puts it there. It is never
+copied by itself.
+
+**Tried** on Ubuntu 26.04, aarch64: install, update, remove, a running program refused, and Osmoser 1.0.0 fetching 1.1.0 and starting again as it.
+Not tried: `pkexec`, and any other desktop than GNOME.

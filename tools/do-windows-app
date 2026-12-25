@@ -42,7 +42,7 @@ done
 # --- the sources -----------------------------------------------------------------------------------
 LEFT_OUT=()
 for line in ${(f)"$(grep -v '^#' $WIN/swaps.txt | grep -v '^[[:space:]]*$')"}; do
-    p=${${(z)line}[1]}
+    p=${line%%[[:space:]]*}
     LEFT_OUT+=(${${p/#SynthLib\//$SL/}/#src\//$ROOT/src/})
 done
 EXTRA_SOURCES=(); EXTRA_INCLUDES=()

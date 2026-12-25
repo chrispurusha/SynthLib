@@ -19,7 +19,7 @@
  */
 // Notes: Docs/code-notes/synthlibPluginFiles.md - "// notes §k" refers there.
 
-#if defined (__linux__)
+#if defined (__linux__) && !defined (_GNU_SOURCE)
 #define _GNU_SOURCE    // dladdr
 #endif
 
@@ -46,6 +46,10 @@ bool synthlib_plugin_user_bank(const void * symbol, int up, const char * folder,
     (void)out;
     (void)len;
     return false;
+}
+
+bool synthlib_plugin_user_file(const void * symbol, int up, const char * folder, const char * file, char * out, size_t len) {
+    return synthlib_plugin_user_bank(symbol, up, folder, file, out, len);
 }
 
 #else
@@ -104,11 +108,27 @@ static void make_folder(const char * dir, const char * name) {
     fclose(f);
 }
 
-bool synthlib_plugin_user_bank(const void * symbol, int up, const char * folder, const char * name, char * out, size_t len) {
-    char            dir[1024], want[256];
-    DIR *           d;
+static bool find_file(const char * dir, const char * want, char * out, size_t len) {   // notes §2: any case - the drive may be case-sensitive
+    DIR *           d     = opendir(dir);
     struct dirent * e;
     bool            found = false;
+
+    if (d == NULL) {
+        return false;
+    }
+
+    while (!found && ((e = readdir(d)) != NULL)) {
+        if (strcasecmp(e->d_name, want) == 0) {
+            snprintf(out, len, "%s/%s", dir, e->d_name);
+            found = true;
+        }
+    }
+    closedir(d);
+    return found;
+}
+
+bool synthlib_plugin_user_bank(const void * symbol, int up, const char * folder, const char * name, char * out, size_t len) {
+    char dir[1024], want[256];
 
     if (!synthlib_plugin_library_dir(symbol, up, dir, sizeof(dir))) {
         return false;
@@ -117,19 +137,18 @@ bool synthlib_plugin_user_bank(const void * symbol, int up, const char * folder,
     strncat(dir, folder, sizeof(dir) - strlen(dir) - 1);
     make_folder(dir, name);
     snprintf(want, sizeof(want), "%s.syx", name);
+    return find_file(dir, want, out, len);
+}
 
-    if ((d = opendir(dir)) == NULL) {
+bool synthlib_plugin_user_file(const void * symbol, int up, const char * folder, const char * file, char * out, size_t len) {
+    char dir[1024];
+
+    if (!synthlib_plugin_library_dir(symbol, up, dir, sizeof(dir))) {
         return false;
     }
-
-    while (!found && ((e = readdir(d)) != NULL)) {   // notes §2: any case - the drive may be case-sensitive
-        if (strcasecmp(e->d_name, want) == 0) {
-            snprintf(out, len, "%s/%s", dir, e->d_name);
-            found = true;
-        }
-    }
-    closedir(d);
-    return found;
+    strncat(dir, "/", sizeof(dir) - strlen(dir) - 1);
+    strncat(dir, folder, sizeof(dir) - strlen(dir) - 1);
+    return find_file(dir, file, out, len);
 }
 #endif
 

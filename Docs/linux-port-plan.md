@@ -53,7 +53,7 @@ to be trusted).
 | Prefs | `~/Library/Application Support/<app>` | `%APPDATA%\<app>` | `$XDG_CONFIG_HOME/<app>`, else `~/.config/<app>` - already in `prefs.cpp`, unverified |
 | Log and backdoor | `/tmp` | `%TEMP%` | `/tmp` - already (`synthlibLog.c` has a `__linux__` branch from the MPC) |
 | Fonts | Arial from the system | Arial from the system | no Arial on Linux: bundle one (DejaVu Sans or Liberation Sans) or find one with fontconfig |
-| Update check | `synthlibUpdateMac.m` | `synthlibUpdateWin.c` | none at first; later a notice only, never a self-update |
+| Update check | `synthlibUpdateMac.m` | `synthlibUpdateWin.c` | `synthlibUpdateLinux.c`: the whole of it, installing included (2026-12-25) |
 
 `synthlibPluginRegistry.c` and `synthlibPluginState.c` use GCD under `__APPLE__` only; their other path is what
 Windows already runs.
@@ -160,3 +160,10 @@ Every changed existing file preprocesses as before for the Mac and Windows; noth
 - **GenBridge**: `platform/linux/gbMidiAlsa.c` with `swaps.txt`, and SynthLib's new `audio/deviceLinux.c` in place of
   `audio/device.c` (miniaudio, from `ThirdParty/miniaudio`; `-ldl`). Builds, opens and draws in REAPER. The device code records
   all eight channels of a USB interface, in the unit's order; GenBridge itself has not bridged one yet.
+
+**2026-12-25, Mac and VM: updates, the installer, and the products that had no Linux build.**
+- **SynthLib**: `src/synthlibUpdateLinux.c` (`synthlibUpdate.md` §12), so Check for Updates and Download and Install work in every product built from now on.
+- **ChrisPurushaInstaller, SwapHost, Turnaround, EmuUtility** have `do-release-linux`. The first two have been worked by hand in the VM.
+- **SwapHost and Turnaround in REAPER** (aarch64): both open and draw; SwapHost changes sounds by program change, Turnaround plays its fills.
+- **MidiSeqTool** builds; it has never been released.
+- The x86_64 SwapHost and installer core have been run there through Rosetta, without their windows: the VM has no x86_64 libX11.

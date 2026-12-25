@@ -25,7 +25,9 @@
 
 // notes §1: a plug-in's output level under its instrument's, a dial of eight steps
 #define SYNTHLIB_HEADROOM_STEPS      (8)
+#ifndef SYNTHLIB_HEADROOM_DEFAULT   // an MPC build: the top, 0 dB
 #define SYNTHLIB_HEADROOM_DEFAULT    (5)   // -6 dB
+#endif
 
 static inline int synthlib_headroom_db(long step) {   // notes §2: clockwise raises the level, 0 dB at the top
     static const int kDb[SYNTHLIB_HEADROOM_STEPS] = {30, 24, 18, 12, 9, 6, 3, 0};
