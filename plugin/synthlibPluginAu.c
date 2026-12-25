@@ -497,6 +497,8 @@ static OSStatus apply_class_info(tSynthLibAu * au, CFDictionaryRef dict) {
 
     if (synthlib_state_read(&au->params, CFDataGetBytePtr(data), (size_t)CFDataGetLength(data),
                             values, au->params.count, &got, &pluginData, &pluginLen) == true) {
+        got = synthlib_state_fill(d, au->inst, &au->params, values, au->params.count, got);
+
         for (uint32_t i = 0; i < got; i++) {
             apply_param(au, (AudioUnitParameterID)values[i].id, values[i].value);
         }

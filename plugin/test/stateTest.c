@@ -224,6 +224,22 @@ int main(void) {
     wrote = synthlib_state_write(&desc, NULL, &store, buf, sizeof(buf));
     assert(synthlib_state_read(&store, buf, wrote, vals, 8, &n, &pd, &pl));
     assert((n == 4) && (vals[3].id == SYNTHLIB_BYPASS_PARAM_ID) && (vals[3].value == 1.0));
+
+    // AN OLDER BUILD'S STATE names fewer: the rest at their defaults, and one with none is left alone
+    vals[0].value = 0.123;
+    assert(synthlib_state_fill(&desc, NULL, &store, vals, 8, 1) == 4);
+    assert(vals[0].value == 0.123);
+
+    for (uint32_t i = 1; i < 4; i++) {
+        tSynthLibParamDesc p;
+
+        assert(vals[i].id != vals[0].id);
+        assert(synthlib_params_describe(&store, &desc, NULL, vals[i].id, &p) && (vals[i].value == synthlib_param_clamp(p.defaultNormalized)));
+        assert((p.flags & SYNTHLIB_PARAM_NO_SAVE) == 0u);
+    }
+
+    assert(synthlib_state_fill(&desc, NULL, &store, vals, 8, 4) == 4);
+    assert(synthlib_state_fill(&desc, NULL, &store, vals, 8, 0) == 0);
     synthlib_params_free(&store);
 
     printf("state tests passed\n");

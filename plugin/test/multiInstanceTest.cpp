@@ -53,10 +53,11 @@ static void * fake_create(const tSynthLibPluginDesc *) {
     gCreated[gCreatedCount++] = f;
     return f;
 }
+static int gStrange = 0;    // ids the plug-in does not have
 static void fake_destroy(void * inst) { delete (Fake *)inst; }
 static void fake_set(void * inst, uint32_t id, double v) {
     Fake * f = (Fake *)inst;
-    if (id < 2) { f->values[id] = v; f->sets++; }
+    if (id < 2) { f->values[id] = v; f->sets++; } else { gStrange++; }
 }
 static double fake_get(void * inst, uint32_t id) { return (id < 2) ? ((Fake *)inst)->values[id] : 0.0; }
 static uint32_t fake_latency(void * inst) { return (uint32_t)(((Fake *)inst)->tag * 100); }
@@ -429,9 +430,11 @@ int main(void) {
     audio->process(data);
     BytesStream on(bypass_state(1.0)), out(bypass_state(0.0));
     int         resets = gResets;
-    int         sets  = gCreated[gCreatedCount - 1]->sets, calls = gProcessCalls;
+    int         strange = gStrange, calls = gProcessCalls;
+    gCreated[gCreatedCount - 1]->values[1] = 0.7;
     p3.proc->setState(&on);
-    check("the plug-in is not told", gCreated[gCreatedCount - 1]->sets == sets);
+    check("the plug-in is not told", gStrange == strange);
+    check("a parameter the state does not name is at its default", gCreated[gCreatedCount - 1]->values[1] == 0.0);
     audio->process(data);
     check("it fades out", (left[0] > 0.99f) && (fabsf(left[240] - 0.5f) < 0.01f) && (left[511] == 0.0f) && (gResets == resets + 1));
     calls = gProcessCalls;

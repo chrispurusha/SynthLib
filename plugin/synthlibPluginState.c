@@ -654,6 +654,39 @@ bool synthlib_state_read(const tSynthLibParamStore * layout, const void * data, 
     return read_plugin_tail(p, len, HEADER_BYTES + ((size_t)count * stride), pluginData, pluginLen);
 }
 
+uint32_t synthlib_state_fill(const tSynthLibPluginDesc * desc, void * inst, const tSynthLibParamStore * layout,
+                             tSynthLibParamValue * values, uint32_t capacity, uint32_t count) {
+    if ((layout == NULL) || (values == NULL) || (count == 0u)) {    // nothing of the wrapper's in it: the plug-in's own business
+        return count;
+    }
+    bool * named = (bool *)calloc(layout->count, sizeof(bool));
+
+    if (named == NULL) {
+        return count;
+    }
+
+    for (uint32_t i = 0; i < count; i++) {
+        int32_t index = synthlib_params_index(layout, values[i].id);
+
+        if (index >= 0) {
+            named[index] = true;
+        }
+    }
+
+    for (uint32_t i = 0; (i < layout->count) && (count < capacity); i++) {
+        tSynthLibParamDesc p;
+
+        if (!named[i] && ((layout->flags[i] & SYNTHLIB_PARAM_NO_SAVE) == 0u) && synthlib_param_describe(desc, inst, i, &p)) {
+            values[count].id    = p.id;
+            values[count].value = synthlib_param_clamp(p.defaultNormalized);
+            count++;
+        }
+    }
+
+    free(named);
+    return count;
+}
+
 // ------------------------------------------------------------------------------------------------
 // Threads
 // ------------------------------------------------------------------------------------------------

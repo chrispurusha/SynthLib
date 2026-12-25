@@ -71,6 +71,12 @@ it is valid only as long as that buffer is.
 Returns false only for a blob that is malformed - one truncated mid-value, or claiming more
 parameters than could possibly fit in it. A short but consistent blob reads back what it has.
 
+## 3a. `synthlib_state_fill()` (2026-12-25)
+A state saved by an older build does not name the parameters added since. In a fresh instance they are at their defaults
+already, but a state put into a running one (the host's undo, a preset, a host that changes programs) left them where the
+last sound had them. Both wrappers now give them their defaults, the controller too. Found with Pulse2Alike, TiAlike and Sn2Alike, whose
+levels stayed up to 24 dB from their own sound. A blob with nothing of the wrapper's in it is left to the plug-in.
+
 ## 4. `synthlib_param_text()`
 
 How a value reads, for a host that wants to print it. Asks the plug-in first; falls back to the

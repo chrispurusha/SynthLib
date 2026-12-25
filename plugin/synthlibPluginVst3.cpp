@@ -985,6 +985,7 @@ private:
                                 values.data(), params.count, &count, &pluginData, &pluginLen) == false) {
             return;
         }
+        count = synthlib_state_fill(desc, inst, &params, values.data(), params.count, count);
 
         for (uint32_t i = 0; i < count; i++) {
             apply_param(values[i].id, values[i].value);
@@ -1242,6 +1243,7 @@ public:
                                 values.data(), params.count, &count, &pluginData, &pluginLen) == false) {
             return kResultOk;
         }
+        count = synthlib_state_fill(desc, instance(), &params, values.data(), params.count, count);
 
         for (uint32_t i = 0; i < count; i++) {
             synthlib_params_set(&params, values[i].id, values[i].value);

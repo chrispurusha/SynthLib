@@ -98,6 +98,10 @@ bool synthlib_state_read(const tSynthLibParamStore * layout, const void * data, 
                          tSynthLibParamValue * values, uint32_t capacity, uint32_t * countOut,
                          const void ** pluginData, size_t * pluginLen);
 
+// notes §3a: adds to what was read, at its default, each saved parameter the blob does not name. Returns the new count
+uint32_t synthlib_state_fill(const tSynthLibPluginDesc * desc, void * inst, const tSynthLibParamStore * layout,
+                             tSynthLibParamValue * values, uint32_t capacity, uint32_t count);
+
 // ------------------------------------------------------------------------------------------------
 // Describing a parameter
 // ------------------------------------------------------------------------------------------------
