@@ -72,6 +72,8 @@ void slp_leave(const tSlpDesc * d);
 // false (the audio thread: try again next block)
 int slp_get(const tSlpDesc * d, int slot, bool wait, tSlpPreset * out, void * extra);
 void slp_store(const tSlpDesc * d, int slot, const char * name, const double * values, const void * extra);
+// notes §6: the slot that holds exactly these values (by parameter id) and this data, first if it does; -1 none. Not on the audio thread
+int slp_find(const tSlpDesc * d, const double * now, const void * extra, int first);
 // notes §4: a program change, on the audio thread. Each parameter that differs goes to set and to the host; false
 // while the lock is busy, to try again next block
 bool slp_recall(const tSlpDesc * d, int slot, void * inst, void (*set)(void * inst, uint32_t id, double normalized), const double * now);

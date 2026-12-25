@@ -46,9 +46,15 @@ A new instance opens on each list's first factory preset (the owner), not on the
 `slp_opening` reads slot 1's factory text - never the user's store over it - into the defaults of a copy of the
 plug-in's parameter table, which the plug-in hands the wrapper, and the preset's own data (a pattern) into the
 instance's. The list's own table keeps the original defaults, because a preset fills only the values its text names
-and clears the rest to them. The instance's slot starts at 1, and goes back to none when a host restores a saved
-state, which may be anything.
+and clears the rest to them. The instance's slot starts at 1. When a host restores a saved state, it is looked up again (§6).
 
 A list with no factory presets (the public plug-ins) opens on the user's own slot 1 instead, when the file has one
 (owner, 2026-12-21): read straight from the file, as the bank is not open yet at load. `slp_opening` answers whether
 there was a first preset, so the plug-in sets its slot to 1 only then.
+
+## 6. A restored state's preset (2026-12-25)
+
+A saved state may be anything, so until this date a plug-in's slot went back to none when one was restored, and the preset
+bar showed no name although the sound was that preset's, untouched. `slp_find` looks for the slot whose values, and data of
+its own, are the ones the state brought. The slot shown before is tried first, as two may hold the same. Nothing is saved for
+it: a preset changed since then is rightly not found.

@@ -413,6 +413,43 @@ int slp_get(const tSlpDesc * d, int slot, bool wait, tSlpPreset * out, void * ex
     return kind;
 }
 
+static bool slot_holds(tBank * b, int s, const double * now, const void * extra) {   // the lock held
+    const tSlpDesc * d = b->d;
+
+    if (b->slot[s].kind == eSlpEmpty) {
+        return false;
+    }
+
+    for (uint32_t i = 0; i < d->idCount; i++) {
+        if (!(fabs(now[d->ids[i]] - b->slot[s].values[i]) < 1e-5)) {
+            return false;
+        }
+    }
+
+    return (extra == NULL) || (d->extraSize == 0) || (memcmp(extra, extra_of(b, s), d->extraSize) == 0);
+}
+
+int slp_find(const tSlpDesc * d, const double * now, const void * extra, int first) {   // notes §6
+    tBank * b     = bank_of(d);
+    int     found = -1;
+
+    if ((b == NULL) || (b->users == 0)) {
+        return -1;
+    }
+    pthread_mutex_lock(&b->lock);
+
+    if ((first >= 0) && (first < SLP_SLOTS) && slot_holds(b, first, now, extra)) {
+        found = first;
+    }
+
+    for (int s = 0; (found < 0) && (s < SLP_SLOTS); s++) {
+        found = slot_holds(b, s, now, extra) ? s : -1;
+    }
+
+    pthread_mutex_unlock(&b->lock);
+    return found;
+}
+
 void slp_store(const tSlpDesc * d, int slot, const char * name, const double * values, const void * extra) {
     tBank *      b = bank_of(d);
 
