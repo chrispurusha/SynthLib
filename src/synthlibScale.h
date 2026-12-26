@@ -21,12 +21,15 @@
 #ifndef __SYNTHLIB_SCALE_H__
 #define __SYNTHLIB_SCALE_H__
 
+#include <stdbool.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
 
 // notes §1
 void synthlib_scale_init(int targetFrameBuffWidth);
+void synthlib_scale_hold(bool held);     // notes §2: a wider window shows more, not everything larger
 void synthlib_scale_query_initial(void * glfwWindow);
 void synthlib_scale_update(int width, int height);
 void synthlib_scale_zoom(double zoom);   // everything larger or smaller, 1.0 as it is without; kept through a resize

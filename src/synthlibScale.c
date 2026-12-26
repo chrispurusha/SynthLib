@@ -36,9 +36,14 @@ extern "C" {
 static float  gContentScale         = 2.0f;
 static int    gTargetFrameBuffWidth = 1;
 static double gZoom                 = 1.0;
+static bool   gHeld                 = false;
 
 void synthlib_scale_init(int targetFrameBuffWidth) {
     gTargetFrameBuffWidth = (targetFrameBuffWidth > 0) ? targetFrameBuffWidth : 1;
+}
+
+void synthlib_scale_hold(bool held) {
+    gHeld = held;
 }
 
 void synthlib_scale_query_initial(void * glfwWindow) {
@@ -58,7 +63,12 @@ void synthlib_scale_update(int width, int height) {
     set_render_width(width);
     set_render_height(height);
     // notes §1
-    gGlobalGuiScale = gZoom * 2.0 * (double)width / (double)gTargetFrameBuffWidth;
+    double scale = 2.0 * (double)width / (double)gTargetFrameBuffWidth;
+
+    if (gHeld && (scale > (double)gContentScale)) {   // header's notes §2
+        scale = (double)gContentScale;
+    }
+    gGlobalGuiScale = gZoom * scale;
 }
 
 void synthlib_scale_zoom(double zoom) {

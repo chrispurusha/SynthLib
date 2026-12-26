@@ -282,6 +282,7 @@ void * synthlib_window_create(const tSynthLibWindowConfig * config, const tSynth
         .pointerCaptured = config->pointerCaptured,
     });
     synthlib_scale_init(config->targetWidth);
+    synthlib_scale_hold(config->heldScale);
 
     glfwSetErrorCallback(error_callback);
 

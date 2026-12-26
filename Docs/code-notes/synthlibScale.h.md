@@ -42,3 +42,12 @@ already is: glfwSetWindowContentScaleCallback(window, NULL).
 
 glfwWindow is accepted as void* (not GLFWwindow*) so this header stays GLFW-free, same
 reasoning as gWindow being declared void* in every app's own globalVars.h.
+
+## 2. `synthlib_scale_hold()`
+
+Without it everything grows with the window: the scale is the window's width over the design width, which suits an
+editor whose whole face is one fixed picture. An application with a list, a grid or a timeline wants the other
+thing: at 100 % its sizes are the same number of points however large the window is, and a larger window shows
+more. Held, the scale stops at the display's own content scale. A window narrower than the design width still
+shrinks everything, so nothing is cut off. The zoom applies on top in both cases. Set through
+`tSynthLibWindowConfig.heldScale`; off unless asked for.
