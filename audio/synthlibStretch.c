@@ -27,9 +27,9 @@
 #include "synthlibBetween.h"
 #include "synthlibFft.h"
 
-#define ORDER_MOST        (13)
+#define ORDER_MOST        (14)
 #define ORDER_LEAST       (9)
-#define FRAME_S           (0.093) // the longest frame
+#define FRAME_S           (0.093) // for a tone, and where nothing was chosen. notes §4
 #define LAPS              (4)     // frames over any one point
 #define CLEAR             (0.3)   // of a frame: this far from an attack its window does not see it. notes §1
 #define RING              (32768)
@@ -42,8 +42,12 @@
 #define BAND_PART         (16)     // ... and one more for each this many up
 #define PARTS             (16)     // of a sound, looked at to choose its frame ...
 #define PART              (16384)  // ... and how long each is
-#define SHORTEST          (10)     // the shortest frame a sound is given
-#define LONG              (1.75)   // times as long: from here the frame is the sound's own
+#define LONGEST_LOOK      (13)     // the longest frame a sound is looked at with
+#define TIDIER            (0.9)    // bits: a sound with hits takes the short frame unless the long is tidier by this. notes §4
+#define HITS              (1.5)    // attacks a second
+#define DEEP_HZ           (170.0)  // what the shortest frame cannot tell apart ...
+#define DEEP              (0.01)   // ... how much of the energy there makes a voice a low one ...
+#define DEEPER            (0.25)   // ... and how much a bass
 #define FAINT             (1e-10f) // of the loudest: below this a phase is noise
 
 typedef struct {
@@ -58,11 +62,12 @@ typedef struct {
 struct tSynthLibStretch {
     tSynthLibSound            sound;
     int                       sides;    // 1 where both are the same
+    int                       room, roomSides; // the longest frame and the most sides it was made for
     double                    fastest;
     const float *             kernel;   // the caller's, or NULL
     tSynthLibFft *            fft;
-    int                       order, size, hop, longest;
-    int                       suits;    // the order for a long stretch of this sound. notes §5
+    int                       order, size, hop;
+    int                       suits;    // the order for this sound, and its longest. notes §4
     float *                   window[ORDER_MOST + 1];
     float *                   ring[2];
     int64_t                   made, at0;    // how far the output is whole; where in the sound it began
@@ -86,32 +91,33 @@ struct tSynthLibStretch {
 
 // ---- a frame of the sound -----------------------------------------------------------------------------------------
 
-static void take_frame(tSynthLibStretch * s, int64_t centre, tBins * out, int ch) {
-    const float * x  = ch ? s->sound.right : s->sound.left;
-    const float * w  = s->window[s->order];
-    int64_t       at = centre - s->size / 2;
-    int           n = s->size, half = n / 2;
+// notes §8: samples [at, at + n) of one side, each times w, into out from its middle round; silence where there is none
+static void take(const tSynthLibSound * s, int ch, int64_t at, int n, const float * w, float * out) {
+    const float * x    = ch ? s->right : s->left;
+    int           half = n / 2, stride = (s->stride > 0) ? s->stride : 1;
+    int64_t       loop = s->loopEnd - s->loopStart;
+    int64_t       k    = ((loop > 0) && (at >= s->loopEnd)) ? s->loopStart + (at - s->loopStart) % loop : at;
 
-    for (int i = 0; i < n; i++) {   // turned half round, so that a frame's own middle has no slope of phase
-        int64_t k = at + i;
-        s->work[(i + half) & (n - 1)] = ((k >= 0) && (k < s->sound.frames)) ? x[k] * w[i] : 0.0f;
+    for (int i = 0; i < n; i++, k++) {
+        k                         = ((loop > 0) && (k == s->loopEnd)) ? s->loopStart : k;
+        out[(i + half) & (n - 1)] = ((k >= 0) && (k < s->frames)) ? x[k * stride] * w[i] : 0.0f;
     }
+}
 
+static void take_frame(tSynthLibStretch * s, int64_t centre, tBins * out, int ch) {
+    take(&s->sound, ch, centre - s->size / 2, s->size, s->window[s->order], s->work);   // turned half round, so that a frame's own middle has no slope of phase
     synthlib_fft_forward(s->fft, s->order, s->work, out->re, out->im);
 }
 
 static void add_plain(tSynthLibStretch * s, int64_t centre, int64_t pos) {   // what a frame left as it is comes back as
     const float * w = s->window[s->order];
+    int           n = s->size, half = n / 2;
 
     for (int ch = 0; ch < s->sides; ch++) {
-        const float * x = ch ? s->sound.right : s->sound.left;
+        take(&s->sound, ch, pos - half, n, w, s->work);
 
-        for (int i = 0; i < s->size; i++) {
-            int64_t k = pos - s->size / 2 + i, o = centre - s->size / 2 + i;
-
-            if ((k >= 0) && (k < s->sound.frames)) {
-                s->ring[ch][o & (RING - 1)] += w[i] * w[i] * (2.0f / 3.0f) * x[k];
-            }
+        for (int i = 0; i < n; i++) {
+            s->ring[ch][(centre - half + i) & (RING - 1)] += w[i] * (2.0f / 3.0f) * s->work[(i + half) & (n - 1)];
         }
     }
 }
@@ -414,7 +420,7 @@ void synthlib_stretch_start(tSynthLibStretch * s, double pos, double from) {   /
 
 void synthlib_stretch_aim(tSynthLibStretch * s, double end, double length) {
     double span  = fmin(end - (double)s->at0 - s->read, length);
-    int    order = (length > LONG * (end - (double)s->at0 - s->read)) ? s->suits : s->longest;
+    int    order = s->suits;
 
     while ((order > ORDER_LEAST) && (2.0 * CLEAR * (1 << order) > 0.6 * span)) {
         order--;
@@ -440,14 +446,15 @@ void synthlib_stretch_read(tSynthLibStretch * s, double step, double left, float
     s->read += step;
 }
 
-// ---- the frame that suits a sound: notes §5 -----------------------------------------------------------------------
+// ---- the frame that suits a sound: notes §4 -----------------------------------------------------------------------
 
 typedef struct {
     double all, cubes;   // of the energy in each place in time and pitch
+    double deep;         // ... and of all, what lies below DEEP_HZ
 } tSpread;
 
-static void spread_of(tSynthLibFft * fft, int order, const float * x, float * work, tSpread * out) {
-    int     n = 1 << order, half = n / 2;
+static void spread_of(tSynthLibFft * fft, int order, const float * x, float * work, double rate, tSpread * out) {
+    int     n = 1 << order, half = n / 2, low = (int)(DEEP_HZ * n / rate);
     float * w = work + n, * re = work + 2 * n, * im = work + 2 * n + half;
 
     for (int i = 0; i < n; i++) {
@@ -466,25 +473,33 @@ static void spread_of(tSynthLibFft * fft, int order, const float * x, float * wo
 
             out->all   += p;
             out->cubes += p * p * p;
+            out->deep  += (m <= low) ? p : 0.0;
         }
     }
 }
 
-double synthlib_stretch_frame(const float * left, const float * right, int64_t frames, double rate) {
-    int            longest = (int)fmax(SHORTEST, fmin(ORDER_MOST, round(log2(FRAME_S * rate)))), best = longest;
-    int            half                   = 1 << (longest - 1);
-    int64_t        span                   = frames + 2 * half;
-    int            parts                  = (int)((span < (int64_t)PARTS * PART) ? (span + PART - 1) / PART : PARTS);
-    float *        x = malloc(PART * sizeof(float)), * work = malloc((sizeof(float) * 3) << longest);
-    tSynthLibFft * fft                    = synthlib_fft_create(SHORTEST, longest);
-    tSpread        spread[ORDER_MOST + 1] = {{0}};
-    double         least                  = INFINITY;
+static double spread_bits(const tSpread * s) {   // Renyi's entropy, of order 3
+    return (s->all > 0.0) ? -0.5 * log2(s->cubes / pow(s->all, 3.0)) : 0.0;
+}
 
-    if ((fft == NULL) || (x == NULL) || (work == NULL)) {
-        parts = 0;   // the longest, then
-    }
+static bool has_hits(const float * left, const float * right, int64_t frames, double rate) {
+    int count = 0;
 
-    for (int p = 0; p < parts; p++) {
+    free(synthlib_stretch_attacks(left, right, frames, rate, &count));
+    return count * rate > HITS * (double)frames;
+}
+
+void synthlib_stretch_frames(const float * left, const float * right, int64_t frames, double rate, double frame[eSynthLibMaterialCount]) {
+    int            longest = (int)fmax(ORDER_LEAST + 1, fmin(LONGEST_LOOK, round(log2(FRAME_S * rate))));
+    int            half    = 1 << (longest - 1);
+    int64_t        span    = frames + 2 * half;
+    int            parts   = (int)((span < (int64_t)PARTS * PART) ? (span + PART - 1) / PART : PARTS);
+    float *        x       = malloc(PART * sizeof(float)), * work = malloc((sizeof(float) * 3) << longest);
+    tSynthLibFft * fft     = synthlib_fft_create(longest - 1, longest);
+    tSpread        is[2]   = {{0}}; // in the short frame, in the long
+    bool           looked  = (fft != NULL) && (x != NULL) && (work != NULL);
+
+    for (int p = 0; looked && (p < parts); p++) {
         int64_t from = (span < (int64_t)PARTS * PART) ? (int64_t)p * PART - half : (frames - PART) * p / (PARTS - 1);
 
         for (int i = 0; i < PART; i++) {
@@ -493,24 +508,23 @@ double synthlib_stretch_frame(const float * left, const float * right, int64_t f
             x[i] = ((k >= 0) && (k < frames)) ? left[k] + right[k] : 0.0f;
         }
 
-        for (int o = SHORTEST; o <= longest; o++) {
-            spread_of(fft, o, x, work, &spread[o]);
-        }
+        spread_of(fft, longest - 1, x, work, rate, &is[0]);
+        spread_of(fft, longest, x, work, rate, &is[1]);
     }
 
-    for (int o = longest; o >= SHORTEST; o--) {
-        double s = (spread[o].all > 0.0) ? -0.5 * log2(spread[o].cubes / pow(spread[o].all, 3.0)) : 0.0;
+    double deep    = (is[1].all > 0.0) ? is[1].deep / is[1].all : 1.0;
+    double tidier  = spread_bits(&is[0]) - spread_bits(&is[1]);
+    bool   isShort = looked && (tidier < TIDIER) && ((tidier < 0.0) || has_hits(left, right, frames, rate));
 
-        if (s < least - 1e-6) {
-            least = s;
-            best  = o;
-        }
-    }
+    frame[eSynthLibMaterialDrums] = 0.5 * FRAME_S;
+    frame[eSynthLibMaterialSolo]  = (deep < DEEP) ? 0.25 * FRAME_S : (deep < DEEPER) ? 0.5 * FRAME_S : FRAME_S;
+    frame[eSynthLibMaterialTonal] = FRAME_S;
+    frame[eSynthLibMaterialPad]   = 2.0 * FRAME_S;
+    frame[eSynthLibMaterialAuto]  = isShort ? 0.5 * FRAME_S : FRAME_S;
 
     synthlib_fft_destroy(fft);
     free(x);
     free(work);
-    return (double)(1 << best) / rate;
 }
 
 static bool room_for(tBins * b, int n) {
@@ -519,23 +533,32 @@ static bool room_for(tBins * b, int n) {
     return (b->re != NULL) && (b->im != NULL);
 }
 
+void synthlib_stretch_sound(tSynthLibStretch * s, const tSynthLibSound * sound) {
+    double frame = (sound->frame > 0.0) ? sound->frame : FRAME_S;
+
+    s->sound = *sound;
+    s->sides = ((sound->right == sound->left) || (s->roomSides == 1)) ? 1 : 2;
+    s->suits = (int)fmax(ORDER_LEAST, fmin(s->room, round(log2(frame * sound->rate))));
+}
+
 tSynthLibStretch * synthlib_stretch_create(const tSynthLibSound * sound) {
     tSynthLibStretch * s  = calloc(1, sizeof(*s));
 
     if (s == NULL) {
         return NULL;
     }
-    s->sound    = *sound;
-    s->sides    = (sound->right == sound->left) ? 1 : 2;
-    s->fastest  = FASTEST;
-    s->longest  = (int)fmax(ORDER_LEAST, fmin(ORDER_MOST, round(log2(FRAME_S * sound->rate))));
-    s->suits    = (sound->frame > 0.0) ? (int)fmax(ORDER_LEAST, fmin(s->longest, round(log2(sound->frame * sound->rate)))) : s->longest;
-    s->fft      = synthlib_fft_create(ORDER_LEAST, s->longest);
+    s->room      = ORDER_MOST;
+    s->roomSides = 2;
+    synthlib_stretch_sound(s, sound);
+    s->room      = s->suits;
+    s->roomSides = s->sides;
+    s->fastest   = FASTEST;
+    s->fft      = synthlib_fft_create(ORDER_LEAST, s->suits);
 
-    int                most = 1 << s->longest, half = most / 2;
+    int                most = 1 << s->suits, half = most / 2;
     bool               ok = s->fft != NULL;
 
-    for (int o = ORDER_LEAST; o <= s->longest; o++) {
+    for (int o = ORDER_LEAST; o <= s->suits; o++) {
         s->window[o] = malloc(sizeof(float) << o);
         ok           = ok && (s->window[o] != NULL);
 
@@ -689,7 +712,12 @@ bool synthlib_stretch_render(const tSynthLibSound * sound, int64_t from, double 
     int                count   = 0;
     tSynthLibSound     own     = *sound;
 
-    own.frame = synthlib_stretch_frame(sound->left, sound->right, sound->frames, sound->rate);
+    if (own.frame <= 0.0) {
+        double frame[eSynthLibMaterialCount];
+
+        synthlib_stretch_frames(sound->left, sound->right, sound->frames, sound->rate, frame);
+        own.frame = frame[eSynthLibMaterialAuto];
+    }
 
     int32_t *          attack  = synthlib_stretch_attacks(sound->left, sound->right, sound->frames, sound->rate, &count);
     tSynthLibStretch * s[2]    = {synthlib_stretch_create(&own), synthlib_stretch_create(&own)};

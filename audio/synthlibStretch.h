@@ -28,11 +28,23 @@
 extern "C" {
 #endif
 
+typedef enum {                     // what a sound is, which says how long a frame it is stretched in. notes §4
+    eSynthLibMaterialAuto,         // judged by the sound itself
+    eSynthLibMaterialDrums,
+    eSynthLibMaterialSolo,         // one voice or one note at a time
+    eSynthLibMaterialTonal,        // chords, basses, pianos
+    eSynthLibMaterialPad,          // long and slow, with nothing struck in it
+    eSynthLibMaterialCount
+} tSynthLibMaterial;
+
 typedef struct {
     const float * left, * right;   // the same pointer for mono, which halves the work. The caller's, for as long as it is used
     int64_t       frames;
     double        rate;
-    double        frame;           // seconds, from synthlib_stretch_frame; 0 for the longest. notes §5
+    double        frame;           // seconds, from synthlib_stretch_frames; 0: Auto's in a render, Tonal's as it plays. notes §4
+    int           stride;          // samples from one frame to the next, as two sides kept together have 2; 0 is 1. notes §8
+    int64_t       loopStart;       // as it plays only: from loopEnd on it is heard from here again, for ever ...
+    int64_t       loopEnd;         // ... where this is above it. notes §8
 } tSynthLibSound;
 
 // ---- a whole sound at once: notes §7 ---------------------------------------------------------------------------------
@@ -50,8 +62,8 @@ typedef struct {       // a place to go by between two attacks
     double rest;       // of the player's own time, from there to where the end is due
 } tSynthLibWayPoint;
 
-// The frame that suits a sound, in seconds: long for tones, short for noise. Not the audio thread. notes §5
-double synthlib_stretch_frame(const float * left, const float * right, int64_t frames, double rate);
+// The frame that suits a sound taken as each material, in seconds. Not the audio thread. notes §4
+void synthlib_stretch_frames(const float * left, const float * right, int64_t frames, double rate, double frame[eSynthLibMaterialCount]);
 
 // Where its attacks are, in frames, rising: malloc'd, or NULL out of memory. Not the audio thread. notes §6
 int32_t * synthlib_stretch_attacks(const float * left, const float * right, int64_t frames, double rate, int * found);
@@ -63,6 +75,9 @@ void synthlib_stretch_destroy(tSynthLibStretch * s);
 void synthlib_stretch_kernel(tSynthLibStretch * s, const float * kernel);
 
 // The rest are for the audio thread.
+
+// Another sound, before the next start: what it was made with says the most sides and the longest frame it has room for. notes §8
+void synthlib_stretch_sound(tSynthLibStretch * s, const tSynthLibSound * sound);
 
 // From frame pos of the sound, untouched until past the attack at from. notes §1
 void synthlib_stretch_start(tSynthLibStretch * s, double pos, double from);

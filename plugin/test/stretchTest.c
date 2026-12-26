@@ -52,6 +52,12 @@ static double frequency(const float * x, uint32_t n, double rate) {
     return (count < 2) ? 0.0 : (count - 1) * rate / (last - first);
 }
 
+static tSynthLibSound sound_of(const float * l, const float * r, int64_t frames, double rate, double frame) {
+    return (tSynthLibSound){
+        .left = l, .right = r, .frames = frames, .rate = rate, .frame = frame
+    };
+}
+
 static bool stop_soon(void * user) {
     return ++*(int *)user > 2;
 }
@@ -107,7 +113,7 @@ static void tone_checks(float * l, float * r) {
         for (int p = 0; p < 4; p++) {
             uint32_t       m = (uint32_t)(LONG * lengths[i] * 48000.0 / RATE);
             double         want = 440.0 * pow(2.0, semis[p] / 12.0), power = 0.0;
-            tSynthLibSound s = {gX, gY, LONG, RATE, 0.0};
+            tSynthLibSound s = sound_of(gX, gY, LONG, RATE, 0.0);
 
             l[m] = r[m] = 77.0f;
             check(synthlib_stretch_render(&s, 0, 48000.0, want / 440.0, l, r, m, NULL, NULL), "it renders");
@@ -129,6 +135,72 @@ static void tone_checks(float * l, float * r) {
     }
 }
 
+static void loop_checks(void) {   // notes §8: a sound that goes round, its sides together, in a stretcher made for another
+    static float     both[4410 * 2], flat[44100], l[44100], r[44100];
+    tSynthLibSound   big = sound_of(gX, gY, LONG, RATE, 0.186), loop = {both, both + 1, 4410, RATE, 0.046, 2, 441, 4410}, plain = sound_of(flat, flat, 44100, RATE, 0.046);
+
+    for (int i = 0; i < 44100; i++) {   // 200 Hz: a whole number of times in the loop
+        flat[i] = (float)(0.5 * sin(2.0 * M_PI * 200.0 / RATE * i));
+
+        if (i < 4410) {
+            both[2 * i]     = flat[i];
+            both[2 * i + 1] = 0.5f * flat[i];
+        }
+    }
+
+    tSynthLibStretch * a = synthlib_stretch_create(&big), * b = synthlib_stretch_create(&plain);
+    float              worst = 0.0f, side = 0.0f;
+
+    synthlib_stretch_sound(a, &loop);
+
+    for (int i = 0; i < 2; i++) {
+        synthlib_stretch_start(i ? b : a, 0.0, 0.0);
+        synthlib_stretch_aim(i ? b : a, 20000.0, 40000.0);
+    }
+
+    for (int i = 0; i < 30000; i++) {
+        float x, y;
+
+        synthlib_stretch_read(a, 1.0, 40000.0 - i, &l[i], &r[i]);
+        synthlib_stretch_read(b, 1.0, 40000.0 - i, &x, &y);
+        worst = fmaxf(worst, fabsf(l[i] - x));
+        side  = fmaxf(side, fabsf(r[i] - 0.5f * l[i]));
+    }
+
+    check(worst < 1e-3f, "a loop is heard as if it were written out");
+    check(side < 1e-3f, "sides kept together are told apart");
+    synthlib_stretch_destroy(a);
+    synthlib_stretch_destroy(b);
+}
+
+static void frame_checks(void) {   // notes §4: what each material and Auto make of a sound
+    double         drums[eSynthLibMaterialCount], tone[eSynthLibMaterialCount];
+    static float   out[LONG * 2];
+
+    for (int i = 0; i < LONG; i++) {   // six hits a second, half of each a noise
+        int k = i % 7350;
+
+        gZ[i] = (float)(exp(-k / 900.0) * (0.4 * sin(k * 0.03) + 0.4 * ((double)rand() / RAND_MAX - 0.5)));
+    }
+
+    synthlib_stretch_frames(gZ, gZ, LONG, RATE, drums);
+    synthlib_stretch_frames(gX, gX, LONG, RATE, tone);
+    check(drums[eSynthLibMaterialAuto] == drums[eSynthLibMaterialDrums], "Auto hears drums");
+    check(tone[eSynthLibMaterialAuto] == tone[eSynthLibMaterialTonal], "Auto hears a tone");
+    check((tone[eSynthLibMaterialSolo] < tone[eSynthLibMaterialDrums]) && (drums[eSynthLibMaterialSolo] > tone[eSynthLibMaterialSolo]), "a low voice has a longer frame");
+    check(tone[eSynthLibMaterialPad] > tone[eSynthLibMaterialTonal], "a pad has the longest");
+
+    for (int m = 0; m < eSynthLibMaterialCount; m++) {
+        for (double rate = RATE; rate < 200000.0; rate *= 2.0) {
+            tSynthLibSound s = sound_of(gX, gX, LONG, rate, tone[m]);
+
+            check(synthlib_stretch_render(&s, 0, rate, 1.0, out, NULL, LONG * 2, NULL, NULL), "every material renders at any rate");
+            check(fabs(frequency(out + LONG / 2, LONG, RATE) / 440.0 - 1.0) < 0.004, "and keeps its pitch");
+            check(synthlib_stretch_render(&s, 0, rate, 1.0, out, NULL, LONG, NULL, NULL) && (difference(out, gX, LONG) < 1e-6), "and is a copy at its own length");
+        }
+    }
+}
+
 int main(void) {
     float *        l = malloc(sizeof(float) * LONG * 18), * r = malloc(sizeof(float) * LONG * 18);
     int            asked = 0;
@@ -140,8 +212,10 @@ int main(void) {
 
     fft_checks();
     tone_checks(l, r);
+    frame_checks();
+    loop_checks();
 
-    tSynthLibSound mono = {gX, gX, LONG, RATE, 0.0}, two = {gX, gZ, LONG, RATE, 0.0}, one = {gZ, gZ, LONG, RATE, 0.0};
+    tSynthLibSound mono = sound_of(gX, gX, LONG, RATE, 0.0), two = sound_of(gX, gZ, LONG, RATE, 0.0), one = sound_of(gZ, gZ, LONG, RATE, 0.0);
 
     memcpy(gZ, gX, sizeof(gZ));
     synthlib_stretch_render(&mono, 0, RATE, 1.0, l, NULL, LONG * 2, NULL, NULL);
@@ -162,7 +236,7 @@ int main(void) {
     check(!synthlib_stretch_render(&mono, 0, RATE, 1.0, l, NULL, LONG, stop_soon, &asked), "told to stop, it stops");
 
     for (int n = 1; n < 3000; n = n * 3 + 1) {
-        tSynthLibSound tiny = {gX, gX, n, RATE, 0.0};
+        tSynthLibSound tiny = sound_of(gX, gX, n, RATE, 0.0);
 
         check(synthlib_stretch_render(&tiny, 0, RATE, 1.0, l, NULL, (uint32_t)n * 4, NULL, NULL), "a very short sound");
         check(isfinite(difference(l, gX, n)), "is a sound still");

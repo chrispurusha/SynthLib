@@ -109,7 +109,8 @@ tSamplerCacheKey sampler_voices_key(const tSamplerVoices * v, const tSamplerSamp
 
     return (tSamplerCacheKey){
         sample->serial, play->reverse, sampler_voices_step(v, sample, play, note), v->hostRate,
-        stretched ? play->stretch : 1.0, stretched ? ((double)sampler_voices_protect_frame(sample, play) / sample->rate) : 0.0
+        stretched ? play->stretch : 1.0, stretched ? ((double)sampler_voices_protect_frame(sample, play) / sample->rate) : 0.0,
+        stretched ? play->material : 0
     };
 }
 

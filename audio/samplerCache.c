@@ -33,7 +33,7 @@
 
 static bool same_key(tSamplerCacheKey a, tSamplerCacheKey b) {
     return (a.serial == b.serial) && (a.reverse == b.reverse) && (a.step == b.step) && (a.hostRate == b.hostRate)
-           && (a.stretch == b.stretch) && (a.protect == b.protect);
+           && (a.stretch == b.stretch) && (a.protect == b.protect) && (a.material == b.material);
 }
 
 // ---- the audio thread ---------------------------------------------------------------------------------------
@@ -316,6 +316,12 @@ static bool render(tSamplerCache * c, const tSamplerSample * s, tSamplerCacheKey
     if (ok) {
         tSynthLibSound sound = {inL, stereo ? inR : inL, whole, s->rate, 0.0};
 
+        if (key.material != eSynthLibMaterialAuto) {   // Auto the stretcher judges itself
+            double frame[eSynthLibMaterialCount];
+
+            synthlib_stretch_frames(sound.left, sound.right, sound.frames, sound.rate, frame);
+            sound.frame = frame[key.material];
+        }
         memcpy(keepL, left + plan->protectOut, fade * sizeof(float));
 
         if (stereo) {

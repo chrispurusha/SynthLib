@@ -38,6 +38,7 @@ typedef struct {
     double   hostRate;
     double   stretch;   // 1: resampled only
     double   protect;   // seconds of the original; 0 unless stretched
+    int      material;  // tSynthLibMaterial; 0 unless stretched
 } tSamplerCacheKey;
 
 // notes §7: how the copy is laid out - source frames [0, protectIn) resampled into [0, protectOut), the rest
