@@ -57,7 +57,7 @@ if [[ $NAME == G2Alike ]]; then
         [[ ${f:t} == audioOutput.c ]] || SOURCES+=($f)
     done
     SOURCES+=($ROOT/platform/windows/{audioOutputWin,miniaudioImpl}.c $LIN/*.c)
-    EXTRA=(-include $LIN/linuxCompat.h -I$G2AM/engine -isystem $THIRD/libusb/libusb)
+    EXTRA=(-include $LIN/linuxCompat.h -I$G2AM/engine -I$SL/audio -isystem $THIRD/libusb/libusb)
 else
 for src in $ROOT/src/*.(c|cpp)(N) $SL/src/*.(c|cpp)(N) $EXTRA_SOURCES $LIN/*.c(N); do
     (( ${LEFT_OUT[(Ie)$src]} )) || SOURCES+=($src)
