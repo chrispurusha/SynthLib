@@ -131,3 +131,11 @@ Hands the backend the native window it will present into, once, at window creati
 that is the NSWindow from glfwGetCocoaWindow(). A backend that got its surface another way — the
 OpenGL one, where GLFW has already created a context and made it current before this is reached
 — ignores it.
+
+## 10. `gfx_texture_from_frame()`
+
+A new texture holding part of the frame as drawn so far, for an effect that needs the picture itself, such as a
+magnifier: draw, take the texture, clear, and draw the frame proper with the texture in it. x and y are from the top left,
+and the part has to lie inside the frame. It is sampled smoothly and is always opaque, since blending leaves the frame's
+own alpha below 1 wherever something translucent was drawn. OpenGL's copy has its bottom row first and says so in
+`upsideDown`: v then runs from 1 at the top to 0. Free it with `gfx_texture_free()` once what uses it has been submitted.

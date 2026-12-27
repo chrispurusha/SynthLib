@@ -66,6 +66,7 @@ typedef struct {
     uint32_t (*texture_alloc)(int width, int height, const uint8_t * rgba, tTextureFilter filter);
     void (*texture_write)(uint32_t texture, int x, int y, int width, int height, const uint8_t * rgba);
     void (*texture_free)(uint32_t texture);
+    uint32_t (*texture_from_frame)(int x, int y, int width, int height, bool * upsideDown);
     void (*attach_window)(void * nativeWindow);
     void (*detach_window)(void * nativeWindow);      // may be NULL for backends with one window
     void (*present)(void);
@@ -109,6 +110,9 @@ bool gfx_read_pixels_rgb(int x, int y, int width, int height, uint8_t * out);
 uint32_t gfx_texture_alloc(int width, int height, const uint8_t * rgba, tTextureFilter filter);  // rgba may be NULL
 void gfx_texture_write(uint32_t texture, int x, int y, int width, int height, const uint8_t * rgba);
 void gfx_texture_free(uint32_t texture);
+
+// notes §10
+uint32_t gfx_texture_from_frame(int x, int y, int width, int height, bool * upsideDown);
 
 // ── Presenting ──────────────────────────────────────────────────────────────
 

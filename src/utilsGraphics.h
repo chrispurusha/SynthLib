@@ -82,6 +82,10 @@ void render_backend_texture_update(uint32_t texture, int x, int y, int width, in
 // Frees it. Flushes first for the same reason, so nothing queued outlives its texture.
 void render_backend_texture_destroy(uint32_t texture);
 
+// A new texture, opaque and smooth, of part of the frame as drawn so far: notes §10 of renderBackend.h.
+// Destroy it like any other. 0 if it cannot be had.
+uint32_t render_backend_texture_from_frame(int x, int y, int width, int height, bool * upsideDown);
+
 // Reads the frame back as tightly-packed RGB triples, bottom row first, into a
 // caller-supplied buffer of at least width*height*3 bytes. Backs the backdoor
 // SCREENSHOT command. False if the arguments are unusable.

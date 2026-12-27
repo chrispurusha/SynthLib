@@ -136,6 +136,10 @@ void gfx_texture_free(uint32_t texture) {
     backend()->texture_free(texture);
 }
 
+uint32_t gfx_texture_from_frame(int x, int y, int width, int height, bool * upsideDown) {
+    return backend()->texture_from_frame(x, y, width, height, upsideDown);
+}
+
 void gfx_attach_window(void * nativeWindow) {
     backend()->attach_window(nativeWindow);
 }

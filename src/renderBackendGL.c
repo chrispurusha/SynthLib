@@ -196,21 +196,42 @@ static void gl_texture_free(uint32_t texture) {
     glDeleteTextures(1, &name);
 }
 
-// The table. These eleven are the whole of what this file offers; everything above is static, so
+static uint32_t gl_texture_from_frame(int x, int y, int width, int height, bool * upsideDown) {
+    GLuint texture = 0;
+
+    if ((width <= 0) || (height <= 0)) {
+        return 0;
+    }
+    glGenTextures(1, &texture);
+    glBindTexture(GL_TEXTURE_2D, texture);
+
+    // GL_RGB, so that it is opaque whatever blending left in the frame's alpha
+    glCopyTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, x, gSurfaceHeight - (y + height), width, height, 0);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    *upsideDown = true;                 // GL's rows go up from the bottom
+    return (uint32_t)texture;
+}
+
+// The table. These are the whole of what this file offers; everything above is static, so
 // there is no way to reach OpenGL from anywhere else even by accident.
 static const tGfxBackend kGlBackend = {
-    .name            = "OpenGL",
-    .init            = gl_init,
-    .set_surface     = gl_set_surface,
-    .clear           = gl_clear,
-    .submit          = gl_submit,
-    .scissor         = gl_scissor,
-    .read_pixels_rgb = gl_read_pixels_rgb,
-    .texture_alloc   = gl_texture_alloc,
-    .texture_write   = gl_texture_write,
-    .texture_free    = gl_texture_free,
-    .attach_window   = gl_attach_window,
-    .present         = gl_present,
+    .name               = "OpenGL",
+    .init               = gl_init,
+    .set_surface        = gl_set_surface,
+    .clear              = gl_clear,
+    .submit             = gl_submit,
+    .scissor            = gl_scissor,
+    .read_pixels_rgb    = gl_read_pixels_rgb,
+    .texture_alloc      = gl_texture_alloc,
+    .texture_write      = gl_texture_write,
+    .texture_free       = gl_texture_free,
+    .texture_from_frame = gl_texture_from_frame,
+    .attach_window      = gl_attach_window,
+    .present            = gl_present,
 };
 
 const tGfxBackend * gfx_backend_gl_table(void) {

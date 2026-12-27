@@ -52,7 +52,7 @@ extern "C" {
 
 #define GLYPH_ATLAS_MIN_PX            (4)    // below this there is no glyph left to draw
 #define GLYPH_ATLAS_MAX_PX            (256)
-#define GLYPH_ATLAS_CACHE_SIZE        (24)   // distinct drawn text heights kept resident: more than a window draws, or each frame rebuilds them
+#define GLYPH_ATLAS_CACHE_SIZE        (48)   // distinct drawn text heights kept resident: more than a window draws, or each frame rebuilds them
 #define GLYPH_REFERENCE_PX            (72.0) // size the canonical layout metrics are taken at
 
 typedef struct {
@@ -1160,6 +1160,11 @@ void render_backend_texture_destroy(uint32_t texture) {
         gBatchTexture = 0;
     }
     gfx_texture_free(texture);
+}
+
+uint32_t render_backend_texture_from_frame(int x, int y, int width, int height, bool * upsideDown) {
+    render_backend_flush();
+    return gfx_texture_from_frame(x, y, width, height, upsideDown);
 }
 
 void set_rgb_colour(tRgb rgb) {

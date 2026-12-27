@@ -92,7 +92,7 @@ static id<MTLSamplerState>        gSampler     = nil;   // nearest
 static id<MTLSamplerState>        gSamplerLin  = nil;   // linear, for the supersampled text atlas
 static id<MTLTexture>             gWhite       = nil;   // 1x1 opaque white, for untextured draws
 
-#define MAX_TEXTURES    (64)
+#define MAX_TEXTURES    (128)
 static id<MTLTexture>  gTextures[MAX_TEXTURES]      = {nil};
 
 // notes §4
@@ -841,6 +841,62 @@ static void mtl_texture_free(uint32_t texture) {
     gTextureFilter[texture] = eTextureNearest;
 }
 
+static uint32_t mtl_texture_from_frame(int x, int y, int width, int height, bool * upsideDown) {
+    if ((gTarget == nil) || (x < 0) || (y < 0) || (width <= 0) || (height <= 0)
+       || (x + width > gSurfaceWidth) || (y + height > gSurfaceHeight)) {
+        return 0;
+    }
+    uint32_t slot = 0;
+
+    for (uint32_t i = 1; (i < MAX_TEXTURES) && (slot == 0); i++) {
+        slot = (gTextures[i] == nil) ? i : 0;
+    }
+
+    if (slot == 0) {
+        LOG_ERROR("Metal: texture table full\n");
+        return 0;
+    }
+    MTLTextureDescriptor * desc =
+        [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm
+                                                           width:(NSUInteger)width
+                                                          height:(NSUInteger)height
+                                                       mipmapped:NO];
+
+    desc.usage       = MTLTextureUsageShaderRead;
+    desc.storageMode = MTLStorageModePrivate;
+
+    // Opaque whatever blending left in the frame's alpha
+    desc.swizzle     = MTLTextureSwizzleChannelsMake(MTLTextureSwizzleRed, MTLTextureSwizzleGreen, MTLTextureSwizzleBlue, MTLTextureSwizzleOne);
+
+    id<MTLTexture> copy = [gDevice newTextureWithDescriptor:desc];
+
+    if (copy == nil) {
+        return 0;
+    }
+    metal_end_pass();                   // which resolves what has been drawn into gTarget
+
+    if (gCommands == nil) {
+        gCommands = [gQueue commandBuffer];
+    }
+    id<MTLBlitCommandEncoder> blit = [gCommands blitCommandEncoder];
+
+    [blit copyFromTexture:gTarget
+              sourceSlice:0
+              sourceLevel:0
+             sourceOrigin:MTLOriginMake((NSUInteger)x, (NSUInteger)y, 0)
+               sourceSize:MTLSizeMake((NSUInteger)width, (NSUInteger)height, 1)
+                toTexture:copy
+         destinationSlice:0
+         destinationLevel:0
+        destinationOrigin:MTLOriginMake(0, 0, 0)];
+    [blit endEncoding];
+
+    gTextures[slot]      = copy;
+    gTextureFilter[slot] = eTextureLinear;
+    *upsideDown          = false;
+    return slot;
+}
+
 // The table — the whole of what this file offers. Everything above it is static.
 static const tGfxBackend kMetalBackend = {
     .name            = "Metal",
@@ -853,6 +909,7 @@ static const tGfxBackend kMetalBackend = {
     .texture_alloc   = mtl_texture_alloc,
     .texture_write   = mtl_texture_write,
     .texture_free    = mtl_texture_free,
+    .texture_from_frame = mtl_texture_from_frame,
     .attach_window   = mtl_attach_window,
     .detach_window   = mtl_detach_window,
     .present         = mtl_present,
