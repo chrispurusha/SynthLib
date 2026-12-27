@@ -30,9 +30,16 @@
 #include "synthlibPluginFiles.h"
 
 typedef struct {
+    int      kind;
+    char     name[SLP_NAME + 1];
+    double * values;                // idCount of them
+} tSlot;
+
+typedef struct {
     const tSlpDesc * d;
     pthread_mutex_t  lock;
-    tSlpPreset       slot[SLP_SLOTS];
+    tSlot            slot[SLP_SLOTS];
+    double *         values;    // SLP_SLOTS * idCount
     uint8_t *        extra;     // SLP_SLOTS * extraSize
     int              users;
     atomic_bool      dirty, open;
@@ -109,9 +116,11 @@ static time_t file_mtime(const tBank * b) {
 }
 
 static void slot_clear(tBank * b, int s) {   // every parameter at its default
-    tSlpPreset * p = &b->slot[s];
+    tSlot * p = &b->slot[s];
 
-    memset(p, 0, sizeof(*p));
+    *p = (tSlot){
+        .values = &b->values[(size_t)s * b->d->idCount]
+    };
 
     for (uint32_t i = 0; i < b->d->idCount; i++) {
         p->values[i] = b->d->params[b->d->ids[i]].defaultNormalized;
@@ -123,7 +132,7 @@ static void slot_clear(tBank * b, int s) {   // every parameter at its default
 }
 
 // notes §2: "Title = plain value" (the file's) or "Title @ step" (the factory's); "name = ..."; else the product's
-static void parse_line(const tSlpDesc * d, tSlpPreset * p, void * extra, char * line) {
+static void parse_line(const tSlpDesc * d, tSlot * p, void * extra, char * line) {
     char * eq;
     char   op = 0;
     size_t n  = strlen(line);
@@ -170,7 +179,7 @@ static void read_line(tBank * b, int s, char * line) {
     parse_line(b->d, &b->slot[s], extra_of(b, s), line);
 }
 
-static void parse_factory(const tSlpDesc * d, int s, tSlpPreset * p, void * extra) {
+static void parse_factory(const tSlpDesc * d, int s, tSlot * p, void * extra) {
     const char * at = d->factory[s].text;
     char         line[256];
 
@@ -199,7 +208,7 @@ static void factory_slot(tBank * b, int s) {
     parse_factory(b->d, s, &b->slot[s], extra_of(b, s));
 }
 
-static bool user_first(const tSlpDesc * d, tSlpPreset * p, void * extra) {   // notes §5: the file's slot 1, if stored
+static bool user_first(const tSlpDesc * d, tSlot * p, void * extra) {   // notes §5: the file's slot 1, if stored
     char   dir[900], path[1100], line[256];
     bool   in = false, found = false;
     FILE * f;
@@ -230,7 +239,8 @@ static bool user_first(const tSlpDesc * d, tSlpPreset * p, void * extra) {   // 
 }
 
 bool slp_opening(const tSlpDesc * d, tSynthLibParam * params, void * extra) { // notes §5
-    static tSlpPreset p;                                                      // at load and in create: never two at once in one list's plug-in
+    static double values[SLP_MAX_IDS];                                        // at load and in create: never two at once in one list's plug-in
+    tSlot         p = {.values = values};
 
     for (uint32_t i = 0; i < d->idCount; i++) {
         p.values[i] = NAN;
@@ -297,7 +307,7 @@ static void bank_write(tBank * b) {   // the lock held: only the user's
     fprintf(f, "# %s presets: a slot each, its parameters as their plain values\n", b->d->product);
 
     for (int s = 0; s < SLP_SLOTS; s++) {
-        const tSlpPreset * p = &b->slot[s];
+        const tSlot * p = &b->slot[s];
 
         if (p->kind != eSlpUser) {
             continue;
@@ -358,6 +368,11 @@ void slp_join(const tSlpDesc * d) {
         }
     }
 
+    if ((b != NULL) && (b->values == NULL)) {
+        b->values = calloc((size_t)SLP_SLOTS * d->idCount, sizeof(double));
+        b         = (b->values != NULL) ? b : NULL;
+    }
+
     if ((b != NULL) && (b->users++ == 0)) {
         if ((d->extraSize > 0) && (b->extra == NULL)) {
             b->extra = calloc(SLP_SLOTS, d->extraSize);
@@ -380,7 +395,7 @@ void slp_leave(const tSlpDesc * d) {
     pthread_mutex_lock(&gRegistry);
     tBank * b = bank_of(d);
 
-    if ((b != NULL) && (--b->users == 0)) {
+    if ((b != NULL) && (b->users > 0) && (--b->users == 0)) {
         atomic_store(&b->open, false);
 
         if (--gOpen == 0) {
@@ -411,7 +426,9 @@ int slp_get(const tSlpDesc * d, int slot, bool wait, tSlpPreset * out, void * ex
     }
 
     if (out != NULL) {
-        *out = b->slot[slot];
+        out->kind = b->slot[slot].kind;
+        memcpy(out->name, b->slot[slot].name, sizeof(out->name));
+        memcpy(out->values, b->slot[slot].values, d->idCount * sizeof(double));
     }
 
     if ((extra != NULL) && (d->extraSize > 0)) {
@@ -463,11 +480,11 @@ int slp_find(const tSlpDesc * d, const double * now, const void * extra, int fir
 void slp_store(const tSlpDesc * d, int slot, const char * name, const double * values, const void * extra) {
     tBank *      b = bank_of(d);
 
-    if ((b == NULL) || (slot < 0) || (slot >= SLP_SLOTS)) {
+    if ((b == NULL) || (b->values == NULL) || (slot < 0) || (slot >= SLP_SLOTS)) {
         return;
     }
     pthread_mutex_lock(&b->lock);
-    tSlpPreset * p = &b->slot[slot];
+    tSlot *      p = &b->slot[slot];
 
     p->kind = eSlpUser;
     snprintf(p->name, sizeof(p->name), "%s", (name && name[0]) ? name : "Untitled");
@@ -483,7 +500,7 @@ void slp_store(const tSlpDesc * d, int slot, const char * name, const double * v
 void slp_forget(const tSlpDesc * d, int slot) {
     tBank * b = bank_of(d);
 
-    if ((b == NULL) || (slot < 0) || (slot >= SLP_SLOTS)) {
+    if ((b == NULL) || (b->values == NULL) || (slot < 0) || (slot >= SLP_SLOTS)) {
         return;
     }
     pthread_mutex_lock(&b->lock);
