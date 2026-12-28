@@ -36,7 +36,8 @@ static MIDIPortRef     gOutPort   = 0;
 static pthread_mutex_t gSendMutex = PTHREAD_MUTEX_INITIALIZER;
 
 // notes §1
-static uint8_t         gPacketBuf[SYNTHLIB_MIDI_MAX_MESSAGE + sizeof(MIDIPacketList)];
+#define PACKET_BYTES    (32 * 1024)    // a packet's length is 16 bits: a longer message goes as several
+static uint8_t         gPacketBuf[PACKET_BYTES + sizeof(MIDIPacketList)];
 
 void synthlib_midi_set_out_port(MIDIPortRef port) {
     gOutPort = port;
@@ -55,22 +56,19 @@ bool synthlib_midi_send_to(const uint8_t * data, uint32_t length, MIDIEndpointRe
     pthread_mutex_lock(&gSendMutex);
 
     MIDIPacketList * pktList = (MIDIPacketList *)gPacketBuf;
-    MIDIPacket *     pkt     = MIDIPacketListInit(pktList);
-    bool             ok      = false;
+    bool             ok      = true;
 
-    pkt = MIDIPacketListAdd(pktList, sizeof(gPacketBuf), pkt, 0, length, data);
-
-    if (pkt == NULL) {
-        LOG_ERROR("MIDIPacketListAdd failed (message too long? %u bytes)\n", (unsigned)length);
-    } else {
-        OSStatus err = MIDISend(gOutPort, dest, pktList);
+    for (uint32_t at = 0; ok && (at < length); at += PACKET_BYTES) {
+        uint32_t     part = ((length - at) < PACKET_BYTES) ? (length - at) : PACKET_BYTES;
+        MIDIPacket * pkt  = MIDIPacketListAdd(pktList, sizeof(gPacketBuf), MIDIPacketListInit(pktList), 0, part, data + at);
+        OSStatus     err  = (pkt != NULL) ? MIDISend(gOutPort, dest, pktList) : kMIDIUnknownError;
 
         if (err != noErr) {
             LOG_ERROR("MIDISend error %d\n", (int)err);
-        } else {
-            ok = true;
+            ok = false;
         }
     }
+
     pthread_mutex_unlock(&gSendMutex);
 
     return ok;

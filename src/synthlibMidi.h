@@ -40,7 +40,7 @@ extern "C" {
 void synthlib_midi_set_out_port(MIDIPortRef port);
 
 // notes §3
-#define SYNTHLIB_MIDI_MAX_MESSAGE    (65536)
+#define SYNTHLIB_MIDI_MAX_MESSAGE    (128 * 1024)
 
 bool synthlib_midi_send_to(const uint8_t * data, uint32_t length, MIDIEndpointRef dest);
 
