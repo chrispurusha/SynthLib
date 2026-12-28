@@ -33,6 +33,7 @@
 #include "synthlibPlugin.h"
 #include "synthlibPluginVst3View.h"
 #include "synthlibEditorSize.h"
+#include "synthlibLostKeys.h"
 
 using namespace Steinberg;
 
@@ -145,6 +146,7 @@ public:
         [editorView setFrame:NSMakeRect(0.0, 0.0, currentWidth, currentHeight)];
         [editorView setAutoresizingMask:(NSViewWidthSizable | NSViewHeightSizable)];
         [host addSubview:editorView];
+        synthlib_lost_keys_watch((__bridge void *)editorView);
         gripView = synthlib_resize_grip_attach(host, d, inst);   // notes §7: for a host without a corner to drag
         forget();
         gOpenViews.push_back(this);
@@ -159,6 +161,7 @@ public:
         gripView = nil;
 
         if (editorView != nil) {
+            synthlib_lost_keys_unwatch((__bridge void *)editorView);
             [editorView removeFromSuperview];
 
             if (desc->cb.destroyView != nullptr) {

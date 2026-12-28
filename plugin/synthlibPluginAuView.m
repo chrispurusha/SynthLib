@@ -29,6 +29,7 @@
 #include "synthlibAuViewFactory.h"
 #include "synthlibRuntimeClass.h"
 #include "synthlibResizeGrip.h"
+#include "synthlibLostKeys.h"
 
 // Only for the things that are true of the whole BINARY rather than of one plug-in in it - the view
 // class name, and the description string. Anything per-plug-in comes from the handle the AudioUnit
@@ -122,6 +123,8 @@ static void container_viewWillMoveToSuperview(NSView * self, SEL _cmd, NSView * 
     const tSynthLibPluginDesc * d = container_state(self)->pluginDesc;
 
     if ((newSuperview == nil) && (container_editor(self) != nil) && (d != NULL)) {
+        synthlib_lost_keys_unwatch((__bridge void *)container_editor(self));
+
         if (d->cb.destroyView != NULL) {
             d->cb.destroyView(container_state(self)->pluginInstance, (__bridge void *)container_editor(self));
         }
@@ -209,6 +212,7 @@ NSView * synthlib_au_view_create(AudioUnit inAU, NSSize inPreferredSize) {
     container_set_editor(container, editor);
     [editor setFrame:NSMakeRect(0.0, 0.0, width, height)];
     [container addSubview:editor];
+    synthlib_lost_keys_watch((__bridge void *)editor);
     // notes §3: a host offers a resizable window only for a view that says it can be resized
     container.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     editor.autoresizingMask    = NSViewWidthSizable | NSViewHeightSizable;
