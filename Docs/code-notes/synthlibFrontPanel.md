@@ -115,3 +115,9 @@ it. They do not light with the value; the pointer shows it.
 `capButtons`: rubber keys with round corners, each its own `w` by `h` in canvas units and in its `fill`. `second` is the
 legend on the cap and `text` the smaller one beneath, in `shiftInk`; both dim on a button that does nothing. A lit one glows
 in `litColour` through its rim and its legend.
+
+## 18. A graphic display (2026-12-28)
+
+`dots` gives the whole display as 128 by 64 dots, 1 for a dark one, and draws everything on it: pages, pictures, and what
+a control just turned stands at. The panel only turns them into rectangles, a run at a time and over as many rows as have
+the same run, so a picture costs a few hundred at most.

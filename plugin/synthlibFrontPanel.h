@@ -131,6 +131,11 @@ typedef struct {
     char bar[SYNTHLIB_FRONT_COLUMNS + 1];
 } tSynthLibFrontSegments;
 
+// notes §18: a graphic display's dots, 1 for a dark one
+#define SYNTHLIB_FRONT_DOTS_W    (128)
+#define SYNTHLIB_FRONT_DOTS_H    (64)
+typedef uint8_t tSynthLibFrontDots[SYNTHLIB_FRONT_DOTS_H][SYNTHLIB_FRONT_DOTS_W];
+
 // what a press takes hold of: a parameter, or with turn set the product's own control
 typedef struct {
     uint32_t   paramId;
@@ -218,6 +223,8 @@ typedef struct {
     uint32_t knobLines;                                                                      // notes §16: a Pointer knob's lines round it, in place of its dots; 0 for dots
     bool     dishButtons;                                                                    // square keycaps, dished; second: on the cap; text: its name, not drawn
     bool     capButtons;                                                                     // notes §17: rubber keys, each its own w by h; second: on the cap, which lights with it; text: beneath
+    // notes §18: touched and part as for segments; missing: a control with no counterpart, just moved, or NULL. out comes clear
+    void (*dots)(void * user, uint32_t touched, uint32_t part, const char * missing, const double * values, tSynthLibFrontDots out);
 } tSynthLibFrontPanel;
 
 // notes §6: who holds the parameters - the tabbed panel of a plug-in, or an editor

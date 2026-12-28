@@ -1127,7 +1127,7 @@ static void draw_stick(void * user, const tSynthLibFrontPart * p) {
 
 static void draw_arrow(const tSynthLibFrontPart * p, bool lit) {
     double w    = ((p->w > 0.0) ? p->w : gPanel->ledSize) * ((p->b < 0) ? -1.0 : 1.0);
-    double x    = at_x(p->x), y = at_y(p->y);
+    double x = at_x(p->x), y = at_y(p->y);
     double half = fabs(w) * 0.62;
 
     set_rgb_colour(lit ? rgb((p->fill != 0) ? p->fill : gPanel->litColour) : between(rgb(gPanel->buttonColour), (tRgb)RGB_WHITE, 0.17));
@@ -1807,18 +1807,55 @@ static void draw_segments(const tSynthLibFrontSegments * s, tRectangle r) {
     }
 }
 
+// notes §18: a run at a time, and as many rows as have the same one
+static void draw_graphic(tSynthLibFrontDots dots, tRectangle r) {
+    double dot = fmin((r.size.w - 6.0) / SYNTHLIB_FRONT_DOTS_W, (r.size.h - 4.0) / SYNTHLIB_FRONT_DOTS_H);
+    double left = r.coord.x + ((r.size.w - (dot * SYNTHLIB_FRONT_DOTS_W)) / 2.0), top = r.coord.y + ((r.size.h - (dot * SYNTHLIB_FRONT_DOTS_H)) / 2.0);
+    tRgb   ink = rgb(gPanel->displayInk);
+
+    for (int y = 0; y < SYNTHLIB_FRONT_DOTS_H; y++) {
+        for (int x = 0; x < SYNTHLIB_FRONT_DOTS_W; x++) {
+            int w = 0, h = 1;
+
+            while (((x + w) < SYNTHLIB_FRONT_DOTS_W) && (dots[y][x + w] == 1)) {
+                w++;
+            }
+
+            if (w == 0) {
+                continue;
+            }
+
+            while (((y + h) < SYNTHLIB_FRONT_DOTS_H) && (memcmp(&dots[y + h][x], &dots[y][x], (size_t)w) == 0)) {
+                memset(&dots[y + h][x], 2, (size_t)w);    // drawn
+                h++;
+            }
+            slab(left + (x * dot), top + (y * dot), w * dot, h * dot, ink);
+            x += w - 1;
+        }
+    }
+}
+
 static void draw_display(void * user, const tSynthLibFrontPart * p) {
-    tRectangle           r         = area_of(p);
-    tRgb                 ink       = rgb(gPanel->displayInk);
-    double               x         = r.coord.x + display_pad();
-    double               w         = r.size.w - (2.0 * display_pad());
-    double               h         = r.size.h;
-    char                 upper[96] = "";
-    char                 lower[96] = "";
-    bool                 recent    = gHeld || ((now_s() - gTouchedAt) < TOUCHED_S);
+    tRectangle r         = area_of(p);
+    tRgb       ink       = rgb(gPanel->displayInk);
+    double     x         = r.coord.x + display_pad();
+    double     w         = r.size.w - (2.0 * display_pad());
+    double     h         = r.size.h;
+    char       upper[96] = "";
+    char       lower[96] = "";
+    bool       recent    = gHeld || ((now_s() - gTouchedAt) < TOUCHED_S);
 
     render_panel_overlay(mainArea, (tRectangle){{r.coord.x - 2.0, r.coord.y - 2.0}, {r.size.w + 4.0, h + 4.0}}, (tRgba){0.0, 0.0, 0.0, 1.0});
     render_panel_overlay(mainArea, r, rgba(gPanel->displayColour));
+
+    if (gPanel->dots != NULL) {
+        tSynthLibFrontDots dots;
+
+        memset(dots, 0, sizeof(dots));
+        gPanel->dots(user, recent ? gTouched : SYNTHLIB_FRONT_NONE, gTouchedOwn, recent ? gMissing : NULL, gSource->values(), dots);
+        draw_graphic(dots, r);
+        return;
+    }
 
     if (gPanel->segments != NULL) {
         tSynthLibFrontSegments s;
@@ -1839,7 +1876,7 @@ static void draw_display(void * user, const tSynthLibFrontPart * p) {
         return;
     }
     tSynthLibFrontScreen screen;
-    bool                 all       = false;
+    bool                 all = false;
 
     memset(&screen, 0, sizeof(screen));
 
