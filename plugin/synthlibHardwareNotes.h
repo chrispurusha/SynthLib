@@ -44,8 +44,8 @@ typedef struct {
     tHardwarePlayer player;
     int             count;
     struct {
-        uint32_t offset;
-        uint8_t  message[3];
+        int32_t offset;
+        uint8_t message[3];
     }          waiting[SYNTHLIB_HARDWARE_NOTES_MAX];
     atomic_int set[SYNTHLIB_MIDI_CONTROLS];           // a control's new value, plus one, from any thread
     int        last[SYNTHLIB_MIDI_CONTROLS];          // what each control was last sent as, plus one

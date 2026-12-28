@@ -344,6 +344,11 @@ static void play_at(const uint8_t m[3], double when) {
     }
 }
 
+static void play_next(tHardwarePlayer * p, const uint8_t m[3], double when) {      // never ahead of what went before: notes §9
+    p->last = (when > p->last) ? when : p->last;
+    play_at(m, p->last);
+}
+
 void hardware_player_block(tHardwarePlayer * p, uint32_t frames, double rate) {
     if (atomic_load(&gPlayTo) == 0) {
         return;
@@ -367,13 +372,13 @@ void hardware_player_send(tHardwarePlayer * p, const uint8_t m[3], double second
     } else if ((status == 0x80) || (status == 0x90)) {
         p->held[key / 32] &= ~(1u << (key % 32));
     }
-    play_at(m, p->at + secondsIn + PLAY_LEAD_S);
+    play_next(p, m, p->at + secondsIn + PLAY_LEAD_S);
 }
 
 void hardware_player_quiet(tHardwarePlayer * p) {
     for (uint8_t key = 0; key < 128; key++) {
         if ((p->held[key / 32] & (1u << (key % 32))) != 0) {
-            play_at((const uint8_t[3]){(uint8_t)(0x80 | p->channel), key, 64}, p->at + p->length + PLAY_LEAD_S);
+            play_next(p, (const uint8_t[3]){(uint8_t)(0x80 | p->channel), key, 64}, p->at + p->length + PLAY_LEAD_S);
         }
     }
 

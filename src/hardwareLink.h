@@ -151,6 +151,7 @@ tHardwareResult hardware_link_listen_controllers(void ( *controller )(uint8_t ch
 typedef struct {
     double   at;                          // when this block sounds, host seconds
     double   length;
+    double   last;                        // when the last message goes
     uint32_t held[4];                     // the keys down
     uint8_t  channel;                     // they were sent on
 } tHardwarePlayer;

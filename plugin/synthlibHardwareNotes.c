@@ -27,17 +27,24 @@
 #define LOOK_TICKS       (30)           // the port, once a second
 #define KEYS_RESERVED    (128)          // room only a key let go may use
 #define BEND_CENTRE      (8192)
+#define FIRST            (-1)           // ahead of the block's own
 
 static atomic_bool gPlaying;
 
-static void add(tSynthLibHardwareNotes * n, uint8_t status, int a, int b, uint32_t offset) {
+// In the order of their time: hosts may bring controls and notes apart
+static void add(tSynthLibHardwareNotes * n, uint8_t status, int a, int b, int32_t offset) {
     bool letGo = (status == 0x80);
+    int  at    = n->count;
 
     if (n->count < (letGo ? SYNTHLIB_HARDWARE_NOTES_MAX : (SYNTHLIB_HARDWARE_NOTES_MAX - KEYS_RESERVED))) {
-        n->waiting[n->count].offset     = offset;
-        n->waiting[n->count].message[0] = status;
-        n->waiting[n->count].message[1] = (uint8_t)(a & 0x7F);
-        n->waiting[n->count].message[2] = (uint8_t)(b & 0x7F);
+        for ( ; (at > 0) && (n->waiting[at - 1].offset > offset); at--) {
+            n->waiting[at] = n->waiting[at - 1];
+        }
+
+        n->waiting[at].offset     = offset;
+        n->waiting[at].message[0] = status;
+        n->waiting[at].message[1] = (uint8_t)(a & 0x7F);
+        n->waiting[at].message[2] = (uint8_t)(b & 0x7F);
         n->count++;
     }
 }
@@ -104,9 +111,9 @@ void synthlib_hardware_notes_key(tSynthLibHardwareNotes * n, uint8_t note, float
         int v = (int)lroundf(velocity * 127.0f);
 
         if (velocity > 0.0f) {
-            add(n, 0x90, note, (v < 1) ? 1 : (v > 127) ? 127 : v, offset);
+            add(n, 0x90, note, (v < 1) ? 1 : (v > 127) ? 127 : v, (int32_t)offset);
         } else {
-            add(n, 0x80, note, 64, offset);
+            add(n, 0x80, note, 64, (int32_t)offset);
         }
     }
 }
@@ -114,7 +121,7 @@ void synthlib_hardware_notes_key(tSynthLibHardwareNotes * n, uint8_t note, float
 // notes §2
 void synthlib_hardware_notes_pressure(tSynthLibHardwareNotes * n, uint8_t note, float pressure, uint32_t offset) {
     if (playing(n) && ((n->player.held[(note & 0x7F) / 32] & (1u << (note % 32))) != 0)) {
-        add(n, 0xD0, (int)lroundf(fminf(fmaxf(pressure, 0.0f), 1.0f) * 127.0f), 0, offset);
+        add(n, 0xD0, (int)lroundf(fminf(fmaxf(pressure, 0.0f), 1.0f) * 127.0f), 0, (int32_t)offset);
     }
 }
 
@@ -122,7 +129,7 @@ static int control_value(int control, double normalized) {
     return (int)lround(fmin(fmax(normalized, 0.0), 1.0) * ((control == SYNTHLIB_MIDI_PITCH_BEND) ? 16383.0 : 127.0));
 }
 
-static void add_control(tSynthLibHardwareNotes * n, int control, int value, uint32_t offset) {
+static void add_control(tSynthLibHardwareNotes * n, int control, int value, int32_t offset) {
     if (n->last[control] == (value + 1)) {
         return;
     }
@@ -149,7 +156,7 @@ void synthlib_hardware_notes_points(tSynthLibHardwareNotes * n, const tSynthLibP
     int control = param->midiControl;
 
     for (uint32_t i = 0; (i < count) && (control >= 0) && (control < SYNTHLIB_MIDI_CONTROLS) && playing(n); i++) {
-        add_control(n, control, control_value(control, points[i].value), points[i].sampleOffset);
+        add_control(n, control, control_value(control, points[i].value), (int32_t)points[i].sampleOffset);
     }
 }
 
@@ -157,24 +164,21 @@ void synthlib_hardware_notes_block(tSynthLibHardwareNotes * n, uint32_t frames) 
     double rate = (n->rate > 0.0) ? n->rate : 48000.0;
 
     if (playing(n)) {
-        int first = n->count;     // a parameter set goes ahead of the notes it is played with
-
         hardware_player_block(&n->player, frames, rate);
 
         for (int control = 0; control < SYNTHLIB_MIDI_CONTROLS; control++) {
             int value = atomic_exchange(&n->set[control], 0);
 
             if (value > 0) {
-                add_control(n, control, value - 1, 0);
+                add_control(n, control, value - 1, FIRST);      // a parameter set goes ahead of the notes it is played with
             }
         }
 
         for (int k = 0; k < n->count; k++) {
-            int       i = (first + k) % n->count;
-            uint8_t * m = n->waiting[i].message;
+            uint8_t * m = n->waiting[k].message;
 
             m[0] = (uint8_t)(m[0] | (n->playing - 1));
-            hardware_player_send(&n->player, m, n->waiting[i].offset / rate);
+            hardware_player_send(&n->player, m, fmax(n->waiting[k].offset, 0.0) / rate);
         }
     }
     n->count = 0;

@@ -56,6 +56,9 @@ thread, `hardware_link_play_find()`, for looking is slow and may lock; it stays 
 ends, so that the held keys can still be let go. Keys sent down are remembered, so that
 `hardware_player_quiet()` can let them go.
 
+A message never goes ahead of the one before it: when the block's time starts again earlier, as with a host whose blocks come unevenly, a key's release
+could otherwise be stamped before its press and leave it sounding (2026-12-28).
+
 ## 10. The Help texts
 How to set Link up and how to use it in a project are the same for every instrument but for the port and channel, so
 the words are here and each plug-in gives its own line. They must fit the lowest panel, 320 high.
