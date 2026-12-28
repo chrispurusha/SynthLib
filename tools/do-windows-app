@@ -123,7 +123,7 @@ for ARCH in $ARCHS; do
 
     EXE=$OUT/$NAME.exe
     $CXX -static -o $EXE $OBJECTS $OUT/deps/libglfw3.a $OUT/deps/libfreetype.a \
-         -lopengl32 -lgdi32 -luser32 -lshell32 -lole32 -lcomdlg32 -lwinmm -lpthread $GUI
+         -lopengl32 -lgdi32 -luser32 -lshell32 -lole32 -lcomdlg32 -lwinmm -lws2_32 -lpthread $GUI
 
     rm -rf $OUT/layouts
     [[ -d $ROOT/layouts ]] && cp -R $ROOT/layouts $OUT/layouts    # looked for in the working folder
