@@ -5,3 +5,13 @@ The owner changed the rule: a saved mod wheel no longer comes back where it was,
 SYNTHLIB_PARAM_PICKUP control now resets to its default (rest) when a project or state is loaded, like the hidden
 performer controls; the first CC from the controller moves it from there. Pick-up stays armed only for a value away
 from its default, which after this reset is none.
+
+## 7b. Keep Wheel (2026-12-28)
+
+A plug-in may offer the older behaviour as a choice: an On/Off parameter flagged `SYNTHLIB_PARAM_KEEP_WHEEL`, in its
+global section, off by default. While it is on, a load leaves every SYNTHLIB_PARAM_PICKUP control where the project
+saved it, and §7's pick-up then holds it there until the real wheel reaches or passes it. Bend, pedals and pressure
+always rest. A project saved before the switch existed has none, so it opens at rest.
+
+`synthlib_params_reset_on_load()` decides, after the saved values are in the store; all three wrappers and the VST3
+controller ask it. The VST2 wrapper has no pick-up, so there the first move of the wheel takes over at once.

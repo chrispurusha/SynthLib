@@ -132,6 +132,8 @@ bool synthlib_param_describe(const tSynthLibPluginDesc * desc, void * inst, uint
 double synthlib_param_to_plain(const tSynthLibParamDesc * param, double normalized);
 // notes §6: a wheel, bend, pedal or pressure the player holds - not part of a sound - which a load puts back to rest
 bool synthlib_param_resets_on_load(const tSynthLibParamDesc * param);
+// the same for a plug-in whose saved values are in the store: its Keep Wheel, where it has one, may spare the wheel
+bool synthlib_params_reset_on_load(tSynthLibParamStore * store, const tSynthLibPluginDesc * desc, void * inst, const tSynthLibParamDesc * param);
 double synthlib_param_to_normalized(const tSynthLibParamDesc * param, double plain);
 
 // ------------------------------------------------------------------------------------------------

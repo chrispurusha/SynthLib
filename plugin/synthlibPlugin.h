@@ -71,6 +71,9 @@ typedef enum {
 #define SYNTHLIB_BYPASS_PARAM_ID    (0x42595053u)
 // SETTING IT MOVES OTHER PARAMETERS, a macro knob: an Audio Unit has to say so (kAudioUnitParameterFlag_IsGlobalMeta).
 #define SYNTHLIB_PARAM_META         (1u << 6)
+// "KEEP WHEEL", an On/Off parameter (one per plug-in): while it is on, a load brings back the saved SYNTHLIB_PARAM_PICKUP
+// controls, to be picked up, in place of putting them to rest - synthlibPluginState notes §7b
+#define SYNTHLIB_PARAM_KEEP_WHEEL   (1u << 7)
 
 // notes §3
 #define SYNTHLIB_MIDI_NONE          (-1)

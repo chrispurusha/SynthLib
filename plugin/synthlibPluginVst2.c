@@ -550,7 +550,7 @@ static VstIntPtr set_chunk(tVst2 * v, const void * data, size_t len) {
         for (uint32_t i = 0, n = synthlib_param_count(d, v->inst); i < n; i++) {
             tSynthLibParamDesc p;
 
-            if (synthlib_param_describe(d, v->inst, i, &p) && synthlib_param_resets_on_load(&p)) {
+            if (synthlib_param_describe(d, v->inst, i, &p) && synthlib_params_reset_on_load(&v->params, d, v->inst, &p)) {
                 apply_now(v, p.id, p.defaultNormalized);
             }
         }

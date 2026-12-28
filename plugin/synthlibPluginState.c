@@ -719,3 +719,20 @@ bool synthlib_param_resets_on_load(const tSynthLibParamDesc * param) {
                          || (((param->flags & SYNTHLIB_PARAM_NO_SAVE) != 0u)
                              && (((param->flags & SYNTHLIB_PARAM_HIDDEN) != 0u) || (c == SYNTHLIB_MIDI_PITCH_BEND))));
 }
+
+// notes §7b
+bool synthlib_params_reset_on_load(tSynthLibParamStore * store, const tSynthLibPluginDesc * desc, void * inst, const tSynthLibParamDesc * param) {
+    if (synthlib_param_resets_on_load(param) == false) {
+        return false;
+    }
+
+    for (uint32_t i = 0; ((param->flags & SYNTHLIB_PARAM_PICKUP) != 0u) && (store != NULL) && (i < store->count); i++) {
+        tSynthLibParamDesc p;
+
+        if (((store->flags[i] & SYNTHLIB_PARAM_KEEP_WHEEL) != 0u) && synthlib_param_describe(desc, inst, i, &p)) {
+            return load_value(&store->values[i]) < 0.5;
+        }
+    }
+
+    return true;
+}

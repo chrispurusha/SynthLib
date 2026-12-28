@@ -513,7 +513,7 @@ static OSStatus apply_class_info(tSynthLibAu * au, CFDictionaryRef dict) {
         for (uint32_t i = 0, n = synthlib_param_count(d, au->inst); i < n; i++) {
             tSynthLibParamDesc p;
 
-            if (synthlib_param_describe(d, au->inst, i, &p) && synthlib_param_resets_on_load(&p)) {
+            if (synthlib_param_describe(d, au->inst, i, &p) && synthlib_params_reset_on_load(&au->params, d, au->inst, &p)) {
                 apply_param(au, (AudioUnitParameterID)p.id, p.defaultNormalized);
             }
         }

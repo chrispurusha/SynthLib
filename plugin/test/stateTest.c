@@ -16,6 +16,11 @@ static const tSynthLibParam gWheel[1] = {
     { 0, "Wheel", "Wheel", eSynthLibUnitGeneric, 0.0, 1.0, 0.0, 0, SYNTHLIB_MIDI_MOD_WHEEL, SYNTHLIB_PARAM_HIDDEN | SYNTHLIB_PARAM_PICKUP },
 };
 
+static const tSynthLibParam gKept[2] = {
+    { 0, "Wheel", "Wheel", eSynthLibUnitGeneric, 0.0, 1.0, 0.0, 0, SYNTHLIB_MIDI_MOD_WHEEL, SYNTHLIB_PARAM_PICKUP },
+    { 7, "Keep Wheel", "Keep", eSynthLibUnitBoolean, 0.0, 1.0, 0.0, 1, SYNTHLIB_MIDI_NONE, SYNTHLIB_PARAM_KEEP_WHEEL },
+};
+
 static const char * gBlob = "hello-plugin";
 
 static size_t get_state(void * inst, void * out, size_t len) {
@@ -171,6 +176,26 @@ int main(void) {
     assert(synthlib_state_read(&store, buf, wrote, vals, 8, &n, &pd, &pl));
     assert((n == 0) && (pl == wrote) && (memcmp(pd, gBlob, pl) == 0));
     synthlib_params_free(&store);
+
+    // KEEP WHEEL: the wheel is put to rest by a load unless the switch is there and on
+    {
+        tSynthLibParamDesc wheel;
+
+        desc.params    = gKept;
+        desc.numParams = 1;
+        assert(synthlib_params_init(&store, &desc, NULL) && synthlib_param_describe(&desc, NULL, 0, &wheel));
+        assert(synthlib_params_reset_on_load(&store, &desc, NULL, &wheel));                   // no such switch
+        synthlib_params_free(&store);
+        desc.numParams = 2;
+        assert(synthlib_params_init(&store, &desc, NULL));
+        assert(synthlib_params_reset_on_load(&store, &desc, NULL, &wheel));                   // off
+        synthlib_params_set(&store, 7, 1.0);
+        assert(!synthlib_params_reset_on_load(&store, &desc, NULL, &wheel));                  // on
+        wheel.midiControl = SYNTHLIB_MIDI_PITCH_BEND;
+        wheel.flags       = SYNTHLIB_PARAM_NO_SAVE;
+        assert(synthlib_params_reset_on_load(&store, &desc, NULL, &wheel));                   // bend always rests
+        synthlib_params_free(&store);
+    }
 
     // PICKUP: saved, and after a restore waits for the controller to reach the restored value
     desc.params    = gWheel;

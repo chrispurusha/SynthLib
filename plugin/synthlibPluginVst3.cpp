@@ -1003,7 +1003,7 @@ private:
         for (uint32_t i = 0, n = synthlib_param_count(desc, inst); i < n; i++) {
             tSynthLibParamDesc p;
 
-            if (synthlib_param_describe(desc, inst, i, &p) && synthlib_param_resets_on_load(&p)) {
+            if (synthlib_param_describe(desc, inst, i, &p) && synthlib_params_reset_on_load(&params, desc, inst, &p)) {
                 apply_param(p.id, p.defaultNormalized);
             }
         }
@@ -1271,7 +1271,7 @@ public:
         for (uint32_t i = 0, n = synthlib_param_count(desc, instance()); i < n; i++) {
             tSynthLibParamDesc p;
 
-            if (synthlib_param_describe(desc, instance(), i, &p) && synthlib_param_resets_on_load(&p)) {
+            if (synthlib_param_describe(desc, instance(), i, &p) && synthlib_params_reset_on_load(&params, desc, instance(), &p)) {
                 synthlib_params_set(&params, p.id, p.defaultNormalized);
             }
         }
