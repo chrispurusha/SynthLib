@@ -71,3 +71,8 @@ both move them, and leave empty ones of the same name behind (2026-12-23: a brow
 nothing at all). Every drive is listed by its letter, mapped network ones included. Volume names are not asked for, as
 an absent disc or network drive can take seconds to answer. Paths are in the ANSI code page, as `fopen()` and
 `std::filesystem` have them.
+
+## 9. Keys for the list (2026-12-29)
+
+Up and Down move the list a row, Page Up and Page Down a screenful. They scroll and choose nothing, so Return still acts
+on what was clicked. Left, Right, Home and End stay with the filename.

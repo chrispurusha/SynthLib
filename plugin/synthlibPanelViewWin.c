@@ -412,6 +412,16 @@ static void move(tPanelWin * w, int px, int py, bool buttonDown) {
         return;
     }
 
+    // a pop-up's scrollbar follows only the pointer, nothing on the panel being held. notes §8
+    if (!w->following && !w->captured && (w->panel->pointer != NULL)) {
+        w->panel->pointer(px * k, py * k);
+
+        if ((w->panel->menuActive != NULL) && w->panel->menuActive()) {
+            redraw(w);
+        }
+        return;
+    }
+
     if (w->following) {
         sync(w);
         w->panel->dragTo(w->user, px * k, py * k);
@@ -607,8 +617,8 @@ static LRESULT CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             double k = logical_per_pixel(w);
 
             sync(w);
-            // one notch is one line, downward positive, as a Mac wheel's
-            w->panel->scroll(w->user, p.x * k, p.y * k, -(double)GET_WHEEL_DELTA_WPARAM(wParam) / (double)WHEEL_DELTA);
+            // notes §8: downward positive
+            w->panel->scroll(w->user, p.x * k, p.y * k, -SYNTHLIB_WHEEL_NOTCH * (double)GET_WHEEL_DELTA_WPARAM(wParam) / (double)WHEEL_DELTA);
             redraw(w);
             return 0;
         }

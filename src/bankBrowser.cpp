@@ -675,6 +675,31 @@ bool handle_bank_browser_click(tCoord coord) {
     return true;
 }
 
+// notes §13
+static bool list_scroll_key(int key) {
+    double rows = 0.0;
+
+    switch (key) {
+        case GLFW_KEY_UP:         rows = -1.0;
+            break;
+
+        case GLFW_KEY_DOWN:       rows = 1.0;
+            break;
+
+        case GLFW_KEY_PAGE_UP:    rows = -(double)sState.visibleRows;
+            break;
+
+        case GLFW_KEY_PAGE_DOWN:  rows = (double)sState.visibleRows;
+            break;
+
+        default:
+            return false;
+    }
+    sState.scrollOffset = std::max(0.0, std::min(sState.scrollOffset + rows, (double)row_count_scrolled()));
+    synthlib_request_redraw();
+    return true;
+}
+
 void handle_bank_browser_key(int key, int action) {
     if (!sState.active) {
         return;
@@ -691,6 +716,10 @@ void handle_bank_browser_key(int key, int action) {
 
     if ((key == GLFW_KEY_ENTER) || (key == GLFW_KEY_KP_ENTER)) {
         confirm_current();
+        return;
+    }
+
+    if (list_scroll_key(key)) {   // notes §13
         return;
     }
 }

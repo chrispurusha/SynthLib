@@ -90,3 +90,6 @@ again - browsing a long list of presets resumes at the rows last looked at. Only
 the same sort order: a different list, or another sort, starts at the top as before. Kept in memory for the process,
 not saved. The selection is not kept; a sort change inside the browser still goes back to the top.
 
+## 13. Keys for the list (2026-12-29)
+
+As the file browser's (its notes §9).

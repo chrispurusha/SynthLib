@@ -75,3 +75,14 @@ loss of focus, and ending the drag on it stopped every drag as it began. Any oth
 Button 3 asks the panel's `contextPress` at the point clicked, as the Mac and Windows views do (Windows notes §7), and a
 right-click during a drag is dropped. One difference: a click the panel does not take goes no further. X gives a button
 event to the innermost window that asked for button presses, which is this one, so the host never sees it.
+
+## 11. Pop-ups: the scrollbar and the wheel (2026-12-29)
+
+Reported on Debian 13 in REAPER: no list in a pop-up could be scrolled, by its scrollbar or the wheel. Two faults, both
+in the Windows view too.
+
+- **Scrollbar.** A pop-up takes a press without grabbing, so the view held nothing, and `move()` passed a move with the
+  button down to `dragTo` or `dragBy` only while something was held. The bar follows the pointer
+  (`synthlibPanelUi.md` §20), which was never told. A move with nothing held now goes to `pointer`, as on the Mac.
+- **Wheel.** `scroll` takes logical units, and a row of a list is 20 of them; a notch was sent as 1, a twentieth of a
+  row. It is `SYNTHLIB_WHEEL_NOTCH`, 60: three rows, the usual step on both systems.

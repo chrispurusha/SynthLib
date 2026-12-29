@@ -59,3 +59,7 @@ As the Mac view's `rightMouseDown:` (synthlibPanelView.m notes §15): the panel'
 clicked, with no `press`, no drag and no keyboard claim. A right-click during a drag is dropped. When the panel takes
 the click, the button's release is kept as well: `DefWindowProc()` turns `WM_RBUTTONUP` into `WM_CONTEXTMENU` and hands
 that to the host's window, which could open a second menu. When it does not, both go on to the host.
+
+## §8 Pop-ups: the scrollbar and the wheel (2026-12-29)
+
+X11 notes §11: the same two faults and the same cure. A wheel that reports parts of a notch moves the list by that part.

@@ -25,6 +25,8 @@
 
 #include <stdbool.h>
 
+#define SYNTHLIB_WHEEL_NOTCH    (60.0)   // one notch of a wheel in logical units: three rows of a list. X11 notes §11
+
 #ifdef __cplusplus
 extern "C" {
 #endif
