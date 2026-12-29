@@ -11,6 +11,7 @@ instrument's effect version is for a host's audio track and has no application.
 Beat, tempo and playing are given through the Audio Unit's host callbacks, so an arpeggiator or a sequencer runs as in a host.
 Play begins at bar 1. The beat is the audio thread's own; the window only asks for a start or a stop. The tempo is kept between
 runs. A product that wants no transport (`wantsTransport`) has no Play or tempo.
+A plug-in's own tempo control sets it through `synthlib_plugin_set_tempo()`, which does nothing where the tempo is a host's.
 
 ## 3. Settings
 `appOutput`, `appBuffer`, `appMidiInput`, `appMidiChannel` and `appTempo`, in the product's own preferences beside the plug-in's.

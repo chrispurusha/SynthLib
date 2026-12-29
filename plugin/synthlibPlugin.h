@@ -441,6 +441,12 @@ void synthlib_plugin_latency_changed(void * inst);
 // load. VST3 restartComponent(kParamTitlesChanged); an Audio Unit's ParameterList listeners. Any thread.
 void synthlib_plugin_param_titles_changed(void * inst);
 
+// THE TEMPO, where it is ours to set: only the application registers a setter, as everywhere else it is the host's.
+// Main thread.
+void synthlib_plugin_set_tempo_owner(void (*set)(double bpm));
+bool synthlib_plugin_owns_tempo(void);
+bool synthlib_plugin_set_tempo(double bpm);   // false, and nothing done, where it is the host's
+
 // notes §30
 bool synthlib_plugin_request_resize(void * inst, double width, double height);
 

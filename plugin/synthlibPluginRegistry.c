@@ -44,6 +44,24 @@ void synthlib_plugin_set_format(const tSynthLibPluginFormat * format) {
     gFormat = format;
 }
 
+static void (*gSetTempo)(double bpm);
+
+void synthlib_plugin_set_tempo_owner(void (*set)(double bpm)) {
+    gSetTempo = set;
+}
+
+bool synthlib_plugin_owns_tempo(void) {
+    return gSetTempo != NULL;
+}
+
+bool synthlib_plugin_set_tempo(double bpm) {
+    if ((gSetTempo == NULL) || !(bpm > 0.0)) {
+        return false;
+    }
+    gSetTempo(bpm);
+    return true;
+}
+
 // ---- edits from off the main thread - synthlibPlugin.h notes §29 ------------------------------------------
 
 #if defined(__APPLE__)

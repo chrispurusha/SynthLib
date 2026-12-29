@@ -539,17 +539,18 @@ static void * unit_instance(void) {
 }
 
 - (void)tempoEntered:(id)sender {
-    double tempo = [self.tempoField doubleValue];
-
     (void)sender;
+    [self takeTempo:[self.tempoField doubleValue]];
+    [self.window makeFirstResponder:nil];
+}
 
+- (void)takeTempo:(double)tempo {
     if (tempo > 0.0) {
         tempo = fmin(fmax(tempo, TEMPO_MIN), TEMPO_MAX);
         atomic_store(&gTempo, tempo);
         set_setting_number("appTempo", tempo);
     }
     self.tempoField.stringValue = [NSString stringWithFormat:@"%g", atomic_load(&gTempo)];
-    [self.window makeFirstResponder:nil];
 }
 
 - (void)editTempo:(id)sender {
@@ -873,6 +874,10 @@ static void * unit_instance(void) {
 
 @end
 
+static void take_tempo(double bpm) {   // from the panel
+    [(SynthLibAppDelegate *)NSApp.delegate takeTempo:bpm];
+}
+
 int synthlib_app_main(const tSynthLibLibrarianDesc * librarian) {
     @autoreleasepool {
         SynthLibAppDelegate * delegate = [[SynthLibAppDelegate alloc] init];
@@ -893,6 +898,7 @@ int synthlib_app_main(const tSynthLibLibrarianDesc * librarian) {
 
         [[NSApplication sharedApplication] setActivationPolicy:NSApplicationActivationPolicyRegular];
         NSApp.delegate = delegate;
+        synthlib_plugin_set_tempo_owner(take_tempo);
         [delegate buildMenus];
         [NSApp run];
     }
