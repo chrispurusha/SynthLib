@@ -40,7 +40,7 @@
 #define BUTTON_H       (14.0)
 #define GAP            (6.0)
 #define NAME_SIZING    "WWWWWWWWWWWW"   // notes §1
-#define MAX_EXTRA      (16384)
+#define MAX_EXTRA      (65536)       // a list with more is not shown
 #define ROWS           (2)
 
 typedef struct {            // notes §4: a row: a list's Prev, Next, Load and name
@@ -78,16 +78,20 @@ void slpb_set_around(void ( *before )(void * user, const tSlpDesc * list), void 
     gAfter  = after;
 }
 
+static const tSlpDesc * fitting(const tSlpDesc * d) {
+    return ((d != NULL) && (d->extraSize <= MAX_EXTRA)) ? d : NULL;
+}
+
 static const tSlpDesc * list(int row) {
     if ((gHost == NULL) || (gUser == NULL)) {
         return NULL;
     }
-    return (row == 0) ? gHost->list(gUser) : ((gHost->second != NULL) ? gHost->second(gUser) : NULL);
+    return fitting((row == 0) ? gHost->list(gUser) : ((gHost->second != NULL) ? gHost->second(gUser) : NULL));
 }
 
 static const tSlpDesc * bank_at(int row, int index, const char ** name) {   // notes §6; one list is bank A
     if ((row == 0) && (gHost != NULL) && (gBank != NULL)) {
-        return (index < SLP_LISTS) ? gBank(gUser, index, name) : NULL;
+        return (index < SLP_LISTS) ? fitting(gBank(gUser, index, name)) : NULL;
     }
     return (index == 0) ? list(row) : NULL;
 }
