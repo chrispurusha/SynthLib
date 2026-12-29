@@ -157,6 +157,7 @@ typedef struct {
     void (*tick)(void);                          // OPTIONAL, once a frame before the popups: the product's update check
     const tSynthLibFrontPanel * front;           // notes §24: the instrument's own front panel, drawn on frontPage
     uint32_t                    frontPage;
+    bool                        frontAlone;      // notes §27: the front panel only, whatever the page, with no tabs
     tSynthLibPanelUiHooks       hooks;
 } tSynthLibPanelUi;
 

@@ -38,3 +38,8 @@ for a menu of its own, such as a sequencer's Cut/Copy/Paste on a pattern's varia
 `synthlib_panel_ui_open_menu()`, and a later left click picks from it). Answering false hands a right-click to the
 host, which may have a menu of its own there, and lets a Control-click go on as a press. Windows and Linux ask too since
 2026-12-22, for the right button only: Control-click is a Mac habit, and there it stays an ordinary press.
+
+## 4. A second layout (2026-12-29)
+
+`canvasWidthNow()` answers the logical width for one view, for a panel with two layouts (synthlibPlugin.h notes §25b). It takes
+the view's own `user`, since two editors may show different ones. The product's `sync()` sets the same width for drawing.

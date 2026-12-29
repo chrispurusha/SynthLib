@@ -150,7 +150,7 @@ static tRgb between(tRgb a, tRgb b, double t) {
 }
 
 static double at_x(double x) {
-    return gPanel->x + ((x - gPanel->originX) * gPanel->scaleX) - gSlide;
+    return gPanel->x + ((x - gPanel->originX) * gPanel->scaleX) - ((gPanel->viewWidth > 0.0) ? gSlide : 0.0);
 }
 
 static double at_y(double y) {

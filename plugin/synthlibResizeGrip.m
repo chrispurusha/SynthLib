@@ -18,6 +18,7 @@
 
 #include <math.h>
 
+#include "synthlibEditorSize.h"
 #include "synthlibResizeGrip.h"
 #include "synthlibRuntimeClass.h"
 
@@ -40,19 +41,19 @@ static tGripState * grip_state(NSView * self) {
 
 // notes §2: the editor's limits - the width to its range, the height to the aspect, or with editorFreeAspect to at
 // least the minimum width's height
-static NSSize constrained(const tSynthLibPluginDesc * d, NSSize s) {
-    double minHeight = (d->editorAspect > 0.0) ? (d->editorMinWidth / d->editorAspect) : d->editorMinWidth;
+static NSSize constrained(const tSynthLibEditorShape * d, NSSize s) {
+    double minHeight = (d->aspect > 0.0) ? (d->minWidth / d->aspect) : d->minWidth;
 
-    s.width = fmax(s.width, d->editorMinWidth);
+    s.width = fmax(s.width, d->minWidth);
 
-    if (d->editorMaxWidth > 0.0) {
-        s.width = fmin(s.width, d->editorMaxWidth);
+    if (d->maxWidth > 0.0) {
+        s.width = fmin(s.width, d->maxWidth);
     }
 
-    if (d->editorFreeAspect || (d->editorAspect <= 0.0)) {
+    if (d->freeAspect || (d->aspect <= 0.0)) {
         s.height = fmax(s.height, minHeight);
     } else {
-        s.height = s.width / d->editorAspect;
+        s.height = s.width / d->aspect;
     }
     return s;
 }
@@ -94,8 +95,10 @@ static void grip_mouseDragged(NSView * self, SEL _cmd, NSEvent * event) {
     NSPoint      now  = [NSEvent mouseLocation];
     NSSize       want = NSMakeSize(g->startSize.width + (now.x - g->startMouse.x), g->startSize.height - (now.y - g->startMouse.y));
 
+    tSynthLibEditorShape shape = synthlib_editor_shape(g->desc, g->inst);
+
     [grip_cursor() set];
-    want = constrained(g->desc, want);
+    want = constrained(&shape, want);
     (void)synthlib_plugin_request_resize(g->inst, round(want.width), round(want.height));
 }
 
@@ -185,17 +188,21 @@ NSView * synthlib_resize_grip_attach(NSView * parent, const tSynthLibPluginDesc 
 }
 
 // notes §6
-double synthlib_plugin_fit_screen(const tSynthLibPluginDesc * d, double width) {
+double synthlib_plugin_fit_screen(const tSynthLibEditorShape * d, double width) {
     NSScreen * screen = [NSScreen mainScreen];
 
-    if ((screen == nil) || (d->editorAspect <= 0.0)) {
+    if ((screen == nil) || (d->aspect <= 0.0)) {
         return width;
     }
     double room = NSHeight([screen visibleFrame]) - 60.0;   // the host's title bar and a margin
-    double fit  = room * d->editorAspect;
+    double fit  = room * d->aspect;
+
+    if (d->alternate) {   // a second layout may be wider than the screen, not only taller
+        fit = fmin(fit, NSWidth([screen visibleFrame]) - 20.0);
+    }
 
     if (width > fit) {
-        width = (fit > d->editorMinWidth) ? fit : d->editorMinWidth;
+        width = (fit > d->minWidth) ? fit : d->minWidth;
     }
     return width;
 }

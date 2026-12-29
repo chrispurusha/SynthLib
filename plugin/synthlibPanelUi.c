@@ -771,7 +771,7 @@ static void layout(void) {
     gPlacedSectionCount = 0;
     gCardCount          = 0;
 
-    for (uint32_t s = 0; (s < gSectionCount) && (gPlacedSectionCount < MAX_PLACED); s++) {
+    for (uint32_t s = 0; (s < gSectionCount) && (gPlacedSectionCount < MAX_PLACED) && !gUi->frontAlone; s++) {
         const tSynthLibSection * section = &gSections[s];
 
         if ((gUi->hooks.shown != NULL) && !gUi->hooks.shown(gUser, section, gValue + gBase)) {
@@ -864,7 +864,7 @@ static void value_text(const tSynthLibControl * c, char * out, size_t len) {
 static const tSynthLibFrontSource kFrontSource;
 
 static const tSynthLibFrontPanel * front_shown(void) {
-    return ((gUi->front != NULL) && (gUi->pages != NULL) && (gPage == gUi->frontPage)) ? gUi->front : NULL;
+    return ((gUi->front != NULL) && (gUi->pages != NULL) && (gUi->frontAlone || (gPage == gUi->frontPage))) ? gUi->front : NULL;
 }
 
 // notes §24: on two tabs, the later one's
@@ -1054,7 +1054,7 @@ void synthlib_panel_ui_frame(void * user, int pixelWidth, int pixelHeight) {
     snprintf(text, sizeof(text), "%s%s", gUi->product, gEffect ? " FX" : "");
     render_text(mainArea, (tRectangle){{MARGIN_X, TITLE_Y}, {0.0, 18.0}}, text);
 
-    if (gUi->pages != NULL) {
+    if ((gUi->pages != NULL) && !gUi->frontAlone) {
         draw_tabs();
     }
 
@@ -1352,7 +1352,7 @@ static bool press_gesture(void * user, double x, double y) {
         return false;
     }
 
-    for (uint32_t p = 0; (gUi->pages != NULL) && (p < gUi->pageCount) && (p < MAX_PAGES); p++) {
+    for (uint32_t p = 0; (gUi->pages != NULL) && !gUi->frontAlone && (p < gUi->pageCount) && (p < MAX_PAGES); p++) {
         if (within_rectangle((tCoord){x, y}, draw_button_bounds(gTabs[p]))) {
             synthlib_button_press(&gTabs[p]);
             return false;

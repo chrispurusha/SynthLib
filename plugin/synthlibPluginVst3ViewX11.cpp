@@ -108,9 +108,12 @@ public:
         if (owner != nullptr) {
             owner->addRef();
         }
-        double width = desc->editorDefaultWidth;
+        tSynthLibEditorShape open  = shape();
+        double               width = open.defaultWidth;
 
-        if (initialWidth > 0.0) {
+        if (open.alternate) {
+            // the plug-in keeps this layout's width: synthlibPlugin.h notes §25b
+        } else if (initialWidth > 0.0) {
             width = initialWidth;
         } else if (desc->editorWidthLoad != nullptr) {
             double saved = (double)desc->editorWidthLoad();
@@ -140,10 +143,11 @@ public:
         if (plugFrame == nullptr) {
             return false;
         }
-        ViewRect rect = {};
-        int      w, h;
+        tSynthLibEditorShape s    = shape();
+        ViewRect             rect = {};
+        int                  w, h;
 
-        synthlib_editor_pixels(desc, scale, width, height, &w, &h);
+        synthlib_editor_pixels(&s, scale, width, height, &w, &h);
         rect.right  = w;
         rect.bottom = h;
         return (plugFrame->resizeView(this, &rect) == kResultOk);
@@ -169,9 +173,10 @@ public:
         scale = (double)factor;
 
         if (view != nullptr) {
-            int w, h;
+            tSynthLibEditorShape s = shape();
+            int                  w, h;
 
-            synthlib_editor_pixels(desc, scale, currentWidth, currentHeight, &w, &h);
+            synthlib_editor_pixels(&s, scale, currentWidth, currentHeight, &w, &h);
             view->resize(view->self, w, h);
             request_resize(currentWidth, currentHeight);
         }
@@ -215,9 +220,10 @@ public:
             return kResultFalse;
         }
         view->attach(view->self, (unsigned long)(uintptr_t)parent);
-        int w, h;
+        tSynthLibEditorShape now = shape();
+        int                  w, h;
 
-        synthlib_editor_pixels(desc, scale, currentWidth, currentHeight, &w, &h);
+        synthlib_editor_pixels(&now, scale, currentWidth, currentHeight, &w, &h);
         view->resize(view->self, w, h);
         events.view = view;
         timer.view  = view;
@@ -274,9 +280,10 @@ public:
         if (size == nullptr) {
             return kInvalidArgument;
         }
-        int width, height;
+        tSynthLibEditorShape s = shape();
+        int                  width, height;
 
-        synthlib_editor_pixels(desc, scale, currentWidth, currentHeight, &width, &height);
+        synthlib_editor_pixels(&s, scale, currentWidth, currentHeight, &width, &height);
         size->left   = 0;
         size->top    = 0;
         size->right  = width;
@@ -295,11 +302,13 @@ public:
         currentWidth  = (double)pixelWidth / scale;
         currentHeight = (double)pixelHeight / scale;
 
-        if (widthSink != nullptr) {
+        bool own = shape().alternate;   // synthlibPlugin.h notes §25b
+
+        if (!own && (widthSink != nullptr)) {
             *widthSink = currentWidth;
         }
 
-        if (desc->editorWidthSave != nullptr) {
+        if (!own && (desc->editorWidthSave != nullptr)) {
             desc->editorWidthSave((long)currentWidth);
         }
 
@@ -331,9 +340,10 @@ public:
         if (rect == nullptr) {
             return kInvalidArgument;
         }
-        int width = (int)(rect->right - rect->left), height = (int)(rect->bottom - rect->top);
+        tSynthLibEditorShape s     = shape();
+        int                  width = (int)(rect->right - rect->left), height = (int)(rect->bottom - rect->top);
 
-        synthlib_editor_constrain(desc, scale, &width, &height);
+        synthlib_editor_constrain(&s, scale, &width, &height);
         rect->right  = rect->left + width;
         rect->bottom = rect->top + height;
         return kResultTrue;
@@ -349,12 +359,21 @@ private:
         }
     }
 
+    tSynthLibEditorShape shape(void) const {
+        return synthlib_editor_shape(desc, inst);
+    }
+
+    // free-resizing editors get a square default and the host's own frame after
     double height_for(double width) const {
-        return (desc->editorAspect > 0.0) ? (width / desc->editorAspect) : width;
+        tSynthLibEditorShape s = shape();
+
+        return (s.aspect > 0.0) ? (width / s.aspect) : width;
     }
 
     double clamp_width(double width) const {
-        return synthlib_editor_clamp(desc, width);
+        tSynthLibEditorShape s = shape();
+
+        return synthlib_editor_clamp(&s, width);
     }
 
     std::atomic<int32>          refCount;

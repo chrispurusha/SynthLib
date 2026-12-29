@@ -27,40 +27,54 @@
 
 // A VST3 editor's size in the host's whole pixels, the same on every platform. `scale` is pixels to a logical unit.
 
-static inline double synthlib_editor_clamp(const tSynthLibPluginDesc * d, double width) {
-    if (width < d->editorMinWidth) {
-        width = d->editorMinWidth;
+// synthlibPlugin.h notes §25b: the shape now - the descriptor's, or the plug-in's own while it shows another layout
+static inline tSynthLibEditorShape synthlib_editor_shape(const tSynthLibPluginDesc * d, void * inst) {
+    tSynthLibEditorShape shape = {
+        d->editorDefaultWidth, d->editorMinWidth, d->editorMaxWidth, d->editorAspect, d->editorFreeAspect, false
+    };
+    tSynthLibEditorShape own   = shape;
+
+    if ((inst != NULL) && (d->cb.editorShape != NULL) && d->cb.editorShape(inst, &own)) {
+        own.alternate = true;
+        return own;
     }
-    return ((d->editorMaxWidth > 0.0) && (width > d->editorMaxWidth)) ? d->editorMaxWidth : width;
+    return shape;
+}
+
+static inline double synthlib_editor_clamp(const tSynthLibEditorShape * d, double width) {
+    if (width < d->minWidth) {
+        width = d->minWidth;
+    }
+    return ((d->maxWidth > 0.0) && (width > d->maxWidth)) ? d->maxWidth : width;
 }
 
 // notes §6: the size to tell the host. A height that is the width's own by the aspect is taken from the width in pixels
-static inline void synthlib_editor_pixels(const tSynthLibPluginDesc * d, double scale, double width, double height, int * w, int * h) {
+static inline void synthlib_editor_pixels(const tSynthLibEditorShape * d, double scale, double width, double height, int * w, int * h) {
     *w = (int)lround(width * scale);
     *h = (int)lround(height * scale);
 
-    if (!d->editorFreeAspect && (d->editorAspect > 0.0) && (fabs(height - (width / d->editorAspect)) * scale < 0.001)) {
-        *h = (int)lround((double)*w / d->editorAspect);
+    if (!d->freeAspect && (d->aspect > 0.0) && (fabs(height - (width / d->aspect)) * scale < 0.001)) {
+        *h = (int)lround((double)*w / d->aspect);
     }
 }
 
 // notes §6: the size allowed for the one a host proposes; a size given out before comes back unchanged
-static inline void synthlib_editor_constrain(const tSynthLibPluginDesc * d, double scale, int * w, int * h) {
+static inline void synthlib_editor_constrain(const tSynthLibEditorShape * d, double scale, int * w, int * h) {
     double wanted = (double)*w;
 
-    if (d->editorFreeAspect) {   // synthlibPlugin.h notes §25a
-        double minHeight = ((d->editorAspect > 0.0) ? (d->editorMinWidth / d->editorAspect) : d->editorMinWidth) * scale;
+    if (d->freeAspect) {   // synthlibPlugin.h notes §25a
+        double minHeight = ((d->aspect > 0.0) ? (d->minWidth / d->aspect) : d->minWidth) * scale;
 
         if ((double)*h < minHeight) {
             *h = (int)lround(minHeight);
         }
-    } else if ((d->editorAspect > 0.0) && (lround(wanted / d->editorAspect) != (long)*h)) {
-        wanted = (wanted + ((double)*h * d->editorAspect)) * 0.5;
+    } else if ((d->aspect > 0.0) && (lround(wanted / d->aspect) != (long)*h)) {
+        wanted = (wanted + ((double)*h * d->aspect)) * 0.5;
     }
     *w = (int)lround(synthlib_editor_clamp(d, wanted / scale) * scale);
 
-    if (!d->editorFreeAspect && (d->editorAspect > 0.0)) {
-        *h = (int)lround((double)*w / d->editorAspect);
+    if (!d->freeAspect && (d->aspect > 0.0)) {
+        *h = (int)lround((double)*w / d->aspect);
     }
 }
 

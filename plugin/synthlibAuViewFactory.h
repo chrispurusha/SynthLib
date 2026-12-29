@@ -30,9 +30,12 @@
 #import <AudioUnit/AudioUnit.h>
 #import <Cocoa/Cocoa.h>
 
+#include "synthlibPlugin.h"
+
 NSString * synthlib_au_view_description(void);
 NSView * synthlib_au_view_create(AudioUnit inAU, NSSize inPreferredSize);
 void synthlib_au_set_view_class_name(const char * name);
+bool synthlib_au_view_shape(NSView * container, tSynthLibEditorShape * shape);   // the application's: synthlibPlugin.h notes §25b
 
 #define SYNTHLIB_AU_VIEW_FACTORY(className)                                          \
    @interface className : NSObject<AUCocoaUIBase>                                    \

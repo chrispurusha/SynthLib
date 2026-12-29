@@ -249,7 +249,7 @@ static void cursor_release(void) {
 
 static double logical_per_pixel(tPanelWin * w) {
     RECT   r     = {0};
-    double width = (w->panel->canvasWidth > 0.0) ? w->panel->canvasWidth : 1.0;
+    double width = synthlib_panel_canvas_width(w->panel, w->user);
 
     GetClientRect(w->hwnd, &r);
     return (r.right > 0) ? (width / (double)r.right) : 1.0;

@@ -28,6 +28,7 @@
 #include "synthlibPluginAu.h"
 #include "synthlibAuViewFactory.h"
 #include "synthlibRuntimeClass.h"
+#include "synthlibEditorSize.h"
 #include "synthlibResizeGrip.h"
 #include "synthlibLostKeys.h"
 
@@ -82,23 +83,24 @@ static void container_setFrameSize(NSView * self, SEL _cmd, NSSize newSize) {
         SYNTHLIB_SUPER_ARG(self, _cmd, NSSize, newSize);
         return;
     }
+    tSynthLibEditorShape shape = synthlib_editor_shape(d, container_state(self)->pluginInstance);
 
-    if (newSize.width < d->editorMinWidth) {
-        newSize.width = d->editorMinWidth;
+    if (newSize.width < shape.minWidth) {
+        newSize.width = shape.minWidth;
     }
 
-    if ((d->editorMaxWidth > 0.0) && (newSize.width > d->editorMaxWidth)) {
-        newSize.width = d->editorMaxWidth;
+    if ((shape.maxWidth > 0.0) && (newSize.width > shape.maxWidth)) {
+        newSize.width = shape.maxWidth;
     }
 
-    if (d->editorFreeAspect) {   // synthlibPlugin.h notes §25a
-        double minHeight = (d->editorAspect > 0.0) ? (d->editorMinWidth / d->editorAspect) : d->editorMinWidth;
+    if (shape.freeAspect) {   // synthlibPlugin.h notes §25a
+        double minHeight = (shape.aspect > 0.0) ? (shape.minWidth / shape.aspect) : shape.minWidth;
 
         if (newSize.height < minHeight) {
             newSize.height = minHeight;
         }
-    } else if (d->editorAspect > 0.0) {
-        newSize.height = newSize.width / d->editorAspect;
+    } else if (shape.aspect > 0.0) {
+        newSize.height = newSize.width / shape.aspect;
     }
     SYNTHLIB_SUPER_ARG(self, _cmd, NSSize, newSize);
 
@@ -113,7 +115,7 @@ static void container_setFrameSize(NSView * self, SEL _cmd, NSSize newSize) {
 
     // Remembered for next time, and through the SAME preference the VST3 editor writes - so an
     // editor opened in Logic and one opened in Live agree about how big it should be.
-    if (d->editorWidthSave != NULL) {
+    if (!shape.alternate && (d->editorWidthSave != NULL)) {
         d->editorWidthSave((long)newSize.width);
     }
 }
@@ -176,27 +178,29 @@ NSView * synthlib_au_view_create(AudioUnit inAU, NSSize inPreferredSize) {
     if (d->cb.createView == NULL) {
         return nil;
     }
+    tSynthLibEditorShape        shape     = synthlib_editor_shape(d, inst);
+
     // The host's preferred size is usually zero, meaning "whatever you like". The remembered width
     // wins over the default when there is one, exactly as it does on the VST3 side.
-    double                      width     = d->editorDefaultWidth;
+    double                      width     = shape.defaultWidth;
 
-    if (d->editorWidthLoad != NULL) {
+    if (!shape.alternate && (d->editorWidthLoad != NULL)) {
         double saved = (double)d->editorWidthLoad();
 
-        if (saved >= d->editorMinWidth) {
+        if (saved >= shape.minWidth) {
             width = saved;
         }
     }
 
-    if (inPreferredSize.width >= d->editorMinWidth) {
+    if (inPreferredSize.width >= shape.minWidth) {
         width = inPreferredSize.width;
     }
 
-    if ((d->editorMaxWidth > 0.0) && (width > d->editorMaxWidth)) {
-        width = d->editorMaxWidth;
+    if ((shape.maxWidth > 0.0) && (width > shape.maxWidth)) {
+        width = shape.maxWidth;
     }
-    width = synthlib_plugin_fit_screen(d, width);
-    double                      height    = (d->editorAspect > 0.0) ? (width / d->editorAspect) : width;
+    width = synthlib_plugin_fit_screen(&shape, width);
+    double                      height    = (shape.aspect > 0.0) ? (width / shape.aspect) : width;
 
     // createView() hands its view back RETAINED - see the note in synthlibPlugin.h - so the bridge
     // that takes ownership is __bridge_transfer, and ARC releases it with the container.
@@ -229,10 +233,24 @@ NSView * synthlib_au_view_create(AudioUnit inAU, NSSize inPreferredSize) {
 bool synthlib_au_view_resize(void * inst, double width, double height) {
     for (NSView * container in [gContainers allObjects]) {
         if (container_state(container)->pluginInstance == inst) {
+            tSynthLibEditorShape shape = synthlib_editor_shape(container_state(container)->pluginDesc, inst);
+
+            if (shape.alternate) {   // synthlibResizeGrip.m notes §6; the height follows
+                width = synthlib_plugin_fit_screen(&shape, width);
+            }
             [container setFrameSize:NSMakeSize(width, height)];
             return true;
         }
     }
 
     return false;
+}
+
+// the application's window takes its limits from here: synthlibPlugin.h notes §25b
+bool synthlib_au_view_shape(NSView * container, tSynthLibEditorShape * shape) {
+    if ((gContainerClass == Nil) || ![container isKindOfClass:gContainerClass]) {
+        return false;
+    }
+    *shape = synthlib_editor_shape(container_state(container)->pluginDesc, container_state(container)->pluginInstance);
+    return true;
 }

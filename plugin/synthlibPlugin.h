@@ -207,6 +207,16 @@ typedef struct {
 // What the wrapper asks of the plug-in
 // ------------------------------------------------------------------------------------------------
 
+// notes §25b: an editor's size and limits, as the descriptor's editor... fields
+typedef struct {
+    double defaultWidth;
+    double minWidth;
+    double maxWidth;    // 0 == no maximum
+    double aspect;
+    bool   freeAspect;
+    bool   alternate;   // the plug-in's own, from editorShape(): its width is not the one a project or the prefs keep
+} tSynthLibEditorShape;
+
 typedef struct {
     // ---- lifecycle -----------------------------------------------------------------------------
 
@@ -298,6 +308,10 @@ typedef struct {
     // The host is taking the window away. The view itself is released by the wrapper; this is for
     // whatever the plug-in hung off it.
     void (*destroyView)(void * inst, void * view);
+
+    // OPTIONAL, notes §25b: true for another shape than the descriptor's, given in `shape`, while the editor shows a
+    // second layout. Asked at every size; synthlib_plugin_request_resize() after a change of layout.
+    bool (*editorShape)(void * inst, tSynthLibEditorShape * shape);
 } tSynthLibPluginCallbacks;
 
 // ------------------------------------------------------------------------------------------------

@@ -56,9 +56,12 @@ public:
         }
 
         // notes §3
-        double width = d->editorDefaultWidth;
+        tSynthLibEditorShape open  = shape();
+        double               width = open.defaultWidth;
 
-        if (initialWidth > 0.0) {
+        if (open.alternate) {
+            // the plug-in keeps this layout's width: synthlibPlugin.h notes §25b
+        } else if (initialWidth > 0.0) {
             width = initialWidth;
         } else if (d->editorWidthLoad != nullptr) {
             double saved = (double)d->editorWidthLoad();
@@ -67,7 +70,7 @@ public:
                 width = saved;
             }
         }
-        currentWidth  = clamp_width(synthlib_plugin_fit_screen(d, width));
+        currentWidth  = clamp_width(synthlib_plugin_fit_screen(&open, width));
         currentHeight = height_for(currentWidth);
     }
 
@@ -88,10 +91,17 @@ public:
         if (plugFrame == nullptr) {
             return false;       // no channel to the host; the caller must leave the window alone
         }
-        ViewRect rect = {};
-        int      w, h;
+        tSynthLibEditorShape s    = shape();
+        ViewRect             rect = {};
+        int                  w, h;
 
-        synthlib_editor_pixels(desc, 1.0, width, height, &w, &h);
+        if (s.alternate) {   // synthlibResizeGrip.m notes §6
+            double fit = synthlib_plugin_fit_screen(&s, width);
+
+            height *= fit / width;
+            width   = fit;
+        }
+        synthlib_editor_pixels(&s, 1.0, width, height, &w, &h);
         rect.right  = w;
         rect.bottom = h;
         return (plugFrame->resizeView(this, &rect) == kResultOk);
@@ -199,9 +209,10 @@ public:
         if (size == nullptr) {
             return kInvalidArgument;
         }
-        int width, height;
+        tSynthLibEditorShape s = shape();
+        int                  width, height;
 
-        synthlib_editor_pixels(desc, 1.0, currentWidth, currentHeight, &width, &height);
+        synthlib_editor_pixels(&s, 1.0, currentWidth, currentHeight, &width, &height);
         size->left   = 0;
         size->top    = 0;
         size->right  = width;
@@ -220,11 +231,13 @@ public:
         currentHeight = (double)(newSize->bottom - newSize->top);
 
         // notes §5
-        if (widthSink != nullptr) {
+        bool own = shape().alternate;   // synthlibPlugin.h notes §25b
+
+        if (!own && (widthSink != nullptr)) {
             *widthSink = currentWidth;
         }
 
-        if (desc->editorWidthSave != nullptr) {
+        if (!own && (desc->editorWidthSave != nullptr)) {
             desc->editorWidthSave((long)currentWidth);
         }
 
@@ -263,9 +276,10 @@ public:
         if (rect == nullptr) {
             return kInvalidArgument;
         }
-        int width = (int)(rect->right - rect->left), height = (int)(rect->bottom - rect->top);
+        tSynthLibEditorShape s     = shape();
+        int                  width = (int)(rect->right - rect->left), height = (int)(rect->bottom - rect->top);
 
-        synthlib_editor_constrain(desc, 1.0, &width, &height);
+        synthlib_editor_constrain(&s, 1.0, &width, &height);
         rect->right  = rect->left + width;
         rect->bottom = rect->top + height;
         return kResultTrue;
@@ -281,15 +295,21 @@ private:
         }
     }
 
+    tSynthLibEditorShape shape(void) const {
+        return synthlib_editor_shape(desc, inst);
+    }
+
+    // free-resizing editors get a square default and the host's own frame after
     double height_for(double width) const {
-        if (desc->editorAspect > 0.0) {
-            return width / desc->editorAspect;
-        }
-        return width;       // free-resizing editors get a square default and the host's own frame after
+        tSynthLibEditorShape s = shape();
+
+        return (s.aspect > 0.0) ? (width / s.aspect) : width;
     }
 
     double clamp_width(double width) const {
-        return synthlib_editor_clamp(desc, width);
+        tSynthLibEditorShape s = shape();
+
+        return synthlib_editor_clamp(&s, width);
     }
 
     std::atomic<int32>          refCount;

@@ -271,7 +271,7 @@ static void panel_redraw(NSView * self) {
 // bent to suit one host view.
 static NSPoint panel_canvas_point(NSView * self, NSEvent * event) {
     NSPoint local = [self convertPoint:[event locationInWindow] fromView:nil];
-    double  width = ((panel_state(self)->panel != NULL) && (panel_state(self)->panel->canvasWidth > 0.0)) ? panel_state(self)->panel->canvasWidth : 1.0;
+    double  width = synthlib_panel_canvas_width(panel_state(self)->panel, panel_state(self)->user);
     double  scale = [self bounds].size.width / width;
 
     if (scale <= 0.0) {
@@ -342,7 +342,7 @@ static void panel_keyDown(NSView * self, SEL _cmd, NSEvent * event) {
 
 // Points to the canvas's logical units, for a movement rather than a position.
 static double panel_logical_per_point(NSView * self) {
-    double width = ((panel_state(self)->panel != NULL) && (panel_state(self)->panel->canvasWidth > 0.0)) ? panel_state(self)->panel->canvasWidth : 1.0;
+    double width = synthlib_panel_canvas_width(panel_state(self)->panel, panel_state(self)->user);
     double scale = [self bounds].size.width / width;
 
     return (scale > 0.0) ? (1.0 / scale) : 1.0;

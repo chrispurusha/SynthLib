@@ -197,7 +197,7 @@ static void make_current(tPanelX11 * w) {
 }
 
 static double logical_per_pixel(tPanelX11 * w) {
-    double width = (w->panel->canvasWidth > 0.0) ? w->panel->canvasWidth : 1.0;
+    double width = synthlib_panel_canvas_width(w->panel, w->user);
 
     return (w->width > 0) ? (width / (double)w->width) : 1.0;
 }

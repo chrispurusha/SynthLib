@@ -36,3 +36,8 @@ height at its aspect fits the main screen's visible height, less 60 points for t
 `editorMinWidth`. Both macOS views call it when they open: the VST3 view in its constructor, the AU view after
 its own clamps. MidiSyncTool's panel is 850 high at its default width and a 13" laptop screen offers 822, so the
 host window cut off its bottom. It changes only where an editor opens; a drag can still make it larger.
+
+## 7. A second layout and the screen (2026-12-29)
+
+A second layout (synthlibPlugin.h notes §25b) is fitted to the screen's width as well as its height, when it opens and at
+each resize asked for from inside. The first layout keeps §6's rule alone.

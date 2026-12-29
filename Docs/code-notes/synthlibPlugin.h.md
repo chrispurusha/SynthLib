@@ -377,3 +377,14 @@ never handed to `setParam`, `getParam`, `paramPoints` or `paramText`, and its id
 - Parameters and `blockBegin()` (0 frames) still arrive while bypassed; notes do not.
 - A plug-in that decides for itself what bypassed sounds like declares its own `SYNTHLIB_PARAM_BYPASS` parameter
   instead. Not both.
+
+## 25b. `editorShape` (2026-12-29)
+
+An editor with two layouts of different proportions. The callback fills in the second one's opening width, limits and aspect
+and returns true while it is shown; NULL, or false, is the descriptor's, so a product that does not set it is unchanged. Every
+wrapper asks at each size (`synthlib_editor_shape()`), never keeping the answer. To change over, the plug-in changes its own
+state and then calls `synthlib_plugin_request_resize()` with the new size, outside any drawing. A host may refuse, so the
+layout has to draw sensibly in the old window too.
+
+The width a project or the prefs keep is the first layout's only; the plug-in remembers the other's from `viewResized()` and
+gives it back as `defaultWidth`. First user: Z1Alike's Whole Panel.

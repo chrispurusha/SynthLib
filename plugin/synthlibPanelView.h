@@ -36,6 +36,9 @@ typedef struct {
     // whatever size the host makes the view, so the panel is the same shape at any size.
     double canvasWidth;
 
+    // OPTIONAL, notes §4: the width now, for a panel with a second layout; NULL for canvasWidth always.
+    double (*canvasWidthNow)(void * user);
+
     // Once per view, after its drawing surface exists.
     void (*init)(void);
 
@@ -96,6 +99,12 @@ typedef struct {
     // false passes a right-click on to the host and a Control-click on as an ordinary press. NULL: neither is offered.
     bool (*contextPress)(void * user, double x, double y);
 } tSynthLibPanel;
+
+static inline double synthlib_panel_canvas_width(const tSynthLibPanel * panel, void * user) {
+    double width = (panel == NULL) ? 0.0 : ((panel->canvasWidthNow != NULL) ? panel->canvasWidthNow(user) : panel->canvasWidth);
+
+    return (width > 0.0) ? width : 1.0;
+}
 
 // An NSView *, RETAINED (+1), as a void * - which is what SynthLib's createView() contract wants. The
 // panel description is NOT copied: pass something with static storage. `user` goes back to every call.

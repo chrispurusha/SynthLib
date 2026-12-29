@@ -802,11 +802,8 @@ static void * unit_instance(void) {
     self.window.delegate           = self;
 
     if (editor != nil) {
-        if (!gDesc->editorFreeAspect && (gDesc->editorAspect > 0.0)) {
-            self.window.contentAspectRatio = editor.frame.size;
-        }
-        self.window.contentMinSize = NSMakeSize(gDesc->editorMinWidth, (gDesc->editorAspect > 0.0) ? (gDesc->editorMinWidth / gDesc->editorAspect) : gDesc->editorMinWidth);
-        self.window.contentView    = editor;
+        [self limitsFrom:editor];
+        self.window.contentView = editor;
         [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(editorResized:) name:NSViewFrameDidChangeNotification object:editor];
         editor.postsFrameChangedNotifications = YES;
     }
@@ -836,6 +833,20 @@ static void * unit_instance(void) {
     [NSApp activateIgnoringOtherApps:YES];
 }
 
+// synthlibPlugin.h notes §25b: the window's shape and smallest size, the editor's as it is now
+- (void)limitsFrom:(NSView *)editor {
+    tSynthLibEditorShape shape;
+
+    if (!synthlib_au_view_shape(editor, &shape)) {
+        return;
+    }
+
+    if (!shape.freeAspect && (shape.aspect > 0.0)) {
+        self.window.contentAspectRatio = editor.frame.size;
+    }
+    self.window.contentMinSize = NSMakeSize(shape.minWidth, (shape.aspect > 0.0) ? (shape.minWidth / shape.aspect) : shape.minWidth);
+}
+
 // The editor sized itself (its own menu, or the grip): the window follows
 - (void)editorResized:(NSNotification *)notification {
     NSView * editor = notification.object;
@@ -845,9 +856,21 @@ static void * unit_instance(void) {
     if (self.window.inLiveResize || ((fabs(frame.size.width - outer.width) < 1.0) && (fabs(frame.size.height - outer.height) < 1.0))) {
         return;
     }
+    [self limitsFrom:editor];
     frame.origin.y += frame.size.height - outer.height;
     frame.size      = outer;
+
+    if (self.window.screen != nil) {   // a wider layout opened near an edge stays on the screen
+        NSRect room = self.window.screen.visibleFrame;
+
+        frame.origin.x = fmax(NSMinX(room), fmin(frame.origin.x, NSMaxX(room) - outer.width));
+    }
+    // the editor has its size already: were it to stretch with the window it would grow again, and the window after it
+    NSAutoresizingMaskOptions stretch = editor.autoresizingMask;
+
+    editor.autoresizingMask = NSViewNotSizable;
     [self.window setFrame:frame display:YES];
+    editor.autoresizingMask = stretch;
 }
 
 - (void)windowWillClose:(NSNotification *)notification {

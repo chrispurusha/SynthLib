@@ -212,3 +212,9 @@ itself. First users: ProphAlike and Z1Alike.
 
 `synthlib_panel_ui_set_effect()`, from the product's per-frame sync, since two instances may share the panel: the title says "FX" and
 the parameter that switches the plug-in's own engine is greyed and takes no press. See `synthlibThrough.md`.
+
+## 27. The front panel alone (2026-12-29)
+
+With `frontAlone` the front panel is drawn whatever page is current, with no tabs and no sections, for a window wide enough to
+show all of it. The page is left as it was, so going back shows the same tab. It is one instance's choice and the panel is
+shared, so the product sets it, the canvas width and the panel's table in its per-frame sync.
