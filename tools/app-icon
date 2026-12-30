@@ -1,0 +1,15 @@
+#!/bin/zsh
+# Put an icon in an application bundle, before it is signed: app-icon <1024-pixel png> <app>
+
+set -e
+[[ -f $1 && -d $2/Contents ]] || { print -u2 "usage: ${0:t} <1024-pixel png> <app>"; exit 2; }
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+mkdir -p "$work/AppIcon.iconset" "$2/Contents/Resources"
+
+for size in 16 32 128 256 512; do
+    sips -z $size $size "$1" --out "$work/AppIcon.iconset/icon_${size}x${size}.png" >/dev/null
+    sips -z $((size * 2)) $((size * 2)) "$1" --out "$work/AppIcon.iconset/icon_${size}x${size}@2x.png" >/dev/null
+done
+iconutil -c icns "$work/AppIcon.iconset" -o "$2/Contents/Resources/AppIcon.icns"
+plutil -replace CFBundleIconFile -string AppIcon "$2/Contents/Info.plist"

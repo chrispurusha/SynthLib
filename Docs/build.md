@@ -195,6 +195,9 @@ next. Files that say `Generated; do not edit` are left alone. Needs `brew instal
 
 ## Local signing
 
+`tools/app-icon <1024-pixel png> <app>` puts an icon in an application, before it is signed; `tools/iconDraw.py` has the parts a product's own `icon/make_icon.py` draws one from. A `do-plugin`
+takes `icon/AppIcon-1024.png` by itself.
+
 `tools/sign-local <app>` signs an application built for this Mac. With a certificate called "Local App Signing" in the keychain every
 build has the same identity, so macOS keeps the permissions given to it (folders, microphone). Without one it signs ad-hoc, and macOS may
 ask again after each build. The certificate is self-made and trusted by nobody else, so releases stay ad-hoc. `$SYNTHLIB_SIGN_ID` names another.
