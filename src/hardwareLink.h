@@ -104,6 +104,7 @@ bool hardware_link_claim_paused(int * lock);
 
 // Any thread
 tHardwareResult hardware_link_send(const uint8_t * data, uint32_t length);
+tHardwareResult hardware_link_send_in(const uint8_t * data, uint32_t length, double seconds);    // notes §12: that long from now
 double hardware_link_seconds(void);
 
 // notes §3: one an instance, all zero but for the lock
@@ -146,6 +147,9 @@ double hardware_link_heard(void);                           // when the last cam
 
 // notes §8: every controller from the instrument, on the MIDI thread; NULL stops
 tHardwareResult hardware_link_listen_controllers(void ( *controller )(uint8_t channel, uint8_t number, uint8_t value));
+
+// notes §12: every channel message from the instrument, three bytes each, on the MIDI thread; NULL stops
+tHardwareResult hardware_link_listen_channel(void ( *message )(const uint8_t m[3]));
 
 // notes §9: notes to the instrument, at their place in the block. One an instance, all zero to begin with
 typedef struct {

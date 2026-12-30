@@ -71,3 +71,12 @@ already hold the lock. `hardware_link_pause(true)` makes every ordinary claim le
 instrument; the transfer then takes the lock with `hardware_link_claim_paused()`. An instance lets go at its next idle
 tick, a thirtieth of a second later, which is why the transfer waits before it claims. When
 the pause ends Link claims it again and sends its sound afresh.
+
+## 12. Every channel message, and a message for later (2026-12-30)
+
+`hardware_link_listen_channel` gives notes, pressure, programs and the rest, for an instrument that says which sound was chosen on
+its panel, or how hard each key is pressed. It is separate from the controllers' listener (§8): either, both or neither may be on.
+`m[2]` is 0 for a program or a channel's pressure, which have one value.
+
+`hardware_link_send_in` puts a message a little later, so that a tick thirty times a second can send several edits to an instrument
+that loses them when they come together. 0 is at once, which is what `hardware_link_send` does.

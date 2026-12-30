@@ -77,7 +77,8 @@
 #define CARD_TAB_MAX_PAD        (14.0)
 #define MENU_BG                 {0.22, 0.22, 0.25}
 #define MENU_ITEM               (tRgb)RGB_GREY_3
-#define MENU_MAX                (128)
+#define MENU_MAX                (512)
+#define MENU_HUGE               (128)    // notes §13: more than this and the columns fill the canvas
 #define MENU_LONG               (32)     // notes §13: a list longer than this is numbers, in narrow cells
 #define MENU_NARROW_W           (40.0)
 #define MENU_LONG_COLUMNS       (16)
@@ -1217,6 +1218,11 @@ static void open_list(tRectangle under, const char *const * names, int steps, ui
     } else if (count > MENU_LONG) {
         columns = (uint32_t)((count + MENU_ROWS_LONG - 1) / MENU_ROWS_LONG);
         cellW   = fmax(MENU_CELL_W_LONG, widest);
+
+        if ((count > MENU_HUGE) && (gUi != NULL) && (columns * cellW > gUi->canvasWidth)) {
+            cellW   = fmax(widest, MENU_NARROW_W);
+            columns = (uint32_t)fmax(1.0, fmin((double)columns, floor(gUi->canvasWidth / cellW)));
+        }
     }
 
     if (fixedColumns > 0) {

@@ -44,6 +44,7 @@
 #define IDENTIFY_WAIT_S    (2.0)
 
 typedef void (*tListener)(const uint8_t * m, size_t length);
+typedef void (*tChannelListener)(const uint8_t m[3]);
 typedef void (*tControllerListener)(uint8_t channel, uint8_t number, uint8_t value);
 
 static const tHardwareLinkDesc * gDesc;
@@ -52,6 +53,7 @@ static char                      gChosen[NAME_LENGTH];
 static _Atomic bool              gReading, gIdentifying;
 static _Atomic(tListener)       gListener;
 static _Atomic(tControllerListener) gControllers;
+static _Atomic(tChannelListener)    gChannel;
 static _Atomic double            gHeard;
 
 // The read - notes §4
@@ -191,7 +193,9 @@ static bool client_ready(void) {
     return gOut != 0;
 }
 
-tHardwareResult hardware_link_send(const uint8_t * data, uint32_t length) {
+static MIDITimeStamp ticks_in(double seconds);
+
+tHardwareResult hardware_link_send_in(const uint8_t * data, uint32_t length, double seconds) {
     if (!client_ready()) {
         return eHardwareNoMidi;
     }
@@ -202,9 +206,37 @@ tHardwareResult hardware_link_send(const uint8_t * data, uint32_t length) {
     }
     Byte             buffer[HARDWARE_SOUND_MAX + 256];
     MIDIPacketList * list   = (MIDIPacketList *)buffer;
-    MIDIPacket *     packet = MIDIPacketListAdd(list, sizeof(buffer), MIDIPacketListInit(list), 0, length, data);
+    MIDIPacket *     packet = MIDIPacketListAdd(list, sizeof(buffer), MIDIPacketListInit(list), ticks_in(seconds), length, data);
 
     return ((packet != NULL) && (MIDISend(gOut, MIDIGetDestination((ItemCount)port), list) == noErr)) ? eHardwareSent : eHardwareNoMidi;
+}
+
+tHardwareResult hardware_link_send(const uint8_t * data, uint32_t length) {
+    return hardware_link_send_in(data, length, 0.0);
+}
+
+// notes §12
+static void take_channel(uint8_t b) {
+    static uint8_t   m[3];
+    static int       n, whole;
+    tChannelListener listener = atomic_load(&gChannel);
+
+    if (b >= 0x80) {
+        m[0]  = b;
+        m[2]  = 0;
+        n     = (b < 0xF0) ? 1 : 0;
+        whole = ((b & 0xE0) == 0xC0) ? 2 : 3;     // program and pressure have one value
+    } else if (n > 0) {
+        m[n++] = b;
+    }
+
+    if ((n > 0) && (n == whole)) {
+        n = 1;     // running status
+
+        if (listener != NULL) {
+            listener(m);
+        }
+    }
 }
 
 // notes §8
@@ -246,6 +278,7 @@ static void midi_input(const MIDIPacketList * list, void * port, void * source) 
                 continue;      // real time, which may come inside a message
             }
             take_controller(b);
+            take_channel(b);
 
             if (b == 0xF0) {
                 n      = 0;
@@ -298,7 +331,7 @@ static tHardwareResult connect_input(void) {
 }
 
 static void disconnect_if_idle(void) {
-    if ((gSource != 0) && !atomic_load(&gReading) && !atomic_load(&gIdentifying) && (atomic_load(&gListener) == NULL) && (atomic_load(&gControllers) == NULL)) {
+    if ((gSource != 0) && !atomic_load(&gReading) && !atomic_load(&gIdentifying) && (atomic_load(&gListener) == NULL) && (atomic_load(&gControllers) == NULL) && (atomic_load(&gChannel) == NULL)) {
         MIDIPortDisconnectSource(gIn, gSource);
         gSource = 0;
     }
@@ -313,6 +346,23 @@ static void disconnect_if_idle(void) {
 static _Atomic MIDIEndpointRef gPlayTo;
 static double                  gTicksASecond;
 
+static void find_ticks(void) {
+    if (gTicksASecond == 0.0) {
+        mach_timebase_info_data_t base;
+
+        mach_timebase_info(&base);
+        gTicksASecond = 1e9 * (double)base.denom / (double)base.numer;
+    }
+}
+
+static MIDITimeStamp ticks_in(double seconds) {     // 0: at once
+    if (seconds <= 0.0) {
+        return 0;
+    }
+    find_ticks();
+    return mach_absolute_time() + (MIDITimeStamp)(seconds * gTicksASecond);
+}
+
 static double host_seconds(void) {
     return (double)mach_absolute_time() / gTicksASecond;
 }
@@ -320,12 +370,7 @@ static double host_seconds(void) {
 void hardware_link_play_find(void) {
     int port = client_ready() ? hardware_link_port_index() : -1;
 
-    if (gTicksASecond == 0.0) {
-        mach_timebase_info_data_t base;
-
-        mach_timebase_info(&base);
-        gTicksASecond = 1e9 * (double)base.denom / (double)base.numer;
-    }
+    find_ticks();
     atomic_store(&gPlayTo, (port >= 0) ? MIDIGetDestination((ItemCount)port) : 0);
 }
 
@@ -439,6 +484,13 @@ static bool lock_instrument(int * lock) {
 
 void hardware_link_release(int * lock) {
     *lock = -1;
+}
+
+tHardwareResult hardware_link_send_in(const uint8_t * data, uint32_t length, double seconds) {
+    (void)data;
+    (void)length;
+    (void)seconds;
+    return eHardwareNoMidi;
 }
 
 tHardwareResult hardware_link_send(const uint8_t * data, uint32_t length) {
@@ -702,6 +754,21 @@ tHardwareResult hardware_link_listen(void ( *message )(const uint8_t * m, size_t
 
 double hardware_link_heard(void) {
     return atomic_load(&gHeard);
+}
+
+tHardwareResult hardware_link_listen_channel(void ( *message )(const uint8_t m[3])) {
+    atomic_store(&gChannel, message);
+
+    if (message == NULL) {
+        disconnect_if_idle();
+        return eHardwareSent;
+    }
+    tHardwareResult r = connect_input();
+
+    if (r != eHardwareSent) {
+        atomic_store(&gChannel, NULL);
+    }
+    return r;
 }
 
 tHardwareResult hardware_link_listen_controllers(void ( *controller )(uint8_t channel, uint8_t number, uint8_t value)) {

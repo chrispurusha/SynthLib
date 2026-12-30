@@ -95,6 +95,9 @@ of long names (TiAlike's wavetables) in columns of 22, cells at least 118 units 
 and TiAlike did either; Sn2Alike and ProphAlike cut a list at 32, so the last three of their 35 sync values could not
 be chosen from the menu. A list stops at its first NULL entry.
 
+Past 128 entries (2026-12-30: the Hydrasynth's 219 waves and 330 destinations, cut at 128 until then) the cells are only as
+wide as the widest entry and there are as many columns as the canvas takes; what is still too tall scrolls. The most is 512.
+
 ## 14. What a product shapes for itself
 - **Gap**: an empty place in a row, where the other Alikes have a control this one does not (Pulse2Alike).
 - **Custom**: a control the product draws and presses itself, in its column and around its dial's square
