@@ -158,6 +158,16 @@ const char * synthlib_param_units(tSynthLibParamUnit unit) {
     }
 }
 
+static int plain_decimals(const tSynthLibParamDesc * param) {   // of a number with no unit: 64 and not 64.000. notes §8
+    double range = fabs(param->plainMax - param->plainMin);
+    double each  = (param->stepCount > 0) ? range / (double)param->stepCount : 0.0;
+
+    if ((each >= 1.0) && (fabs(each - round(each)) < 1e-9)) {
+        return 0;
+    }
+    return (range >= 50.0) ? 0 : (range >= 10.0) ? 1 : 2;
+}
+
 bool synthlib_param_text(const tSynthLibPluginDesc * desc, void * inst,
                          const tSynthLibParamDesc * param, double normalized, char * out, size_t len) {
     if ((out == NULL) || (len == 0u)) {
@@ -217,7 +227,7 @@ bool synthlib_param_text(const tSynthLibPluginDesc * desc, void * inst,
 
         case eSynthLibUnitGeneric:
         default:
-            snprintf(out, len, "%.3f", plain);
+            snprintf(out, len, "%.*f", plain_decimals(param), plain);
             break;
     }
     return true;

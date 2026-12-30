@@ -267,6 +267,18 @@ int main(void) {
     assert(synthlib_state_fill(&desc, NULL, &store, vals, 8, 0) == 0);
     synthlib_params_free(&store);
 
+    // A NUMBER WITH NO UNIT has the decimals its range needs
+    const struct { double min, max, at; int32_t steps; const char * text; } kPlain[] = {
+        {0.0, 127.0, 64.0 / 127.0, 0, "64"}, {0.0, 1.0, 0.5, 0, "0.50"}, {0.0, 10.0, 0.25, 0, "2.5"}, {1.0, 5.0, 0.25, 4, "2"}, {0.0, 1.0, 0.5, 4, "0.50"}
+    };
+
+    for (size_t i = 0; i < sizeof(kPlain) / sizeof(kPlain[0]); i++) {
+        tSynthLibParamDesc p = {.id = 1, .unit = eSynthLibUnitGeneric, .plainMin = kPlain[i].min, .plainMax = kPlain[i].max, .stepCount = kPlain[i].steps};
+        char               text[32];
+
+        assert(synthlib_param_text(&desc, NULL, &p, kPlain[i].at, text, sizeof(text)) && (strcmp(text, kPlain[i].text) == 0));
+    }
+
     printf("state tests passed\n");
     return 0;
 }

@@ -15,3 +15,8 @@ always rest. A project saved before the switch existed has none, so it opens at 
 
 `synthlib_params_reset_on_load()` decides, after the saved values are in the store; all three wrappers and the VST3
 controller ask it. The VST2 wrapper has no pick-up, so there the first move of the wheel takes over at once.
+
+## 8. Numbers with no unit (2026-12-30)
+
+Hosts and hardware screens show `synthlib_param_text()` as it is, and "64.000" in large figures is hard to read. A plain number has no decimals when its steps are
+whole or its range is 50 or more, one from 10, else two. A plug-in's own `paramText` still comes first.
