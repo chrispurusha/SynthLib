@@ -221,3 +221,10 @@ the parameter that switches the plug-in's own engine is greyed and takes no pres
 With `frontAlone` the front panel is drawn whatever page is current, with no tabs and no sections, for a window wide enough to
 show all of it. The page is left as it was, so going back shows the same tab. It is one instance's choice and the panel is
 shared, so the product sets it, the canvas width and the panel's table in its per-frame sync.
+
+## 28. Controls no host sees (2026-12-30)
+
+A page may hold controls that are not the plug-in's parameters, such as an editor of the sound itself, whose values live in
+the plug-in's state. They have ids of their own past the parameters (and `paramCount`, so the sync leaves them alone), the
+product sets them with `synthlib_panel_ui_set_value()`, and its `edit` hook takes every change to them. Undo sees them through
+the plug-in's state, as it does anything else that is not a parameter.

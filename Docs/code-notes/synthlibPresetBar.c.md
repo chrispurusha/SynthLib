@@ -51,3 +51,8 @@ list loaded from, since a pattern needs no such care. Optional; the plug-ins tha
 
 `slpb_load()` loads a slot of a bank of the first row, `slpb_load_second()` one of the second, and `slpb_open_store()` opens
 the Store browser, for a drawn front panel's own program keys (PpgAlike; the patterns in 808Alike and 909Alike).
+
+## 9. A name from the plug-in (2026-12-30)
+
+`slpb_set_name()` gives the sound being edited a name of its own, as Rename does, where the plug-in itself begins a new sound
+in the slot's place. Store offers it. NULL goes back to the slot's.

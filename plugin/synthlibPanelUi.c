@@ -460,6 +460,10 @@ void synthlib_panel_ui_sync(void * user) {
 
 void synthlib_panel_ui_edit(void * user, uint32_t hostId, double normalized) {
     synthlib_panel_ui_set_value(hostId, normalized);
+
+    if ((gUi->hooks.edit != NULL) && gUi->hooks.edit(user, hostId, normalized)) {   // notes §28
+        return;
+    }
     synthlib_plugin_param_edited(user, hostId, normalized);
 }
 
@@ -1230,8 +1234,8 @@ static void open_list(tRectangle under, const char *const * names, int steps, ui
         cellW   = fixedCellW;
     }
     open_context_menu(below_rect(under), gMenuItems, columns, cellW);
-    gOpeningClick     = true;
-    gOpeningAt        = pressAt;
+    gOpeningClick = true;
+    gOpeningAt    = pressAt;
 }
 
 static void open_value_menu(const tPlaced * pc, tCoord pressAt) {

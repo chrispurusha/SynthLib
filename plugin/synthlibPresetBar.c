@@ -39,8 +39,8 @@
 #define ROW_STEP       (20.0)    // notes §4: the second row's, under the first
 #define BUTTON_H       (14.0)
 #define GAP            (6.0)
-#define NAME_SIZING    "WWWWWWWWWWWW"   // notes §1
-#define MAX_EXTRA      (65536)       // a list with more is not shown
+#define NAME_SIZING    "WWWWWWWWWWWW" // notes §1
+#define MAX_EXTRA      (65536)        // a list with more is not shown
 #define ROWS           (2)
 
 typedef struct {            // notes §4: a row: a list's Prev, Next, Load and name
@@ -252,6 +252,18 @@ static const char * shown_name(int row, const tSlpDesc * d) {   // the slot's, u
         }
     }
     return r->nameText;
+}
+
+void slpb_set_name(const char * name) {   // notes §9
+    if (name == NULL) {
+        gRow[0].shownSlot = -1;
+        return;
+    }
+
+    if (gHost != NULL) {   // so that the slot's is not taken after it
+        (void)shown_name(0, list(0));
+    }
+    snprintf(gRow[0].nameText, sizeof(gRow[0].nameText), "%s", name);
 }
 
 static tRectangle held_button(const tRectangle * r, const char * text) {

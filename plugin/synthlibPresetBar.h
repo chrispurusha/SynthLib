@@ -45,6 +45,7 @@ bool slpb_release(void * user, const void * held, tCoord at);
 bool slpb_key(void * user, int glfwKey, unsigned int codepoint);
 void slpb_load(void * user, int bank, int slot); // the first row's, 1-based slot; nothing for an empty one
 void slpb_load_second(void * user, int slot);    // the second row's
+void slpb_set_name(const char * name);           // notes §9: the first row's, as if renamed; NULL the slot's own again
 void slpb_open_store(void * user);               // the first row's, as Store does
 void slpb_open_menu(tCoord anchor);              // the menu bar's Presets
 
