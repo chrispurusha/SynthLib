@@ -11,6 +11,12 @@ one (`synthlib_cc_in_mapping()`). The mapping never changes, so a VST3 host, whi
 told; an Audio Unit or VST2 takes raw controllers through the same mapping. The switch decides whether a value
 arriving there moves anything.
 
+## 1a. Where they rest (2026-12-30)
+
+A host may send every parameter's value again at load, and a load puts the unsaved ones back to their default. With a
+default of 0 that reads as each controller sending 0. A product whose controllers land on the patch itself defines
+`SYNTHLIB_CC_IN_REST` before the include as a value no controller can send, between two of the 128, and ignores it.
+
 ## 2. Applying one (2026-12-16)
 
 `synthlib_cc_in_set()` goes first in the product's setParam. It keeps the value, ignores one equal to the last (a host

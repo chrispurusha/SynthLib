@@ -1592,6 +1592,11 @@ static void deliver_midi(tSynthLibAu * au, const tQueuedEvent * e, uint32_t offs
 
     point.sampleOffset = offset;
 
+    // notes §16: bypassed and faded out, notes are not kept for later, as in the VST3
+    if (d->wantsBypass && au->bypassed && au->onOff.settled && (au->onOff.wet <= 0.0f) && ((e->status & 0xF0u) < 0xB0u)) {
+        return;
+    }
+
     switch (e->status & 0xF0u) {
         case 0x90:      // note on - and a note on at zero velocity is a note off, as it is on the wire
 

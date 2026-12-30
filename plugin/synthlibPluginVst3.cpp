@@ -1516,7 +1516,10 @@ public:
         // AND STRAIGHT INTO THE INSTANCE TOO, for a plug-in that asked - see controllerAppliesParams.
         // With a host that routes properly this is the same value the processor is about to be given
         // anyway; with one that does not, it is the only way a move on the host's own panel is heard.
-        if ((desc->controllerAppliesParams == true) && (desc->cb.setParam != nullptr) && !synthlib_param_is_wrapper((uint32_t)id)) {
+        int32_t index  = synthlib_params_index(&params, (uint32_t)id);
+        bool    direct = (index >= 0) && ((params.flags[index] & (SYNTHLIB_PARAM_EVENT | SYNTHLIB_PARAM_PICKUP)) == 0u);
+
+        if ((desc->controllerAppliesParams == true) && direct && (desc->cb.setParam != nullptr) && !synthlib_param_is_wrapper((uint32_t)id)) {
             void * inst = instance();
 
             if (inst != nullptr) {

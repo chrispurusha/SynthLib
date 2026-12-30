@@ -74,6 +74,9 @@ typedef enum {
 // "KEEP WHEEL", an On/Off parameter (one per plug-in): while it is on, a load brings back the saved SYNTHLIB_PARAM_PICKUP
 // controls, to be picked up, in place of putting them to rest - synthlibPluginState notes §7b
 #define SYNTHLIB_PARAM_KEEP_WHEEL   (1u << 7)
+// EACH VALUE IS AN EVENT, not a level: it reaches the instance through the processor alone, whatever
+// controllerAppliesParams says (notes §23)
+#define SYNTHLIB_PARAM_EVENT        (1u << 8)
 
 // notes §3
 #define SYNTHLIB_MIDI_NONE          (-1)

@@ -47,7 +47,7 @@ typedef struct {
 } tSimpleList;
 
 #define SIMPLE_HITS_MAX     (512)
-#define SIMPLE_LISTS_MAX    (2)
+#define SIMPLE_LISTS_MAX    (6)
 
 typedef struct {
     tSimpleHit  hits[SIMPLE_HITS_MAX];

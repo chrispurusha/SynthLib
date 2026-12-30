@@ -292,6 +292,9 @@ a move on such a host's generic panel is still heard. A plug-in whose parameters
 leave it false: GenBridge would otherwise send each controller to the hardware twice, the second
 copy out of order and unstamped.
 
+Two kinds of parameter never go this way, whatever the plug-in asked (2026-12-30): one flagged SYNTHLIB_PARAM_EVENT, for a plug-in
+that has both levels and events, and one flagged SYNTHLIB_PARAM_PICKUP, since only the processor knows whether a restored wheel has been reached.
+
 ## 24. file scope
 
 ---- identity, per format ------------------------------------------------------------------

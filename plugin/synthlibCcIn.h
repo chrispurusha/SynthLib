@@ -33,9 +33,14 @@ extern "C" {
 #define SYNTHLIB_CC_IN_NRPN(n)      (1000 + (n))   // notes §3: a translator's control for NRPN n
 #define SYNTHLIB_CC_IN_MAX_MOVES    (4)
 
+// notes §1a: where each parameter rests, normalized; a product that must tell a real 0 from "nothing sent" defines its own
+#ifndef SYNTHLIB_CC_IN_REST
+#define SYNTHLIB_CC_IN_REST         (0.0)
+#endif
+
 // notes §1: one hidden, unsaved parameter per controller, at the end of a product's table
 #define SYNTHLIB_CC_IN_ROW(base, n) \
-    {(base) + (n), "CC " #n " In", "CC" #n, eSynthLibUnitGeneric, 0.0, 127.0, 0.0, 0, SYNTHLIB_MIDI_NONE, SYNTHLIB_PARAM_HIDDEN | SYNTHLIB_PARAM_NO_SAVE}
+    {(base) + (n), "CC " #n " In", "CC" #n, eSynthLibUnitGeneric, 0.0, 127.0, SYNTHLIB_CC_IN_REST, 0, SYNTHLIB_MIDI_NONE, SYNTHLIB_PARAM_HIDDEN | SYNTHLIB_PARAM_NO_SAVE | SYNTHLIB_PARAM_EVENT}
 #define SYNTHLIB_CC_IN_ROWS(base) \
     SYNTHLIB_CC_IN_ROW(base, 0), \
     SYNTHLIB_CC_IN_ROW(base, 1), \
