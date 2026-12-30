@@ -24,6 +24,7 @@
 #include <AudioUnit/AudioUnit.h>
 #include <CoreAudio/HostTime.h>
 #include <CoreFoundation/CoreFoundation.h>
+#include <CoreMIDI/MIDIServices.h>
 
 #include <pthread.h>
 #include <stdatomic.h>
@@ -53,6 +54,9 @@
 // every render empties it.
 #define EVENT_QUEUE_SIZE    (1024)
 
+// notes §17: what one block can send by MIDI
+#define MIDI_OUT_SIZE       (512)
+
 // How many consecutive points for one parameter go to paramPoints() in one call - see the VST3
 // wrapper's MAX_POINTS, which this matches.
 #define MAX_POINTS    (64)
@@ -79,6 +83,12 @@ typedef struct {
     double   value;             // normalized
     uint32_t offset;            // frames into the render it belongs to
 } tQueuedEvent;
+
+typedef struct {
+    uint32_t offset;
+    uint8_t  bytes[3];
+    uint8_t  length;
+} tMidiOut;
 
 // How a host feeds an input. Either it hands over a callback to pull from, or it connects another unit's output to ours;
 // both are stored and neither is assumed.
@@ -153,7 +163,14 @@ typedef struct {
     _Atomic uint32_t eventWrite;
     _Atomic uint32_t eventRead;
     atomic_flag      eventProducer;
+
+    // notes §17: this block's MIDI, for the host once the plug-in has run. The render's alone but for the callback
+    AUMIDIOutputCallbackStruct midiOutTo;
+    tMidiOut                   midiOut[MIDI_OUT_SIZE];
+    uint32_t                   midiOutCount;
 } tSynthLibAu;
+
+static _Thread_local tSynthLibAu * tMidiOutAu;    // the instance whose block this thread is running
 
 // ------------------------------------------------------------------------------------------------
 // The live instances
@@ -736,6 +753,16 @@ static OSStatus au_get_property_info(void * self, AudioUnitPropertyID id, AudioU
             writable = true;
             break;
 
+        case kAudioUnitProperty_MIDIOutputCallbackInfo:    // notes §17
+        case kAudioUnitProperty_MIDIOutputCallback:
+
+            if (d->wantsMidiOut == false) {
+                return kAudioUnitErr_InvalidProperty;
+            }
+            writable = (id == kAudioUnitProperty_MIDIOutputCallback);
+            size     = writable ? (UInt32)sizeof(AUMIDIOutputCallbackStruct) : (UInt32)sizeof(CFArrayRef);
+            break;
+
         case kAudioUnitProperty_MakeConnection:
 
             if (element_count(d, kAudioUnitScope_Input) == 0u) {
@@ -977,7 +1004,16 @@ static OSStatus au_get_property(void * self, AudioUnitPropertyID id, AudioUnitSc
             *(UInt32 *)outData   = au->bypassed ? 1u : 0u;
             break;
 
+        case kAudioUnitProperty_MIDIOutputCallbackInfo:    // notes §17: one output; the caller releases the list
+        {
+            const void * name = CFSTR("MIDI Out");
+
+            *(CFArrayRef *)outData = CFArrayCreate(NULL, &name, 1, &kCFTypeArrayCallBacks);
+            break;
+        }
+
         case kAudioUnitProperty_HostCallbacks:
+        case kAudioUnitProperty_MIDIOutputCallback:
         case kAudioUnitProperty_MakeConnection:
         case kAudioUnitProperty_SetRenderCallback:
             return kAudioUnitErr_InvalidPropertyValue;      // the host writes these; there is no read
@@ -1236,6 +1272,19 @@ static OSStatus au_set_property(void * self, AudioUnitPropertyID id, AudioUnitSc
                 au->haveHostCallbacks = true;
             } else {
                 au->haveHostCallbacks = false;      // a host clearing them, which is legal
+            }
+            return noErr;
+        }
+
+        case kAudioUnitProperty_MIDIOutputCallback:    // notes §17
+        {
+            if (d->wantsMidiOut == false) {
+                return kAudioUnitErr_InvalidProperty;
+            }
+            memset(&au->midiOutTo, 0, sizeof(au->midiOutTo));
+
+            if ((inData != NULL) && (inDataSize >= (UInt32)sizeof(au->midiOutTo))) {
+                memcpy(&au->midiOutTo, inData, sizeof(au->midiOutTo));
             }
             return noErr;
         }
@@ -1908,6 +1957,31 @@ static bool offline_render(const tSynthLibAu * au, const AudioUnitRenderActionFl
     return au->offline || ((flags != NULL) && ((*flags & kAudioOfflineUnitRenderAction_Render) != 0u));
 }
 
+// notes §17: the block's MIDI to the host, in the one list its callback takes
+static void send_midi_out(tSynthLibAu * au, const AudioTimeStamp * inTimeStamp) {
+    static _Thread_local union {
+        MIDIPacketList list;
+        uint8_t        room[sizeof(MIDIPacketList) + (MIDI_OUT_SIZE * 24u)];    // a packet of three bytes takes 16
+    }            to;
+    MIDIPacket * packet = &to.list.packet[0];
+
+    if ((au->midiOutCount == 0u) || (au->midiOutTo.midiOutputCallback == NULL)) {
+        au->midiOutCount = 0u;
+        return;
+    }
+    to.list.numPackets = au->midiOutCount;
+
+    for (uint32_t i = 0; i < au->midiOutCount; i++) {
+        packet->timeStamp = au->midiOut[i].offset;    // frames into the block, not a time
+        packet->length    = au->midiOut[i].length;
+        memcpy(packet->data, au->midiOut[i].bytes, au->midiOut[i].length);
+        packet            = MIDIPacketNext(packet);
+    }
+
+    au->midiOutCount   = 0u;
+    (void)au->midiOutTo.midiOutputCallback(au->midiOutTo.userData, inTimeStamp, 0, &to.list);
+}
+
 static void run_block(tSynthLibAu * au, AudioUnitRenderActionFlags * ioActionFlags, const AudioTimeStamp * inTimeStamp,
                       UInt32 inNumberFrames, float ** channels, uint32_t numChannels) {
     const tSynthLibPluginDesc * d        = au->desc;
@@ -1918,6 +1992,8 @@ static void run_block(tSynthLibAu * au, AudioUnitRenderActionFlags * ioActionFla
     tSynthLibTransport          transport;
 
     fill_transport(au, inTimeStamp, &transport);
+    tMidiOutAu       = (d->wantsMidiOut == true) ? au : NULL;
+    au->midiOutCount = 0u;
 
     if (d->cb.blockBegin != NULL) {
         d->cb.blockBegin(au->inst, inNumberFrames, &transport);
@@ -1944,6 +2020,8 @@ static void run_block(tSynthLibAu * au, AudioUnitRenderActionFlags * ioActionFla
         && d->wantsBypass) {
         synthlib_plugin_silence(d, au->inst);
     }
+    tMidiOutAu = NULL;
+    send_midi_out(au, inTimeStamp);
 }
 
 static OSStatus ensure_bus_buffer(tSynthLibAu * au, UInt32 frames) {
@@ -2475,15 +2553,23 @@ AudioComponentPlugInInterface * SynthLibAUFactory(const AudioComponentDescriptio
     return &au->iface;
 }
 
-// NO MIDI OUTPUT FROM THE AUDIO UNIT YET - a MIDI processor ('aumi') and the host's
-// kAudioUnitProperty_MIDIOutputCallback are what it would take.
+// notes §17: kept in offset order, which is how a host reads a packet list
 bool synthlib_au_midi_out(void * inst, uint8_t status, uint8_t data1, uint8_t data2, uint32_t sampleOffset) {
-    (void)inst;
-    (void)status;
-    (void)data1;
-    (void)data2;
-    (void)sampleOffset;
-    return false;
+    tSynthLibAu * au      = tMidiOutAu;
+
+    if (  (au == NULL) || (au->inst != inst) || (au->midiOutTo.midiOutputCallback == NULL) || (au->midiOutCount >= MIDI_OUT_SIZE)
+       || (status < 0x80u) || (status >= 0xF0u)) {
+        return false;
+    }
+    tMidiOut      message = {sampleOffset, {status, data1 & 0x7Fu, data2 & 0x7Fu}, ((status & 0xE0u) == 0xC0u) ? 2u : 3u};
+    uint32_t      at      = au->midiOutCount++;
+
+    for ( ; (at > 0u) && (au->midiOut[at - 1u].offset > sampleOffset); at--) {
+        au->midiOut[at] = au->midiOut[at - 1u];
+    }
+
+    au->midiOut[at] = message;
+    return true;
 }
 
 static const tSynthLibPluginFormat gAuFormat = {

@@ -338,11 +338,10 @@ struct tSynthLibPluginDesc {
     const tSynthLibBus * outputs;
     uint32_t             numOutputs;
 
-    // An effect can want MIDI IN too; an instrument always has it, in every format. There is deliberately no "MIDI out": both plug-ins here that
-    // send MIDI open their own CoreMIDI port, because VST3 cannot express a system-realtime byte -
-    // a MIDI clock generator has no way to emit a 0xF8 through its host at all.
+    // An effect can want MIDI IN too; an instrument always has it, in every format. MIDI out is for channel messages: VST3 cannot
+    // express a system-realtime byte, so a clock generator opens its own port instead.
     bool wantsMidiIn;
-    bool wantsMidiOut;                 // an event output bus, fed by synthlib_plugin_midi_out()
+    bool wantsMidiOut;                 // a MIDI output of the host's, fed by synthlib_plugin_midi_out()
 
     // Whether the host's transport is worth asking for. VST3 turns this into
     // IProcessContextRequirements, which is how a host knows it need not fill in a ProcessContext
@@ -474,8 +473,8 @@ bool synthlib_plugin_send_message(void * inst, const char * id, int64_t value);
 
 // Audio thread, from inside the plug-in's own blockBegin(), note callbacks or process(): one MIDI
 // message out, sampleOffset frames into the current block. Needs wantsMidiOut. Notes, poly and
-// channel pressure, controllers and pitch bend. False if the host gave no output list this block,
-// or the format has no MIDI output yet (the Audio Unit).
+// channel pressure, controllers, program changes and pitch bend. False if the host takes none
+// (this block, in a VST3), or the format has no MIDI output (the VST2).
 bool synthlib_plugin_midi_out(void * inst, uint8_t status, uint8_t data1, uint8_t data2, uint32_t sampleOffset);
 
 #ifdef __cplusplus

@@ -1690,10 +1690,11 @@ bool synthlib_vst3_midi_out(void * inst, uint8_t status, uint8_t data1, uint8_t 
         e.polyPressure.pitch    = (int16)(data1 & 0x7F);
         e.polyPressure.pressure = (float)data2 / 127.0f;
         e.polyPressure.noteId   = -1;
-    } else if ((kind == 0xB0) || (kind == 0xD0) || (kind == 0xE0)) {
+    } else if ((kind >= 0xB0) && (kind <= 0xE0)) {
         e.type                    = Event::kLegacyMIDICCOutEvent;
         e.midiCCOut.channel       = (int8)channel;
-        e.midiCCOut.controlNumber = (kind == 0xB0) ? (uint8)(data1 & 0x7F) : ((kind == 0xD0) ? (uint8)kAfterTouch : (uint8)kPitchBend);
+        e.midiCCOut.controlNumber = (kind == 0xB0) ? (uint8)(data1 & 0x7F)
+                                    : ((kind == 0xC0) ? (uint8)kCtrlProgramChange : ((kind == 0xD0) ? (uint8)kAfterTouch : (uint8)kPitchBend));
         e.midiCCOut.value         = (int8)((kind == 0xB0) ? data2 : data1);
         e.midiCCOut.value2        = (int8)((kind == 0xE0) ? data2 : 0);
     } else {

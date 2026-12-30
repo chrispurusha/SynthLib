@@ -134,3 +134,10 @@ at once and ignored the plug-in's latency; now it crossfades over 10 ms to the i
 and the plug-in is not run while it is bypassed. An instrument has no such property. The wrapper's Bypass parameter is
 not listed: a host has the property for that. It is still in the saved bytes, so they are the same in both formats.
 A render that comes after a pause fades in; offline renders do not.
+
+## 17. MIDI out (2026-12-30)
+A descriptor's `wantsMidiOut` offers the host one MIDI output: `kAudioUnitProperty_MIDIOutputCallbackInfo` names it
+("MIDI Out") and `kAudioUnitProperty_MIDIOutputCallback` is where the host leaves its callback. What the plug-in sends
+with `synthlib_plugin_midi_out()` during a block is kept in offset order and handed over in one packet list once the
+plug-in has run; a packet's time stamp there is a frame offset, not a host time. With several output buses the block
+runs once (§13), so its MIDI goes once.
