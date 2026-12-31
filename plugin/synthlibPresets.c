@@ -41,6 +41,8 @@ typedef struct {
     tSlot            slot[SLP_SLOTS];
     double *         values;    // SLP_SLOTS * idCount
     uint8_t *        extra;     // SLP_SLOTS * extraSize
+    uint32_t *       titles;    // notes §7: a hash of the titles, an entry's place in ids plus one
+    uint32_t         titleMask;
     int              users;
     atomic_bool      dirty, open;
     time_t           mtime;
@@ -132,7 +134,51 @@ static void slot_clear(tBank * b, int s) {   // every parameter at its default
 }
 
 // notes §2: "Title = plain value" (the file's) or "Title @ step" (the factory's); "name = ..."; else the product's
-static void parse_line(const tSlpDesc * d, tSlot * p, void * extra, char * line) {
+static uint32_t hash_of(const char * text) {
+    uint32_t h = 2166136261u;
+
+    while (*text) {
+        h = (h ^ (uint8_t)*text++) * 16777619u;
+    }
+    return h;
+}
+
+static void titles_make(tBank * b) {   // notes §7: without it every line is compared with every title
+    uint32_t size = 16;
+
+    while (size < 2 * b->d->idCount) {
+        size *= 2;
+    }
+    b->titles    = calloc(size, sizeof(uint32_t));
+    b->titleMask = size - 1;
+
+    for (uint32_t i = 0; (b->titles != NULL) && (i < b->d->idCount); i++) {
+        uint32_t at = hash_of(b->d->params[b->d->ids[i]].title) & b->titleMask;
+
+        while (b->titles[at] != 0) {   // in order, so that the first of two alike is found first
+            at = (at + 1) & b->titleMask;
+        }
+        b->titles[at] = i + 1;
+    }
+}
+
+static uint32_t find_title(const tBank * b, const tSlpDesc * d, const char * title) {   // its place in ids, or idCount
+    if ((b != NULL) && (b->titles != NULL)) {
+        for (uint32_t at = hash_of(title) & b->titleMask; b->titles[at] != 0; at = (at + 1) & b->titleMask) {
+            if (strcmp(title, d->params[d->ids[b->titles[at] - 1]].title) == 0) {
+                return b->titles[at] - 1;
+            }
+        }
+    }
+    uint32_t i = 0;
+
+    while ((i < d->idCount) && (strcmp(title, d->params[d->ids[i]].title) != 0)) {
+        i++;
+    }
+    return i;
+}
+
+static void parse_line(const tBank * b, const tSlpDesc * d, tSlot * p, void * extra, char * line) {   // b: NULL before there is one
     char * eq;
     char   op = 0;
     size_t n  = strlen(line);
@@ -161,25 +207,23 @@ static void parse_line(const tSlpDesc * d, tSlot * p, void * extra, char * line)
     *eq = 0;
     double v = atof(eq + 3);
 
-    for (uint32_t i = 0; i < d->idCount; i++) {
+    uint32_t i = find_title(b, d, line);
+
+    if (i < d->idCount) {
         const tSynthLibParam * pr = &d->params[d->ids[i]];
+        double span  = pr->plainMax - pr->plainMin;
+        double steps = (pr->stepCount > 0) ? (double)pr->stepCount : span;
+        double x     = (op == '=') ? ((v - pr->plainMin) / span) : (v / steps);
 
-        if (strcmp(line, pr->title) == 0) {
-            double span  = pr->plainMax - pr->plainMin;
-            double steps = (pr->stepCount > 0) ? (double)pr->stepCount : span;
-            double x     = (op == '=') ? ((v - pr->plainMin) / span) : (v / steps);
-
-            p->values[i] = fmin(1.0, fmax(0.0, x));
-            return;
-        }
+        p->values[i] = fmin(1.0, fmax(0.0, x));
     }
 }
 
 static void read_line(tBank * b, int s, char * line) {
-    parse_line(b->d, &b->slot[s], extra_of(b, s), line);
+    parse_line(b, b->d, &b->slot[s], extra_of(b, s), line);
 }
 
-static void parse_factory(const tSlpDesc * d, int s, tSlot * p, void * extra) {
+static void parse_factory(const tBank * b, const tSlpDesc * d, int s, tSlot * p, void * extra) {
     const char * at = d->factory[s].text;
     char         line[256];
 
@@ -192,7 +236,7 @@ static void parse_factory(const tSlpDesc * d, int s, tSlot * p, void * extra) {
         }
         memcpy(line, at, n);
         line[n] = 0;
-        parse_line(d, p, extra, line);
+        parse_line(b, d, p, extra, line);
         at     += end ? (size_t)(end - at) + 1 : strlen(at);
     }
 }
@@ -205,7 +249,7 @@ static void factory_slot(tBank * b, int s) {
     }
     b->slot[s].kind = eSlpFactory;
     snprintf(b->slot[s].name, sizeof(b->slot[s].name), "%s", b->d->factory[s].name);
-    parse_factory(b->d, s, &b->slot[s], extra_of(b, s));
+    parse_factory(b, b->d, s, &b->slot[s], extra_of(b, s));
 }
 
 static bool user_first(const tSlpDesc * d, tSlot * p, void * extra) {   // notes §5: the file's slot 1, if stored
@@ -231,7 +275,7 @@ static bool user_first(const tSlpDesc * d, tSlot * p, void * extra) {   // notes
             in    = (a == 1);
             found = found || in;
         } else if (in) {
-            parse_line(d, p, extra, line);
+            parse_line(NULL, d, p, extra, line);
         }
     }
     fclose(f);
@@ -251,7 +295,7 @@ bool slp_opening(const tSlpDesc * d, tSynthLibParam * params, void * extra) { //
     }
 
     if (d->factoryCount > 0) {
-        parse_factory(d, 0, &p, extra);
+        parse_factory(NULL, d, 0, &p, extra);
     } else if (!user_first(d, &p, extra)) {
         return false;
     }
@@ -379,6 +423,10 @@ void slp_join(const tSlpDesc * d) {
         }
         make_path(b);
         pthread_mutex_lock(&b->lock);
+
+        if (b->titles == NULL) {
+            titles_make(b);
+        }
         bank_read(b);
         pthread_mutex_unlock(&b->lock);
         atomic_store(&b->open, true);

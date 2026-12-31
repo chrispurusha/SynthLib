@@ -58,3 +58,7 @@ A saved state may be anything, so until this date a plug-in's slot went back to 
 bar showed no name although the sound was that preset's, untouched. `slp_find` looks for the slot whose values, and data of
 its own, are the ones the state brought. The slot shown before is tried first, as two may hold the same. Nothing is saved for
 it: a preset changed since then is rightly not found.
+
+## 7. Finding a title (2026-12-31)
+Lines name their parameter by title. A list hashes its titles when it is joined, and a line is looked up there; a title not found is then sought one by one, as
+before. With 31 banks and thousands of parameters, opening the first instance went from 3.5 s to 0.12 s. `slp_opening()` runs before there is a list and does without.
