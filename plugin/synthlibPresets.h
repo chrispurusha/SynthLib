@@ -29,7 +29,7 @@
 
 #define SLP_SLOTS      (128)
 #define SLP_NAME       (24)
-#define SLP_MAX_IDS    (4096)
+#define SLP_MAX_IDS    (8192)
 #define SLP_LISTS      (64) // the most a plug-in may have
 
 enum {   // what a slot holds

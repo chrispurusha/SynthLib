@@ -449,6 +449,13 @@ static void open_load(int row) {
         snprintf(message, sizeof(message), "The factory's first; a stored one in their place, or after them.");
     }
     open_browser(row, "Load", message, "Load", false, on_load);
+
+    for (int b = 0; bank_at(row, b, NULL) != NULL; b++) {   // notes §11: at the sound playing
+        if ((bank_at(row, b, NULL) == list(row)) && (current(list(row)) > 0)) {
+            bank_browser_show((uint32_t)b + 1, (uint32_t)current(list(row)));
+            break;
+        }
+    }
 }
 
 // ---- Presses and keys -----------------------------------------------------------------------------------------

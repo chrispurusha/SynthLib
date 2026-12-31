@@ -61,3 +61,6 @@ in the slot's place. Store offers it. NULL goes back to the slot's.
 
 `slpb_use_bank_names(firstSlot)` is for a plug-in whose banks and slots are to read as the instrument's do: the bar and the browser show each list's name and
 its slots counted from firstSlot ("I-A 000") in place of A001. Without the call nothing changes.
+
+## 11. Load opens at the sound playing (2026-12-31)
+The browser opens with the current slot selected and in view, after a reopened project or Prev / Next as well.

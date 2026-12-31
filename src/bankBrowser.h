@@ -54,6 +54,9 @@ void open_bank_browser_lettered(const char * title, const char * message, const 
 // After opening: the banks go by their category names ("Bank I-A"), where each category is one. bankBrowser.cpp notes §14
 void bank_browser_name_banks(void);
 
+// After opening: this item selected, and in view if where the list was left does not show it. bankBrowser.cpp notes §15
+void bank_browser_show(uint32_t bank1Indexed, uint32_t location1Indexed);
+
 // notes §3
 void bank_browser_set_priority_categories(const char *const * categoryNames, uint32_t count);
 

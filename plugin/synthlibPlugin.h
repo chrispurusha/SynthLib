@@ -292,6 +292,10 @@ typedef struct {
     size_t (*getState)(void * inst, void * out, size_t len);
     void (*setState)(void * inst, const void * data, size_t len);
 
+    // Optional: corrects, in place, what an older build saved, before anything is set or filled in from the
+    // defaults - a list that has grown since, say. synthlibPluginState notes §9
+    void (*stateRead)(tSynthLibParamValue * values, uint32_t count);
+
     // notes §19
     uint32_t (*stateParams)(const tSynthLibPluginDesc * desc, const void * data, size_t len, tSynthLibParamValue * out, uint32_t capacity);
 

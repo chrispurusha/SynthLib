@@ -54,6 +54,13 @@ static bool dyn_info(const tSynthLibPluginDesc * d, void * inst, uint32_t index,
     return true;
 }
 
+// a list that was half as long when the state was written
+static void halve(tSynthLibParamValue * values, uint32_t count) {
+    for (uint32_t i = 0; i < count; i++) {
+        values[i].value *= 0.5;
+    }
+}
+
 int main(void) {
     tSynthLibPluginDesc desc;
     tSynthLibParamStore store;
@@ -265,6 +272,19 @@ int main(void) {
 
     assert(synthlib_state_fill(&desc, NULL, &store, vals, 8, 4) == 4);
     assert(synthlib_state_fill(&desc, NULL, &store, vals, 8, 0) == 0);
+
+    // WHAT WAS READ CAN BE CORRECTED, and the defaults filled in after it are not touched
+    desc.cb.stateRead = halve;
+    vals[0].value     = 0.5;
+    assert(synthlib_state_fill(&desc, NULL, &store, vals, 8, 1) == 4);
+    assert(vals[0].value == 0.25);
+
+    for (uint32_t i = 1; i < 4; i++) {
+        tSynthLibParamDesc p;
+
+        assert(synthlib_params_describe(&store, &desc, NULL, vals[i].id, &p) && (vals[i].value == synthlib_param_clamp(p.defaultNormalized)));
+    }
+    desc.cb.stateRead = NULL;
     synthlib_params_free(&store);
 
     // A NUMBER WITH NO UNIT has the decimals its range needs

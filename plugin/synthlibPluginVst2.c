@@ -535,6 +535,10 @@ static VstIntPtr set_chunk(tVst2 * v, const void * data, size_t len) {
     if (synthlib_state_read(&v->params, data, len, values, v->params.count, &got, &pluginData, &pluginLen)) {
         atomic_store(&v->anyDirty, false);   // notes §3: nothing set before the load may land on top of it
 
+        if ((d->cb.stateRead != NULL) && (got > 0u)) {
+            d->cb.stateRead(values, got);
+        }
+
         for (uint32_t i = 0; i < v->params.count; i++) {
             atomic_store(&v->dirty[i], false);
         }

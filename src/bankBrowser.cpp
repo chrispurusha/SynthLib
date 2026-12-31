@@ -469,7 +469,29 @@ void bank_browser_name_banks(void) {   // notes §14
 
     if (sState.active) {
         rebuild_rows();
+        restore_scroll();   // rebuilding goes to the top
         synthlib_request_redraw();
+    }
+}
+
+// notes §15
+void bank_browser_show(uint32_t bank1Indexed, uint32_t location1Indexed) {
+    for (size_t i = 0; i < sState.rows.size(); i++) {
+        const tBankBrowserRow          &row  = sState.rows[i];
+
+        if (row.kind != rowNormal) {
+            continue;
+        }
+        const tBankBrowserItemInternal &item = sState.items[(size_t)row.itemIndex];
+
+        if ((item.bank1Indexed == bank1Indexed) && (item.location1Indexed == location1Indexed)) {
+            sState.selectedRow = (int32_t)i;
+
+            if (((double)i < sState.scrollOffset) || ((double)i >= sState.scrollOffset + (double)sState.visibleRows)) {
+                sState.scrollOffset = std::max(0.0, std::min((double)i - ((double)(sState.visibleRows / 2)), (double)row_count_scrolled()));
+            }
+            return;
+        }
     }
 }
 

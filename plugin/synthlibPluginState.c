@@ -669,6 +669,10 @@ uint32_t synthlib_state_fill(const tSynthLibPluginDesc * desc, void * inst, cons
     if ((layout == NULL) || (values == NULL) || (count == 0u)) {    // nothing of the wrapper's in it: the plug-in's own business
         return count;
     }
+
+    if (desc->cb.stateRead != NULL) {
+        desc->cb.stateRead(values, count);
+    }
     bool * named = (bool *)calloc(layout->count, sizeof(bool));
 
     if (named == NULL) {

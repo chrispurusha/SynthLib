@@ -98,3 +98,7 @@ As the file browser's (its notes §9).
 
 An instrument's banks may be called something else than A, B, C. `bank_browser_name_banks()`, called right after a browser is opened whose categories
 are its banks, shows each by that name ("Bank I-A"). The next browser opened is as usual again.
+
+## 15. Opening at an item (2026-12-31)
+`bank_browser_show(bank, location)`, called after opening, selects an item. The list stays where §12 left it if the item can be seen there, and otherwise moves to put it in the
+middle. An item that is not listed changes nothing. `bank_browser_name_banks()` rebuilds the rows, so it restores the scroll too.
