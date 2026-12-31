@@ -83,6 +83,7 @@ struct tBankBrowserState {
 
     int32_t                      sortMode             = 0;     // 0 = Bank/Loc, 1 = Category, 2 = A-Z
     bool                         unbanked             = false; // notes §9: every item's bank is 0 - one numbered list
+    bool                         named                = false; // notes §14
     bool                         lettered             = false; // notes §10: "Bank A" / "Loc 000", as the instrument
     uint32_t                     firstLocation        = 1;     //   numbers its slots (0 or 1 for the first)
     std::vector<tBankBrowserRow> rows;
@@ -97,7 +98,7 @@ struct tBankBrowserState {
     double                       lastClickTime        = 0.0;    // (get_time_ms() / 1000.0) of the last row click - double-click detection
 };
 
-tBankBrowserState sState;
+tBankBrowserState               sState;
 
 // notes §12: where each browser, by its title, was scrolled to when it last closed
 struct tBankBrowserScroll {
@@ -109,29 +110,29 @@ struct tBankBrowserScroll {
 
 std::vector<tBankBrowserScroll> sScrolls;
 
-const double      kRowHeight       = STANDARD_TEXT_HEIGHT + 8.0;
+const double                    kRowHeight       = STANDARD_TEXT_HEIGHT + 8.0;
 
 // notes §2
-const double      kColBankX        = 6.0;
-const double      kColLocX         = 56.0;
-const double      kColNameX        = 116.0;
-const double      kColCategoryW    = 104.0;
-const double      kColGap          = 8.0;
-const int         kVisibleRowsMax  = 18; // taller list - the panel is vertically centred, so this grows it evenly up and down
-const int         kVisibleRowsMin  = 4;
-const double      kPanelWidth      = 480.0;
-const double      kTitleH          = 26.0;
-const double      kMessageLineH    = STANDARD_TEXT_HEIGHT + 4.0;
+const double                    kColBankX        = 6.0;
+const double                    kColLocX         = 56.0;
+const double                    kColNameX        = 116.0;
+const double                    kColCategoryW    = 104.0;
+const double                    kColGap          = 8.0;
+const int                       kVisibleRowsMax  = 18; // taller list - the panel is vertically centred, so this grows it evenly up and down
+const int                       kVisibleRowsMin  = 4;
+const double                    kPanelWidth      = 480.0;
+const double                    kTitleH          = 26.0;
+const double                    kMessageLineH    = STANDARD_TEXT_HEIGHT + 4.0;
 
 // draw_button() sizes its label text directly off the height of the rectangle passed in (see
 // utilsGraphics.cpp), so every button/segment here uses STANDARD_TEXT_HEIGHT for its height,
 // matching the text size every other button in the app renders at.
-const double      kButtonH         = STANDARD_TEXT_HEIGHT;
-const double      kSortControlH    = STANDARD_TEXT_HEIGHT + 6.0;
+const double                    kButtonH         = STANDARD_TEXT_HEIGHT;
+const double                    kSortControlH    = STANDARD_TEXT_HEIGHT + 6.0;
 
 // Persisted (across sessions, via prefs.h) last-used sort mode: 0 = Bank/Loc, 1 = Category, 2 = A-Z.
 // Shared by every app that uses the bank browser; each app already calls prefs_init() at startup.
-const char *const kSortModePrefKey = "bankBrowserSortMode";
+const char *const               kSortModePrefKey = "bankBrowserSortMode";
 
 double content_x(void) {
     return sState.panelRect.coord.x + 10.0;
@@ -192,6 +193,10 @@ std::vector<std::string> wrap_text(const std::string &text, double maxWidth) {
 
 // notes §10
 std::string bank_text(uint32_t bank1Indexed) {
+    if (sState.named && (bank1Indexed >= 1) && (bank1Indexed <= sState.categoryNames.size())) {
+        return sState.categoryNames[bank1Indexed - 1];
+    }
+
     if (sState.lettered && (bank1Indexed >= 1)) {
         std::string letters;
 
@@ -316,7 +321,7 @@ void rebuild_rows(void) {
 
         r.kind      = rowNormal;
         r.itemIndex = idx;
-        r.bankText  = sState.unbanked ? std::to_string(item.location1Indexed) : ("Bank " + bank_text(item.bank1Indexed));
+        r.bankText  = sState.unbanked ? std::to_string(item.location1Indexed) : ((sState.named ? "" : "Bank ") + bank_text(item.bank1Indexed));
         r.locText   = sState.unbanked ? "" : ("Loc " + location_text(item.location1Indexed));
         r.nameText  = item.name;
 
@@ -459,6 +464,15 @@ void bank_browser_set_priority_categories(const char *const * categoryNames, uin
     }
 }
 
+void bank_browser_name_banks(void) {   // notes §14
+    sState.named = true;
+
+    if (sState.active) {
+        rebuild_rows();
+        synthlib_request_redraw();
+    }
+}
+
 // notes §11
 int32_t bank_browser_sort_mode(void) {
     long mode = prefs_get_int(kSortModePrefKey, 0);
@@ -508,6 +522,7 @@ void open_bank_browser(const char * title, const char * message, const char * co
     sState.title         = (title != nullptr) ? title : "";
     sState.confirmLabel  = ((confirmButtonTitle != nullptr) && (confirmButtonTitle[0] != '\0')) ? confirmButtonTitle : "Next...";
     sState.callback      = callback;
+    sState.named         = false;
     sState.lettered      = false;
     sState.firstLocation = 1;
 

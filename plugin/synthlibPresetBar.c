@@ -63,6 +63,8 @@ static tBankBrowserItem    gItems[SLP_LISTS * SLP_SLOTS];
 static char                gItemNames[SLP_LISTS * SLP_SLOTS][SLP_NAME + 8];
 static int                 gBrowsing;     // the row the browser was opened for
 static const char *        gBankNames[SLP_LISTS];
+static bool                gOwnNames;     // notes §10
+static int                 gFirstSlot = 1;
 static uint8_t             gExtraNow[MAX_EXTRA], gExtraThen[MAX_EXTRA];
 
 void slpb_init(const tSlpBarHost * host) {
@@ -71,6 +73,11 @@ void slpb_init(const tSlpBarHost * host) {
 
 void slpb_set_banks(const tSlpDesc * (*bank)(void * user, int index, const char ** name)) {
     gBank = bank;
+}
+
+void slpb_use_bank_names(int firstSlot) {
+    gOwnNames  = true;
+    gFirstSlot = firstSlot;
 }
 
 void slpb_set_around(void ( *before )(void * user, const tSlpDesc * list), void (*after)(void * user, const tSlpDesc * list)) {
@@ -101,12 +108,18 @@ static bool banked(int row) {
 }
 
 static const char * slot_label(int row, const tSlpDesc * d, int slot) {   // "A001"
-    static char label[16];
-    char        letters[8];
-    int         bank = 0;
+    static char  label[48];
+    char         letters[8];
+    const char * name = NULL;
+    int          bank = 0;
 
     while ((bank_at(row, bank, NULL) != NULL) && (bank_at(row, bank, NULL) != d)) {
         bank++;
+    }
+
+    if (gOwnNames && (row == 0) && (bank_at(row, bank, &name) != NULL) && (name != NULL)) {
+        snprintf(label, sizeof(label), "%.32s %03d", name, slot - 1 + gFirstSlot);
+        return label;
     }
     preset_banks_letters((bank_at(row, bank, NULL) != NULL) ? bank + 1 : 1, letters, sizeof(letters));
     snprintf(label, sizeof(label), "%s%03d", letters, slot);
@@ -368,7 +381,11 @@ static void open_browser(int row, const char * verb, const char * message, const
     if (d != NULL) {
         gBrowsing = row;
         snprintf(title, sizeof(title), "%s %s", verb, d->noun);
-        open_bank_browser_lettered(title, message, button, gItems, fill_items(row, all), names ? gBankNames : NULL, names, 1, done);
+        open_bank_browser_lettered(title, message, button, gItems, fill_items(row, all), names ? gBankNames : NULL, names, (names && gOwnNames) ? (uint32_t)gFirstSlot : 1, done);
+
+        if (names && gOwnNames) {
+            bank_browser_name_banks();
+        }
     }
 }
 
@@ -423,7 +440,9 @@ static void open_load(int row) {
     char message[96], letters[8];
     int  n = (list(row) != NULL) ? (int)fill_items(row, false) : 0;
 
-    if ((n > 0) && (gItems[n - 1].bank1Indexed > 1)) {   // to the last with anything in it
+    if (gOwnNames && banked(row)) {
+        snprintf(message, sizeof(message), "The banks as the instrument has them.");
+    } else if ((n > 0) && (gItems[n - 1].bank1Indexed > 1)) {   // to the last with anything in it
         preset_banks_letters((int)gItems[n - 1].bank1Indexed, letters, sizeof(letters));
         snprintf(message, sizeof(message), "A001-%s%03d, as banks A-%s of %d.", letters, SLP_SLOTS, letters, SLP_SLOTS);
     } else {

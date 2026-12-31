@@ -51,6 +51,9 @@ void open_bank_browser(const char * title, const char * message, const char * co
 // slots A000 or A001. The callback still gets the 1-indexed values. bankBrowser.cpp notes §10
 void open_bank_browser_lettered(const char * title, const char * message, const char * confirmButtonTitle, const tBankBrowserItem * items, uint32_t itemCount, const char *const * categoryNames, uint32_t categoryNameCount, uint32_t firstLocation, tBankBrowserCallback callback);
 
+// After opening: the banks go by their category names ("Bank I-A"), where each category is one. bankBrowser.cpp notes §14
+void bank_browser_name_banks(void);
+
 // notes §3
 void bank_browser_set_priority_categories(const char *const * categoryNames, uint32_t count);
 

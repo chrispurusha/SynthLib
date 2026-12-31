@@ -37,6 +37,7 @@ typedef struct {                                                             // 
 void slpb_init(const tSlpBarHost * host);
 // notes §6: the first row's lists as banks A, B, C..., NULL past the last; not called for one list
 void slpb_set_banks(const tSlpDesc * (*bank)(void * user, int index, const char ** name));
+void slpb_use_bank_names(int firstSlot);         // notes §10: "I-A 000", the lists' names and slots counted from firstSlot, for A001
 // notes §7: called round the values of a load, for a plug-in that keeps the change from being heard; either may be NULL
 void slpb_set_around(void ( *before )(void * user, const tSlpDesc * list), void (*after)(void * user, const tSlpDesc * list));
 void slpb_draw(void * user);                     // from drawBefore

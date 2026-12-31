@@ -56,3 +56,8 @@ the Store browser, for a drawn front panel's own program keys (PpgAlike; the pat
 
 `slpb_set_name()` gives the sound being edited a name of its own, as Rename does, where the plug-in itself begins a new sound
 in the slot's place. Store offers it. NULL goes back to the slot's.
+
+## 10. The instrument's own bank names (2026-12-31)
+
+`slpb_use_bank_names(firstSlot)` is for a plug-in whose banks and slots are to read as the instrument's do: the bar and the browser show each list's name and
+its slots counted from firstSlot ("I-A 000") in place of A001. Without the call nothing changes.

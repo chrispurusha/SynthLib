@@ -93,3 +93,8 @@ not saved. The selection is not kept; a sort change inside the browser still goe
 ## 13. Keys for the list (2026-12-29)
 
 As the file browser's (its notes §9).
+
+## 14. Banks with names of their own (2026-12-31)
+
+An instrument's banks may be called something else than A, B, C. `bank_browser_name_banks()`, called right after a browser is opened whose categories
+are its banks, shows each by that name ("Bank I-A"). The next browser opened is as usual again.
