@@ -227,7 +227,7 @@ static void parse_factory(const tBank * b, const tSlpDesc * d, int s, tSlot * p,
     const char * at = d->factory[s].text;
     char         line[256];
 
-    while (*at) {
+    while ((at != NULL) && *at) {
         const char * end = strchr(at, '\n');
         size_t       n   = end ? (size_t)(end - at) : strlen(at);
 
@@ -244,7 +244,7 @@ static void parse_factory(const tBank * b, const tSlpDesc * d, int s, tSlot * p,
 static void factory_slot(tBank * b, int s) {
     slot_clear(b, s);
 
-    if ((uint32_t)s >= b->d->factoryCount) {
+    if (((uint32_t)s >= b->d->factoryCount) || (b->d->factory[s].text == NULL)) {   // no text: a slot left empty
         return;
     }
     b->slot[s].kind = eSlpFactory;
