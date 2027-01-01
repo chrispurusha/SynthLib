@@ -197,16 +197,24 @@ static uint32_t values_a_page(void) {
     return (gPanel->displayValues > 0) ? gPanel->displayValues : 1;
 }
 
+static bool is_own_item(uint32_t id) {   // notes §20
+    return (id >= SYNTHLIB_FRONT_OWN_ITEM(0)) && (id < SYNTHLIB_FRONT_OWN) && (gPanel->own != NULL) && (gPanel->turn != NULL);
+}
+
+static bool shows(uint32_t id) {
+    return (id != SYNTHLIB_FRONT_NONE) && (is_own_item(id) || gSource->has(id));
+}
+
 // the open menu, of siblings the one its group has chosen now; NULL for none
 static const tSynthLibFrontMenu * open_menu(void) {
     if (gMenu == MENU_SHOWN) {
         return &gShown;
     }
 
-    if (gMenu == MENU_NONE) {
+    if ((gMenu == MENU_NONE) && (gPanel->homeMenu == 0)) {
         return NULL;
     }
-    const tSynthLibFrontMenu * m = &gPanel->menus[gMenu];
+    const tSynthLibFrontMenu * m = &gPanel->menus[(gMenu == MENU_NONE) ? (int32_t)gPanel->homeMenu - 1 : gMenu];
 
     if (m->siblings > 0) {
         int32_t at = gGroup[m->group];
@@ -310,7 +318,7 @@ uint32_t synthlib_front_panel_current(void) {
     for (uint32_t k = 0; k < gPanel->displayValues; k++) {   // else the first there is
         uint32_t id = synthlib_front_panel_shown(k);
 
-        if ((id != SYNTHLIB_FRONT_NONE) && gSource->has(id)) {
+        if (shows(id)) {
             return id;
         }
     }
@@ -386,8 +394,8 @@ static bool knob_state(void * user, const tSynthLibFrontPart * p, tSynthLibFront
     memset(out, 0, sizeof(*out));
     out->steps = 1;
 
-    if ((id == SYNTHLIB_FRONT_OWN) && (gPanel->own != NULL)) {
-        gPanel->own(user, p->id, gSource->values(), out);
+    if (((id == SYNTHLIB_FRONT_OWN) && (gPanel->own != NULL)) || is_own_item(id)) {
+        gPanel->own(user, is_own_item(id) ? id : p->id, gSource->values(), out);
         return true;
     }
 
@@ -1268,7 +1276,7 @@ static void draw_pad(void * user, const tSynthLibFrontPart * p) {
     double     size = fmin(6.0, (fmin(r.size.w, r.size.h) * 0.5) - 1.0);
 
     slab(r.coord.x - 1.0, r.coord.y - 1.0, r.size.w + 2.0, r.size.h + 2.0, (tRgb)RGB_BLACK);
-    slab(r.coord.x, r.coord.y, r.size.w, r.size.h, rgb(p->fill));
+    slab(r.coord.x, r.coord.y, r.size.w, r.size.h, between(rgb(p->fill), rgb(gPanel->glowColour), (gPanel->glow != NULL) ? gPanel->glow(user, p->id, gSource->values()) : 0.0));
 
     if ((gPanel->spot == NULL) || !gPanel->spot(user, p->id, gSource->values(), &x, &y)) {
         return;
@@ -1911,13 +1919,24 @@ static void draw_display(void * user, const tSynthLibFrontPart * p) {
     } else if (gPanel->displayTwoLines) {
         draw_two_lines(user, r);
         return;
-    } else if (synthlib_front_panel_menu_open()) {
+    } else if (open_menu() != NULL) {
         const tSynthLibFrontItem * first = item_at(0);
         const char *               title = ((first != NULL) && (first->title != NULL)) ? first->title : open_menu()->title;
         double                     small = h * 0.17;
+        double                     lift  = (gPanel->softKey != NULL) ? h * 0.13 : 0.0;   // room for the soft key's line
 
+        if ((gMenu == MENU_NONE) && (gPanel->rest != NULL)) {   // at home: the sound, and what the pads do
+            gPanel->rest(user, upper, lower, sizeof(upper));
+            draw_lines(upper, x, r.coord.y + (h * 0.05), w * 0.68, h * 0.21, 0.0, ink);
+            draw_lines(lower, x + w, r.coord.y + (h * 0.07), w * 0.3, small, 1.0, ink);
+        } else {
+            draw_lines(title, x, r.coord.y + (h * 0.07), w * 0.7, small, 0.0, ink);
+        }
+
+        if ((gPanel->softKey != NULL) && gPanel->softKey(user, upper, sizeof(upper))) {
+            draw_lines(upper, x, r.coord.y + (h * 0.8), w * 0.4, h * 0.16, 0.0, ink);
+        }
         snprintf(upper, sizeof(upper), "%u/%u", (unsigned)(page_now() + 1), (unsigned)page_count());
-        draw_lines(title, x, r.coord.y + (h * 0.07), w * 0.7, small, 0.0, ink);
 
         if (page_count() > 1) {
             draw_lines(upper, x + w, r.coord.y + (h * 0.07), 0.0, small, 1.0, ink);
@@ -1926,23 +1945,36 @@ static void draw_display(void * user, const tSynthLibFrontPart * p) {
         for (uint32_t k = 0; k < values_a_page(); k++) {
             const tSynthLibFrontItem * item = item_at(k);
 
-            if ((item == NULL) || (item->paramId == SYNTHLIB_FRONT_NONE) || !gSource->has(item->paramId)) {
+            if ((item == NULL) || !shows(item->paramId)) {
                 continue;
+            }
+            tSynthLibFrontOwn          own;
+
+            if (is_own_item(item->paramId)) {
+                memset(&own, 0, sizeof(own));
+                gPanel->own(user, item->paramId, gSource->values(), &own);
             }
 
             if (item->label != NULL) {
                 snprintf(upper, sizeof(upper), "%s", item->label);
+            } else if (is_own_item(item->paramId)) {
+                snprintf(upper, sizeof(upper), "%s", own.name);
             } else {
                 gSource->name(item->paramId, false, upper, sizeof(upper));
             }
-            (void)gSource->text(item->paramId, lower, sizeof(lower));
+
+            if (is_own_item(item->paramId)) {
+                snprintf(lower, sizeof(lower), "%s", own.text);
+            } else {
+                (void)gSource->text(item->paramId, lower, sizeof(lower));
+            }
 
             if (gPanel->displayColumns) {
                 double cw = w / gPanel->displayValues;
                 double cx = x + (cw * (k + 0.5));
 
-                draw_lines(upper, cx, r.coord.y + (h * 0.38), cw - 4.0, h * 0.18, 0.5, ink);
-                draw_lines(lower, cx, r.coord.y + (h * 0.64), cw - 4.0, h * 0.24, 0.5, ink);
+                draw_lines(upper, cx, r.coord.y + (h * 0.38) - (lift * 0.7), cw - 4.0, h * 0.18, 0.5, ink);
+                draw_lines(lower, cx, r.coord.y + (h * 0.64) - lift, cw - 4.0, h * 0.24, 0.5, ink);
             } else {
                 double y = r.coord.y + (h * (0.36 + (0.31 * k)));
 
@@ -2292,7 +2324,7 @@ bool synthlib_front_panel_under(const tSynthLibFrontPanel * panel, const tSynthL
 
             if (within_rectangle(at, out->area)) {
                 out->works   = (id == SYNTHLIB_FRONT_OWN) || ((id != SYNTHLIB_FRONT_NONE) && source->has(id)) || (p->kind == eSynthLibFrontEncoder);
-                out->paramId = ((id != SYNTHLIB_FRONT_OWN) && (id != SYNTHLIB_FRONT_NONE) && source->has(id)) ? id : SYNTHLIB_FRONT_NONE;
+                out->paramId = ((id != SYNTHLIB_FRONT_OWN) && !is_own_item(id) && (id != SYNTHLIB_FRONT_NONE) && source->has(id)) ? id : SYNTHLIB_FRONT_NONE;
                 return true;
             }
         } else if (over_button(p, at)) {
@@ -2379,7 +2411,7 @@ bool synthlib_front_panel_press(const tSynthLibFrontPanel * panel, const tSynthL
                 gTouched = SYNTHLIB_FRONT_NONE;
                 gMissing = NULL;
             }
-            bool               slides = p->kind == eSynthLibFrontSlider, own = id == SYNTHLIB_FRONT_OWN;
+            bool               slides = p->kind == eSynthLibFrontSlider, own = (id == SYNTHLIB_FRONT_OWN) || is_own_item(id);
             double             way  = (p->b == 2) ? -1.0 : 1.0;
 
             if (slides && (state.steps <= SWITCH_PLACES)) {
@@ -2397,7 +2429,7 @@ bool synthlib_front_panel_press(const tSynthLibFrontPanel * panel, const tSynthL
                 .places  = slides && (state.steps <= SWITCH_PLACES),
                 .slideX  = (slides && slides_across(p)) ? (way * slider_travel(p)) : 0.0,                              .slideY = (slides && !slides_across(p)) ? (way * slider_travel(p)) : 0.0,
 
-                .turn    = (id == SYNTHLIB_FRONT_OWN) ? panel->turn : NULL,                                            .id     = p->id,                                                          .at    = state.at,                                                             .reset= state.reset, .steps = state.steps
+                .turn    = own ? panel->turn : NULL,                                                                   .id     = is_own_item(id) ? id : p->id,                                   .at    = state.at,                                                             .reset= state.reset, .steps = state.steps
             };
 
             return gSource->grab(user, &what);
@@ -2442,6 +2474,20 @@ void synthlib_front_panel_edit(void * user, uint32_t id, double normalized) {
 void synthlib_front_panel_step(void * user, int32_t direction) {
     uint32_t id   = synthlib_front_panel_current();
 
+    if (is_own_item(id)) {
+        tSynthLibFrontOwn state;
+
+        memset(&state, 0, sizeof(state));
+        gPanel->own(user, id, gSource->values(), &state);
+
+        if (state.steps > 0) {
+            gPanel->turn(user, id, fmin(1.0, fmax(0.0, state.at + ((double)direction / state.steps))));
+        }
+        gTouched = SYNTHLIB_FRONT_NONE;
+        gMissing = NULL;
+        return;
+    }
+
     if ((id == SYNTHLIB_FRONT_NONE) || !gSource->has(id)) {
         return;
     }
@@ -2469,7 +2515,7 @@ void synthlib_front_panel_move(int32_t direction) {
     for (int32_t k = 1; k <= places; k++) {
         uint32_t id = synthlib_front_panel_shown((uint32_t)((((at + (direction * k)) % places) + places) % places));
 
-        if ((id != SYNTHLIB_FRONT_NONE) && gSource->has(id)) {
+        if (shows(id)) {
             gCurrent = id;
             gTouched = SYNTHLIB_FRONT_NONE;
             return;

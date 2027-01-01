@@ -32,6 +32,7 @@ extern "C" {
 
 #define SYNTHLIB_FRONT_NONE       (0xFFFFFFFFu)  // a knob that turns nothing as the panel stands
 #define SYNTHLIB_FRONT_OWN        (0xFFFFFFFEu)  // notes §8: a knob the product keeps itself, through its own and turn hooks
+#define SYNTHLIB_FRONT_OWN_ITEM(n)    (0xFFFF0000u + (n))  // notes §20: on the display, one the product keeps itself: this, as its id, to own and turn
 #define SYNTHLIB_FRONT_REPEATS    (0x7FFF)       // b of a Product button that steps on while it is held
 #define SYNTHLIB_FRONT_GROUPS     (12)
 
@@ -235,6 +236,11 @@ typedef struct {
     // notes §19: what those do that have no parameter, and no legend of their own for the help table to go by
     const tSynthLibFrontTip * tips;
     uint32_t                  tipCount;
+    // notes §20: what the display shows with nothing else open, one more than the menu; 0 for rest's two lines. rest titles it
+    uint32_t                  homeMenu;
+    bool (*softKey)(void * user, char * out, size_t len);                 // what the key under the display does now, shown at its foot; false for nothing
+    double (*glow)(void * user, uint32_t id, const double * values);      // a pad's light, 0..1, in glowColour
+    uint32_t                  glowColour;
 } tSynthLibFrontPanel;
 
 // notes §6: who holds the parameters - the tabbed panel of a plug-in, or an editor

@@ -128,3 +128,14 @@ the same run, so a picture costs a few hundred at most.
 A part whose legend is missing, or shared with another, and a wheel or a pad, has its words from the panel's `tips`, by kind
 and id, asked first; the others' are in the
 product's help table under PANEL.
+
+## 20. A display with a home page, a soft key and lit pads (2027-01-01)
+
+`homeMenu` is the page the display rests on, for an instrument whose knobs under the display work with nothing opened; `rest` then
+gives its title line (the first at the left, the second at the right) and the cursor keys work on it. `menu_open()` is still false there.
+
+An item of `SYNTHLIB_FRONT_OWN_ITEM(n)` is on a page but is no parameter: the `own` and `turn` hooks keep it, called with that value
+as its id. The numbers stand just under `SYNTHLIB_FRONT_OWN`, far above any parameter's.
+
+`softKey` names what the key under the display does now, at the display's foot; the key itself is a Product button. The values move up to
+make room. `glow` lights a pad from behind in `glowColour`, over its fill.
