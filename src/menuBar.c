@@ -223,7 +223,12 @@ bool handle_menu_bar_click(const tMenuBarItem * items, tRectangle bar, tCoord co
     }
 
     if (index < 0) {
-        return true; // Click landed in the bar's background, not on a label
+        if (gContextMenu.active) {
+            close_context_menu();
+            sOpenIndex = -1;
+            synthlib_request_redraw();
+        }
+        return true; // The bar's background consumes the click.
     }
 
     if ((index == sOpenIndex) && gContextMenu.active) {

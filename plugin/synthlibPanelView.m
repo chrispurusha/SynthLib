@@ -26,6 +26,7 @@
 #include "renderBackend.h"
 #include "inputState.h"
 #include "synthlibPanelView.h"
+#include "synthlibPopups.h"
 #include "synthlibRuntimeClass.h"
 
 
@@ -47,6 +48,7 @@ typedef struct {
 
 static Class gPanelViewClass = Nil;
 static char  gTimerKey       = 0;
+static char  gTitleMonitorKey = 0;
 
 static tPanelState * panel_state(NSView * self) {
     return (tPanelState *)synthlib_runtime_class_state(gPanelViewClass, self);
@@ -154,6 +156,33 @@ static void panel_update_timer(NSView * self) {
     }
 }
 
+// The host owns the title bar, so its clicks do not reach the panel's mouseDown:.
+static void panel_remove_title_monitor(NSView * self) {
+    id monitor = objc_getAssociatedObject(self, &gTitleMonitorKey);
+    if (monitor != nil) {
+        [NSEvent removeMonitor:monitor];
+        objc_setAssociatedObject(self, &gTitleMonitorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+}
+
+static void panel_watch_title(NSView * self) {
+    panel_remove_title_monitor(self);
+    if ([self window] == nil) {
+        return;
+    }
+    __weak NSView * weakView = self;
+    id monitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskLeftMouseDown handler:^NSEvent * (NSEvent * event) {
+        NSView * view = weakView;
+        if ((view != nil) && ([event window] == [view window])
+            && ([event locationInWindow].y > NSMaxY([[view window] contentLayoutRect]))) {
+            synthlib_popups_focus_lost();
+            panel_redraw(view);
+        }
+        return event;
+    }];
+    objc_setAssociatedObject(self, &gTitleMonitorKey, monitor, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
 // PER WINDOW, not once: the notification is observed against a specific window and a plug-in view is
 // moved between them - re-parented as a host opens the editor in a floating window, docks it in a
 // rack, or closes it. Registering against nil instead would catch every window in the host.
@@ -170,6 +199,7 @@ static void panel_viewDidMoveToWindow(NSView * self, SEL _cmd) {
          name:NSWindowDidChangeOcclusionStateNotification
          object:[self window]];
     }
+    panel_watch_title(self);
     panel_update_timer(self);
 }
 
@@ -581,6 +611,7 @@ static void panel_removeFromSuperview(NSView * self, SEL _cmd) {
         panel_state(self)->captured = NO;
         cursor_release();
     }
+    panel_remove_title_monitor(self);
     [[NSNotificationCenter defaultCenter] removeObserver:self];
     [panel_timer(self) invalidate];        // the timer retains self; leaving it running leaks the view
     panel_set_timer(self, nil);

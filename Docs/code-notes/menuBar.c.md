@@ -27,3 +27,8 @@ title could stay lit until something else redrew.
 ## 4. Colours
 
 `menu_bar_set_colours(bar, lit, ink)` changes the row, a lit title and the titles' text, for a product with colour themes. Without it they are as they always were. The menus that open are not changed.
+
+## 5. Clicking the background (2027-01-01)
+
+A click in the unused part of the bar closes the open context menu and clears the lit title.
+The click is consumed so it cannot reach a control behind the bar.

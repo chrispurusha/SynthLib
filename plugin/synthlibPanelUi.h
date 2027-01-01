@@ -134,6 +134,7 @@ typedef struct {
     bool (*releaseControl)(void * user, const tSynthLibControl * control, double x, double w, tRectangle dial, tCoord at);
     void (*chose)(void * user, uint32_t paramId, int32_t step);                                                   // notes §22: after a list's pick has been sent
     bool (*edit)(void * user, uint32_t hostId, double normalized);                                                // notes §28: true for a control the product keeps itself, which no host hears of
+    const char * (*tooltip)(uint32_t paramId); // optional hover help; NULL uses the control label and value
 } tSynthLibPanelUiHooks;
 
 typedef struct {

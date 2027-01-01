@@ -122,3 +122,9 @@ press from being offered twice. See synthlibPanelView.h notes §2.
 `rightMouseDown:` and a `mouseDown:` with Control held both go to `panel_context()`, which syncs the panel's state
 first (§10) and redraws after. Nothing else happens on that press: no `press`, no drag, no keyboard claim. A
 right-click the panel does not take goes to NSView's own `rightMouseDown:`, so a host's menu still opens there.
+
+## 16. Clicking the window title bar (2027-01-01)
+
+The panel watches left presses in its own window's title bar with a local event monitor. It dismisses
+the context menu and redraws the panel, then lets the host handle the title-bar event normally.
+The monitor is removed when the view moves to another window or leaves its superview.

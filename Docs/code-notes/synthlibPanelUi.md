@@ -228,3 +228,13 @@ A page may hold controls that are not the plug-in's parameters, such as an edito
 the plug-in's state. They have ids of their own past the parameters (and `paramCount`, so the sync leaves them alone), the
 product sets them with `synthlib_panel_ui_set_value()`, and its `edit` hook takes every change to them. Undo sees them through
 the plug-in's state, as it does anything else that is not a parameter.
+
+## 29. Control tooltips (2027-01-01)
+
+Section controls show help after 0.65 seconds of hovering. The default includes the section,
+control label, current value and interaction. Common dial labels also have a short explanation.
+The optional `tooltip` hook supplies product-specific text in place of the default.
+Long text wraps within the panel. Dragging, leaving the control or opening a menu hides it.
+
+Controls > Tooltips saves the choice in the product's preferences. Custom drawings and front
+panels that do not use section controls need their own hover targets.
