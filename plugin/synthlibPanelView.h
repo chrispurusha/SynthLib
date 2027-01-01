@@ -110,6 +110,9 @@ static inline double synthlib_panel_canvas_width(const tSynthLibPanel * panel, v
 // panel description is NOT copied: pass something with static storage. `user` goes back to every call.
 void * synthlib_panel_view_create(const tSynthLibPanel * panel, void * user, double width, double height);
 
+// notes §17: the `user` of the view the pointer is over, or NULL. Main thread
+void * synthlib_panel_view_pointed_at(void);
+
 #ifdef __cplusplus
 }
 #endif

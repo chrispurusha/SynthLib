@@ -69,7 +69,6 @@ bool simple_window_set_up(void ( *mouseCoord )(tCoord * coord)) {
         .backgroundGrey = (tRgb)RGB_BACKGROUND_GREY,
     });
     synthlib_host_init((tSynthLibHost){.mouseCoord = mouseCoord, .pointerCaptured = NULL});
-    set_dial_style(eDialStyleShaded);
     return preload_glyph_textures(FONT_PATH, FONT_PRELOAD_SIZE);
 }
 

@@ -121,3 +121,10 @@ in `litColour` through its rim and its legend.
 `dots` gives the whole display as 128 by 64 dots, 1 for a dark one, and draws everything on it: pages, pictures, and what
 a control just turned stands at. The panel only turns them into rectangles, a run at a time and over as many rows as have
 the same run, so a picture costs a few hundred at most.
+
+## 19. What is under the pointer (2027-01-01)
+
+`synthlib_front_panel_under()`: the knob or button there and the parameter it turns now, for its tooltip. The same tests as a press.
+A part whose legend is missing, or shared with another, and a wheel or a pad, has its words from the panel's `tips`, by kind
+and id, asked first; the others' are in the
+product's help table under PANEL.

@@ -31,20 +31,27 @@ extern "C" {
 #include "synthlibTypes.h"
 
 // Geometry of the shaded knob, as fractions of the dial's radius (notes §2)
-#define KNOB_SHADE_CAP_RADIUS     (0.645)
-#define KNOB_SHADE_SKIRT_INNER    (0.725)
-#define KNOB_SHADE_SKIRT_OUTER    (0.90)
-#define KNOB_SHADE_MIN_PIXELS     (14)     // below this a dial is drawn Classic
+#define KNOB_SHADE_EDGE          (0.90)    // the knob's outer edge, with a skirt or without
+#define KNOB_SHADE_MIN_PIXELS    (4)       // below this there is no picture
+
+typedef struct {
+    double cap;            // the coloured cap
+    double rim;            // the metal rim round it; KNOB_SHADE_EDGE without a skirt
+    double pointerFrom;    // the pointer's inner end
+    double ringInner;      // the morph range's ring
+    double ringOuter;
+} tKnobShape;
 
 // One knob at one pixel size: three cells of one atlas texture, texture coordinates 0-1 (notes §1)
 typedef struct {
     uint32_t   texture;
-    tRectangle body;     // shadow, skirt and cap rim - drawn white
+    tRectangle body;     // shadow, any skirt, and the rim - drawn white
     tRectangle cap;      // cap shading, grey - drawn in the dial's colour
     tRectangle shine;    // highlights - drawn white, over the tinted cap
 } tKnobCells;
 
-bool knob_shade_cells(int diameterPixels, tKnobCells * cells);
+const tKnobShape * knob_shape(bool skirt);
+bool knob_shade_cells(int diameterPixels, bool skirt, tKnobCells * cells);
 
 #ifdef __cplusplus
 }

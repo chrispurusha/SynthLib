@@ -22,27 +22,28 @@
 #include <time.h>
 
 #include "meterView.h"
+#include "tooltip.h"
 #include "utilsGraphics.h"
 
-#define FLOOR_DB          (-48.0)
-#define FALL_DB_S         (24.0)
-#define HOLD_S            (1.2)
-#define AMBER_DB          (-12.0)
-#define RED_DB            (-3.0)
-#define SEGMENT           (2.5)   // points per LED, gap included
-#define SCOPE_SAMPLES     (4096)
-#define CORR_WINDOW       (1024)
-#define LAG_SPREAD        (0.08)  // notes §3: how far from a multiple of the note's period the cycle is looked for
-#define CORR_GOOD         (0.8)
-#define QUIET             (1e-4f)
-#define SCOPE_FALL_DB     (2.0)   // notes §3: per second, how fast the oscilloscope's scale follows a quieter sound
-#define FREE_WINDOW       (512)    // notes §3: the search with no note to go by
-#define FREE_MIN_LAG      (16)
-#define FREE_MAX_LAG      (3000)
-#define FREE_STEP         (2)
-#define NO_CYCLE_LENGTH   (1024.0) // notes §3: what is shown when no cycle repeats - a free-running window
-#define LEVELS_METER_W    (6.0)
-#define LEVELS_GAP        (2.0)
+#define FLOOR_DB           (-48.0)
+#define FALL_DB_S          (24.0)
+#define HOLD_S             (1.2)
+#define AMBER_DB           (-12.0)
+#define RED_DB             (-3.0)
+#define SEGMENT            (2.5)  // points per LED, gap included
+#define SCOPE_SAMPLES      (4096)
+#define CORR_WINDOW        (1024)
+#define LAG_SPREAD         (0.08) // notes §3: how far from a multiple of the note's period the cycle is looked for
+#define CORR_GOOD          (0.8)
+#define QUIET              (1e-4f)
+#define SCOPE_FALL_DB      (2.0)  // notes §3: per second, how fast the oscilloscope's scale follows a quieter sound
+#define FREE_WINDOW        (512)  // notes §3: the search with no note to go by
+#define FREE_MIN_LAG       (16)
+#define FREE_MAX_LAG       (3000)
+#define FREE_STEP          (2)
+#define NO_CYCLE_LENGTH    (1024.0) // notes §3: what is shown when no cycle repeats - a free-running window
+#define LEVELS_METER_W     (6.0)
+#define LEVELS_GAP         (2.0)
 
 void synthlib_meter_update(tSynthLibMeter * m, float peak, double now) {
     double db = (peak > 0.0f) ? fmax(FLOOR_DB, 20.0 * log10(peak)) : FLOOR_DB;
@@ -81,6 +82,7 @@ static tRgb segment_colour(double db) {
 
 // notes §2
 void synthlib_meter_draw(tRectangle r, const tSynthLibMeter * m) {
+    tooltip_at(r, "How loud it is now, in dB below full level. The line stays a moment at the loudest peak.");
     tRectangle inner = {{r.coord.x + 1.5, r.coord.y + 1.5}, {r.size.w - 3.0, r.size.h - 3.0}};
     int        count = (int)floor(inner.size.h / SEGMENT);
 
@@ -206,6 +208,8 @@ static float scope_level(tSynthLibTap * tap, float peak) {
 
 void synthlib_scope_draw(tRectangle r, const tSynthLibTap * tap, tRgb colour) {
     static float x[SCOPE_SAMPLES];
+
+    tooltip_at(r, "The shape of the sound as it plays, one cycle held still.");
     uint32_t     n      = synthlib_tap_read(tap, x, SCOPE_SAMPLES);
     double       period = atomic_load(&((tSynthLibTap *)tap)->period);
     double       mid    = r.coord.y + (r.size.h / 2.0);

@@ -463,6 +463,7 @@ void mseq_begin(tMseq * s, const tMseqPattern * p, const tMseqKnobs * k, const t
 
     if (!s->freeRun) {
         s->running = false;
+        gate_off(s, 0);   // notes §2: a note held for a tie or a slide has no end of its own
     }
 }
 
@@ -602,17 +603,25 @@ void mseqp_begin(tMseqPlug * p, const tMseqKnobs * k, const tSynthLibTransport *
 }
 
 bool mseqp_key(tMseqPlug * p, uint8_t note, bool on, uint32_t sample, int keysMode, bool controlKeys, int root) {   // notes §6
-    if (controlKeys && (note < 12)) {
-        if (on) {
-            mseq_run_to(&p->seq, &p->live, sample);
+    note &= 127;
 
-            if (note < MSEQ_VARIATIONS) {
-                mseq_force(&p->seq, note);
-            } else if (note == 9) {
-                mseq_start(&p->seq, &p->live, sample);
-            } else if (note == 11) {
-                mseq_stop(&p->seq, sample);
-            }
+    if (!on) {   // a key goes back to whoever had it, though Keys has changed since
+        bool taken = p->taken[note];
+
+        p->taken[note] = false;
+        return taken;
+    }
+    p->taken[note] = (controlKeys && (note < 12)) || (keysMode == eMseqKeysTranspose);
+
+    if (controlKeys && (note < 12)) {
+        mseq_run_to(&p->seq, &p->live, sample);
+
+        if (note < MSEQ_VARIATIONS) {
+            mseq_force(&p->seq, note);
+        } else if (note == 9) {
+            mseq_start(&p->seq, &p->live, sample);
+        } else if (note == 11) {
+            mseq_stop(&p->seq, sample);
         }
         return true;
     }
@@ -621,13 +630,10 @@ bool mseqp_key(tMseqPlug * p, uint8_t note, bool on, uint32_t sample, int keysMo
         p->lastKey = -1;
         return false;
     }
-
-    if (on) {   // latched: the last key pressed holds until the next
-        mseq_run_to(&p->seq, &p->live, sample);
-        p->seq.knobs.transpose += (note - root) - p->keyTranspose;
-        p->keyTranspose         = note - root;
-        p->lastKey              = note;
-    }
+    mseq_run_to(&p->seq, &p->live, sample);   // latched: the last key pressed holds until the next
+    p->seq.knobs.transpose += (note - root) - p->keyTranspose;
+    p->keyTranspose         = note - root;
+    p->lastKey              = note;
     return true;
 }
 
@@ -644,6 +650,7 @@ void mseqp_reset(tMseqPlug * p) {
     p->seq.evCount  = 0;
     p->seq.hostWas  = false;
     p->keyTranspose = 0;
+    memset(p->taken, 0, sizeof(p->taken));
 }
 
 size_t mseqp_get_state(tMseqPlug * p, const char magic[4], void * out, size_t len) {

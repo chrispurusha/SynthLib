@@ -134,6 +134,7 @@ static void render_undo_buttons(tRectangle bar, tCoord mouseCoord) {
         set_rgb_colour(can ? (held ? (tRgb)RGB_BLACK : (tRgb)RGB_WHITE) : (tRgb){0.62, 0.62, 0.62});   // greyed, still legible
         render_undo_arrow(held ? (tRectangle){{cell.coord.x + 1.0, cell.coord.y + 1.0}, cell.size}
                                                                                                    : cell, redo);
+        button_tooltip(cell, redo ? "Redo" : "Undo");
     }
 }
 

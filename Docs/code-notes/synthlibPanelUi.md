@@ -39,7 +39,7 @@ product links its own copy of the library, so two products never share it.
 
 ## 6. Preferences and the Controls menu
 `synthlib_panel_ui_prefs_init()` opens the product's prefs and restores the dial mode (`dialMode`: Rotary, Vertical,
-Horizontal) and the look (`knobStyle`: Classic or Shaded), the keys every Alike already saved under, so nothing is
+Horizontal) and the look (`knobStyle`: Shaded or Shaded + Skirts, utilsGraphics.h notes §15), the keys every Alike already saved under, so nothing is
 lost moving to this. `synthlib_panel_ui_open_controls_menu()` is the Controls menu every panel had its own copy of; a
 product puts it in its menu bar beside its own menus.
 
@@ -229,12 +229,15 @@ the plug-in's state. They have ids of their own past the parameters (and `paramC
 product sets them with `synthlib_panel_ui_set_value()`, and its `edit` hook takes every change to them. Undo sees them through
 the plug-in's state, as it does anything else that is not a parameter.
 
-## 29. Control tooltips (2027-01-01)
+## 29. Tooltips (2027-01-01)
 
-Section controls show help after 0.65 seconds of hovering. The default includes the section,
-control label, current value and interaction. Common dial labels also have a short explanation.
-The optional `tooltip` hook supplies product-specific text in place of the default.
-Long text wraps within the panel. Dragging, leaving the control or opening a menu hides it.
+Drawn by src/tooltip.c (its notes), in the window the pointer is in only (synthlibPanelView.m notes §17). A drag and an open menu
+hide them.
 
-Controls > Tooltips saves the choice in the product's preferences. Custom drawings and front
-panels that do not use section controls need their own hover targets.
+What a control's says: its section, name and value, then what it does: the `tooltip` hook's words for that parameter, or the
+product's `help` table, or the shared words (controlHelp.c notes). With none of them, how to turn it. A front panel's control has
+the words of the tab control with the same parameter; its own buttons are looked up in `help` under PANEL by their legend, and one
+with no counterpart says so. `tooltipAt` is for what a product draws itself, with the area to keep clear of; or it may call
+`tooltip_at()` as it draws.
+
+Controls > Tooltips, or the `?` key (tooltip.c notes §5), turns them off, saved in the product's preferences.

@@ -21,6 +21,7 @@
 
 #include "synthlibDefs.h"
 #include "synthlibPanelUi.h"
+#include "tooltip.h"
 #include "utilsGraphics.h"
 
 #include "prefs.h"
@@ -344,6 +345,68 @@ static void draw_step(tRectangle c, uint8_t st, double fade, tRgb back, tRgb ora
     }
 }
 
+static void tips(const tDsPattern * p) {   // tooltip.c notes §1
+    static const char *const kRandom[3]        = {
+        "GEN\nWrites a new pattern for the drums whose lamp is lit, as the RANDOMIZE dials say.",
+        "MOD\nChanges the pattern a little: hits move, drop out, turn soft or loud, or gain a roll.",
+        "UNDO\nTakes back GEN and MOD, the last first."
+    };
+    static const char *const kRotate[3]        = {
+        "Rotate Back\nMoves the selected steps, or the whole variation, one step earlier. The first goes to the end.",
+        "Rotate On\nMoves the selected steps, or the whole variation, one step later. The last goes to the start.",
+        "SELECT\nSelects every step shown, or clears the selection. Shift-click steps to select a run of them."
+    };
+    static const char *const kEnter[eEnters]   = {
+        "NORMAL\nA click on a step then sets or clears a hit.",
+        "SOFT\nA click on a step then sets or clears a soft hit, at about two thirds of a normal one.",
+        "ACCENT\nA click on a step then makes it louder, or takes its accent away.",
+        "FLAM\nA click on a step then adds a quieter stroke just before it, or takes it away.",
+        "1/2\nA click on a step then splits it into two quick hits, or makes it one again.",
+        "1/3\nA click on a step then splits it into three quick hits, or makes it one again.",
+        "1/4\nA click on a step then splits it into four quick hits, or makes it one again.",
+        "LAST\nA click on a step then ends the drum's pattern there, so each drum can loop at its own length. On TOTAL ACCENT it sets them all."
+    };
+    static const char *const kItem[eTrackItems] = {
+        [eTrackMute]    = "Mute\nSilences this drum in the pattern.",
+        [eTrackSolo]    = "Solo\nPlays only this drum, and any others soloed.",
+        [eTrackScale]   = "Scale\nHow long this drum's steps are. PTN follows the pattern's own Scale.",
+        [eTrackShuffle] = "Shuffle\nThis drum's own swing. PTN follows the Shuffle dial. Click the left half for less, the right half for more."
+    };
+
+    tooltip_at(start_rect(), "START\nRuns the pattern on its own, at the host's tempo. With Sync on, the host starts and stops it.");
+    tooltip_at(drag_rect(), "DRAG MIDI\nDrag this onto a track of the host for the pattern as a MIDI clip, each drum on its own key.");
+    tooltip_at(target_rect(0), "ALL\nLets GEN and MOD write every drum.");
+    tooltip_at(target_rect(1), "NONE\nKeeps GEN and MOD off every drum, to choose a few by name.");
+
+    for (int k = 0; k < 4; k++) {
+        tooltip_at(view_rect(k), "VIEW\nHow many variations are shown at once.");
+    }
+
+    for (int k = 0; k < 3; k++) {
+        tooltip_at(random_rect(k), kRandom[k]);
+        tooltip_at(rotate_rect(k), kRotate[k]);
+    }
+
+    for (int e = 0; e < eEnters; e++) {
+        tooltip_at(enter_rect(e), kEnter[e]);
+    }
+
+    for (int v = 0; v < DSEQ_VARIATIONS; v++) {
+        tooltip_at(variation_rect(false, v), "EDIT\nShows this variation in the grid. Right-click to cut, copy, paste or clear it.");
+        tooltip_at(variation_rect(true, v), ((p->chain >> v) & 1) ? "PLAY\nThis variation is played in turn with the others that are lit. Click to leave it out."
+                                                                  : "PLAY\nAdds this variation to those played in turn.");
+    }
+
+    for (int row = 0; row <= gTracks; row++) {
+        tooltip_at(name_rect(row), (row == 0) ? "TOTAL ACCENT\nIts steps make every drum louder there. Click the name to let GEN and MOD write it, or keep them off."
+                                              : "Drum\nWhile its lamp is lit, GEN and MOD write this drum. Click to change that; Shift-click for it alone.");
+
+        for (int item = 0; (row > 0) && (item < eTrackItems); item++) {
+            tooltip_at(track_rect(row, item), kItem[item]);
+        }
+    }
+}
+
 void dsg_draw(const tDsGrid * grid, void * inst) {
     const tRgb orange = {0.92, 0.55, 0.25}, red = {0.85, 0.22, 0.16}, lit = {0.95, 0.85, 0.45};
     tDsPlug *  user = grid->plug(inst);
@@ -506,6 +569,7 @@ void dsg_draw(const tDsGrid * grid, void * inst) {
             }
         }
     }
+    tips(&p);
 }
 
 static uint8_t entered(uint8_t st, int enter) {   // a click on a step, in the mode ENTER names

@@ -38,6 +38,7 @@ extern "C" {
 
 typedef struct {
     int        diameter;
+    bool       skirt;
     tKnobCells cells;
 } tSizedKnob;
 
@@ -53,12 +54,19 @@ typedef struct {
 #define SKIRT_GLOSS               (0.15)
 #define SKIRT_SHININESS           (12.0)
 
-static uint32_t   gAtlas     = 0;
-static tSizedKnob gSizes[MAX_SIZES];
-static int        gSizeCount = 0;
-static int        gShelfX    = 0;
-static int        gShelfY    = 0;
-static int        gShelfH    = 0;
+static const tKnobShape kShapeSkirt = {0.645, 0.725, 0.16, 0.745, 0.88};
+static const tKnobShape kShapePlain = {0.82, KNOB_SHADE_EDGE, 0.30, 0.74, KNOB_SHADE_EDGE};    // notes §7
+
+static uint32_t         gAtlas      = 0;
+static tSizedKnob       gSizes[MAX_SIZES];
+static int              gSizeCount  = 0;
+static int              gShelfX     = 0;
+static int              gShelfY     = 0;
+static int              gShelfH     = 0;
+
+const tKnobShape * knob_shape(bool skirt) {
+    return skirt ? &kShapeSkirt : &kShapePlain;
+}
 
 static tVec3 vec_norm(tVec3 v) {
     double len = sqrt((v.x * v.x) + (v.y * v.y) + (v.z * v.z));
@@ -101,7 +109,7 @@ static void accum_over(tAccum * dst, double grey, double alpha) {    // "over", 
 }
 
 // notes §2: one sample of the three layers at (x, y), in units of the dial's radius
-static void shade_sample(double x, double y, int flutes, tAccum * body, tAccum * cap, tAccum * shine) {
+static void shade_sample(const tKnobShape * shape, double x, double y, int flutes, tAccum * body, tAccum * cap, tAccum * shine) {
     const tVec3 light   = vec_norm((tVec3){-0.45, -0.65, 0.62});
     const tVec3 half    = vec_norm((tVec3){light.x, light.y, light.z + 1.0});
     double      r       = sqrt((x * x) + (y * y));
@@ -116,20 +124,22 @@ static void shade_sample(double x, double y, int flutes, tAccum * body, tAccum *
 
     accum_over(&b, 0.0, shadowA);
 
-    if (r <= KNOB_SHADE_SKIRT_OUTER) {
+    if (r <= KNOB_SHADE_EDGE) {
         double slopeR     = 0.0;
         double slopeTheta = 0.0;
         double albedo     = 0.0;
         double gloss      = 0.0;
 
-        if (r < KNOB_SHADE_SKIRT_INNER) {    // the rim, rising to the cap; under the cap too
-            slopeR = (r < KNOB_SHADE_CAP_RADIUS) ? 0.0 : -0.9;
+        bool   rim        = r <= shape->rim;
+
+        if (rim) {                            // the rim, rising to the cap; under the cap too
+            slopeR = (r < shape->cap) ? 0.0 : -0.9;
             albedo = 0.62;
             gloss  = 0.5;
         } else {                              // the fluted skirt, falling away, rounded at its edge
             double phase = (double)flutes * theta;
 
-            slopeR     = -0.35 - (2.5 * smooth_step(KNOB_SHADE_SKIRT_OUTER - 0.04, KNOB_SHADE_SKIRT_OUTER, r));
+            slopeR     = -0.35 - (2.5 * smooth_step(KNOB_SHADE_EDGE - 0.04, KNOB_SHADE_EDGE, r));
 
             slopeTheta = -SKIRT_DEPTH * 2.0 * fmax(0.0, cos(phase)) * sin(phase);    // of depth x max(0, cos)^2
             albedo     = 0.11;
@@ -137,14 +147,14 @@ static void shade_sample(double x, double y, int flutes, tAccum * body, tAccum *
         }
         tVec3  n          = normal_from_slope(x, y, r, slopeR, slopeTheta);
         double diff       = fmax(0.0, vec_dot(n, light));
-        double spec       = gloss * pow(fmax(0.0, vec_dot(n, half)), (r < KNOB_SHADE_SKIRT_INNER) ? 24.0 : SKIRT_SHININESS);
+        double spec       = gloss * pow(fmax(0.0, vec_dot(n, half)), rim ? 24.0 : SKIRT_SHININESS);
         double grey       = (albedo * (0.35 + (0.85 * diff))) + spec;
 
         accum_over(&b, fmin(grey, 1.0), 1.0);
     }
 
-    if (r <= KNOB_SHADE_CAP_RADIUS) {    // a shallow dome, so the dial's colour shows across it
-        double rc    = KNOB_SHADE_CAP_RADIUS;
+    if (r <= shape->cap) {    // a shallow dome, so the dial's colour shows across it
+        double rc    = shape->cap;
         double slope = -2.0 * 0.15 * r / (rc * rc);
         tVec3  n     = normal_from_slope(x, y, r, slope, 0.0);
         double diff  = fmax(0.0, vec_dot(n, light));
@@ -175,7 +185,7 @@ static void store(uint8_t * px, tAccum sum, double samples) {
 }
 
 // Fills three (diameter + 2 * CELL_PAD)-square RGBA cells laid side by side in one buffer
-static void shade_knob(int diameter, uint8_t * rgba, int stride) {
+static void shade_knob(int diameter, bool skirt, uint8_t * rgba, int stride) {
     int    flutes  = diameter / SKIRT_PIXELS_PER_FLUTE;
 
     flutes = (flutes < SKIRT_MIN_FLUTES) ? SKIRT_MIN_FLUTES : ((flutes > SKIRT_MAX_FLUTES) ? SKIRT_MAX_FLUTES : flutes);
@@ -193,7 +203,7 @@ static void shade_knob(int diameter, uint8_t * rgba, int stride) {
                     double x = (((double)i + (((double)si + 0.5) / SUBSAMPLES)) / (double)diameter * 2.0) - 1.0;
                     double y = (((double)j + (((double)sj + 0.5) / SUBSAMPLES)) / (double)diameter * 2.0) - 1.0;
 
-                    shade_sample(x, y, flutes, &body, &cap, &shine);
+                    shade_sample(knob_shape(skirt), x, y, flutes, &body, &cap, &shine);
                 }
             }
 
@@ -241,7 +251,7 @@ static tRectangle cell_uv(int x, int y, int diameter) {
     };
 }
 
-bool knob_shade_cells(int diameterPixels, tKnobCells * cells) {
+bool knob_shade_cells(int diameterPixels, bool skirt, tKnobCells * cells) {
     int diameter = (diameterPixels > MAX_DIAMETER) ? MAX_DIAMETER : diameterPixels;
 
     if (diameter < KNOB_SHADE_MIN_PIXELS) {
@@ -249,7 +259,7 @@ bool knob_shade_cells(int diameterPixels, tKnobCells * cells) {
     }
 
     for (int i = 0; i < gSizeCount; i++) {
-        if (gSizes[i].diameter == diameter) {
+        if ((gSizes[i].diameter == diameter) && (gSizes[i].skirt == skirt)) {
             *cells = gSizes[i].cells;
             return true;
         }
@@ -286,13 +296,14 @@ bool knob_shade_cells(int diameterPixels, tKnobCells * cells) {
     if (rgba == NULL) {
         return false;
     }
-    shade_knob(diameter, rgba, width * 4);
+    shade_knob(diameter, skirt, rgba, width * 4);
     render_backend_texture_update(gAtlas, x, y, width, cell, rgba);
     free(rgba);
 
     tSizedKnob * entry = &gSizes[gSizeCount++];
 
     entry->diameter      = diameter;
+    entry->skirt         = skirt;
     entry->cells.texture = gAtlas;
     entry->cells.body    = cell_uv(x, y, diameter);
     entry->cells.cap     = cell_uv(x + cell, y, diameter);

@@ -175,17 +175,17 @@ the drag); while list_scrollbar_dragging() is true, feed every mouse-move to
 list_scrollbar_mouse_drag() and store its returned (already-clamped) scrollOffset back; call
 list_scrollbar_mouse_up() on mouse-up regardless.
 
-## 15. `tDialStyle` / `set_dial_style()`
-Classic is the flat dial every product has always drawn, and stays a permanent choice, not a stopgap (owner,
-2026-12-10). Shaded draws a lit knob from `knobShade.c`'s pictures, and buttons with a lightly shaded face to match
-(utilsGraphics.c notes §37) - one setting for both, so a panel never mixes the two looks. A morph range on a Shaded dial is a ring in the
-skirt, not the Classic slice, which would cover the knob's face (utilsGraphics.c notes §36). Shaded falls back to
-Classic only for a dial too small to shade. One setting per process: each plug-in links its own copy of SynthLib, so each has its own. SynthLib starts Classic,
-so a product with no choice of its own (SynthPatchLibEdit) is unchanged; G2Alike and the Alikes set Shaded when
-nothing is saved (owner, 2026-12-10).
+## 15. `tDialLook` / `set_dial_look()`
+Dials are lit knobs from `knobShade.c`'s pictures, with a ribbed skirt round the cap or without (without is the default: owner,
+2027-01-01; knobShade.c notes §7). Buttons, panels, sliders and lamps are shaded to match and have no choice. One setting per
+process: each plug-in links its own copy of SynthLib.
+
+Products save it as `knobStyle`: 1 Shaded, 2 Shaded + Skirts. 1 was the skirted dial until 2027-01-01, so whoever had it saved
+gets the new one. 0 was the flat Classic look every product first drew, removed that day (owner), and reads as Shaded, as does
+anything unknown. `dial_look_label()` is the menu item for each, so every product's Controls menu says the same.
 
 ## 16. `draw_button_next_pressed()`
-Marks the next button drawn as held down, which Shaded Look draws pressed in (utilsGraphics.c notes §38).
+Marks the next button drawn as held down, pressed in (utilsGraphics.c notes §38).
 `synthlib_button_held_colour()` calls it, so a caller using that needs nothing more.
 
 ## 17. `render_clip_begin()` / `render_clip_end()`

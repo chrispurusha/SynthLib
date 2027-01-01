@@ -19,6 +19,6 @@ point) and the one under the pointer should win.
 
 ## 3. `screen`
 
-Set, the graph sits on `render_screen_shaded()` in the Shaded look instead of inside four frame lines; `frame` still
+Set, the graph sits on `render_screen_shaded()` instead of inside four frame lines; `frame` still
 colours the axis. Opt-in, and false when a designated initialiser leaves it out, so a caller that draws its own
-background is unchanged. In the Classic look it does nothing.
+background is unchanged.

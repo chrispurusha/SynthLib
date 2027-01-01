@@ -391,3 +391,13 @@ layout has to draw sensibly in the old window too.
 
 The width a project or the prefs keep is the first layout's only; the plug-in remembers the other's from `viewResized()` and
 gives it back as `defaultWidth`. First user: Z1Alike's Whole Panel.
+
+## 32. `synthlib_transport_stopped()` (2027-01-01)
+
+True in the one block where the host goes from playing to stopped. The bool is the plug-in's, one per instance, and starts
+false; call it once a block, before anything that could return early, so no stop is missed while the plug-in sleeps.
+
+For a sequencer or an arpeggiator: on a stop it ends what it is sounding and forgets the keys it holds, latched ones too. A
+host may send the note-offs of its own clips in that block, later, or for a note it no longer knows, never, so waiting for
+them leaves an arpeggio running or a note on. Keys played while the host is stopped are not touched: they come after the edge.
+The wrappers do nothing by themselves, because a plug-in without either should go on sounding what a finger holds.

@@ -56,4 +56,18 @@ void dsg_set_last_step(tDsPlug * plug, int step);                               
 uint8_t dsg_chain(tDsPlug * plug);
 void dsg_set_chain(tDsPlug * plug, uint8_t chain);
 
+// For the product's tooltip table: the tab's own controls
+/* *INDENT-OFF* */
+#define DSG_HELP \
+    {"SEQUENCER", "Sync", "On starts and stops the pattern with the host. Off leaves it to START, in the host's tempo."}, \
+    {"SEQUENCER", "Shuffle", "Delays every other step. 50% is straight, 67% a triplet swing, 75% the hardest shuffle."}, \
+    {"SEQUENCER", "Flam", "How far apart the two strokes of a flam are: close together it is one thick hit, further apart two."}, \
+    {"SEQUENCER", "Accent", "How much louder the accented steps are. At zero they are no louder than the others."}, \
+    {"RANDOMIZE", "Density", "How many hits a random pattern has in each bar."}, \
+    {"RANDOMIZE", "Variation", "How far a random pattern strays from each drum's usual places. At zero it keeps to them, at the top hits can fall anywhere."}, \
+    {"RANDOMIZE", "Accents", "How many of the steps in a random pattern are accented."}, \
+    {"RANDOMIZE", "Soft", "How many of the hits in a random pattern are soft ones, mostly off the beat."}, \
+    {"RANDOMIZE", "Rolls", "How often a hit in a random pattern becomes a quick roll on the hats and cymbals, or a flam on the other drums."}
+/* *INDENT-ON* */
+
 #endif // DRUM_SEQ_GRID_H

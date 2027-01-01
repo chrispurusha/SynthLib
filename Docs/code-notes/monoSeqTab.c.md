@@ -61,3 +61,8 @@ Two Custom controls in the plug-in's tables are drawn here:
 
 - next to the Transpose dial, -1, +1, -OCT and +OCT, which move the Transpose parameter;
 - SCALE's Preset: a button opening the scale list (monoRand.c.md §5); the chosen scale lights its twelve keys from Root.
+
+## 8. Tooltips (2027-01-01)
+
+Said by the tab itself at the end of its drawing (tooltip.c notes). The words for its dials and switches are `MSEQT_HELP` in
+monoSeqTab.h, a row in the product's own table, so they stay beside what they describe. drumSeqGrid does the same with `DSG_HELP`.

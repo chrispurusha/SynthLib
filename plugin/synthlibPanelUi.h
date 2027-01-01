@@ -31,6 +31,7 @@
 #include "menuBar.h"
 #include "contextMenu.h"
 #include "envelopeView.h"
+#include "controlHelp.h"
 #include "synthlibFrontPanel.h"
 
 #ifdef __cplusplus
@@ -134,7 +135,8 @@ typedef struct {
     bool (*releaseControl)(void * user, const tSynthLibControl * control, double x, double w, tRectangle dial, tCoord at);
     void (*chose)(void * user, uint32_t paramId, int32_t step);                                                   // notes §22: after a list's pick has been sent
     bool (*edit)(void * user, uint32_t hostId, double normalized);                                                // notes §28: true for a control the product keeps itself, which no host hears of
-    const char * (*tooltip)(uint32_t paramId); // optional hover help; NULL uses the control label and value
+    const char * (*tooltip)(uint32_t paramId);                                                                    // notes §29: a control's help; NULL the shared text
+    const char * (*tooltipAt)(void * user, tCoord at, tRectangle * area);                                         // notes §29: help on what the product draws itself, and where that is
 } tSynthLibPanelUiHooks;
 
 typedef struct {
@@ -160,14 +162,17 @@ typedef struct {
     const tSynthLibFrontPanel * front;           // notes §24: the instrument's own front panel, drawn on frontPage
     uint32_t                    frontPage;
     bool                        frontAlone;      // notes §27: the front panel only, whatever the page, with no tabs
+    const tSynthLibHelp *       help;            // notes §29: what its controls do, where the shared words do not say it; PANEL for a front panel's own
+    uint32_t                    helpCount;
     tSynthLibPanelUiHooks       hooks;
 } tSynthLibPanelUi;
 
 // Once per process, before the first view: the product's prefs file, and the dial mode and look saved in it
 void synthlib_panel_ui_prefs_init(const char * product);
+tCoord synthlib_panel_ui_pointed(void);   // on the canvas
 tDialMode synthlib_panel_ui_dial_mode(void);
 void synthlib_panel_ui_set_dial_mode(tDialMode mode);     // and saves it
-void synthlib_panel_ui_set_knob_style(tDialStyle style);  // Classic or Shaded, applied and saved
+void synthlib_panel_ui_set_look(tDialLook look);          // applied and saved
 void synthlib_panel_ui_open_controls_menu(tCoord anchor); // notes §6: the Controls menu every panel shares
 // the same with a product's own items after the shared ones (at most 8; each item's own action and label)
 void synthlib_panel_ui_open_controls_menu_with(tCoord anchor, const tMenuItem * extra, uint32_t extraCount);

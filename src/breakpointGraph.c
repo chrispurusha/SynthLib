@@ -42,14 +42,12 @@ void graph_draw(tArea area, tRectangle rect, const tGraphPoint * points, uint32_
     tCoord bottomLeft  = {rect.coord.x, rect.coord.y + rect.size.h};
     tCoord bottomRight = {rect.coord.x + rect.size.w, rect.coord.y + rect.size.h};
 
-    bool   screen      = style->screen && (dial_style() == eDialStyleShaded);
-
-    if (screen) {
+    if (style->screen) {
         render_screen_shaded(area, rect);
     }
     set_rgb_colour(style->frame);
 
-    if (!screen) {
+    if (!style->screen) {
         render_line(area, topLeft, topRight, 1.0);
         render_line(area, topRight, bottomRight, 1.0);
         render_line(area, bottomRight, bottomLeft, 1.0);

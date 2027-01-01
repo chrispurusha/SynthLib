@@ -11,6 +11,7 @@
 #   editorSizeTest     synthlibEditorSize.h: an editor size a host hands back stays as it was, at every shape and scale
 #   stretchTest        audio/synthlibStretch.c and synthlibFft.c: pitch, level, length, attacks - address sanitizer
 #   captureBridgeTest  audio/captureBridge.c over a made-up device: sound, clocks, sharing, a failed open - address sanitizer
+#   helpTest           src/controlHelp.c: a control's words, by its name and section - address sanitizer
 #   typedTest          src/typedValue.c: what is typed over a dial - address sanitizer
 #   logTest            synthlibLog.c: the file gate on and off without a reload, and concurrent lines
 #                      arriving whole - built with ThreadSanitizer
@@ -65,6 +66,10 @@ clang -std=gnu11 -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -g -I"$P
 clang -std=gnu11 -Wall -Wextra -Werror -fsanitize=address,undefined -g -I"$HERE/../../src" -I"$HERE/../../ThirdParty/glfw/include" -o "$WORK/typedTest" \
     "$HERE/typedTest.c" "$HERE/../../src/typedValue.c" -lm
 "$WORK/typedTest"
+
+clang -std=gnu11 -Wall -Wextra -Werror -fsanitize=address,undefined -g -I"$HERE/../../src" -o "$WORK/helpTest" \
+    "$HERE/helpTest.c" "$HERE/../../src/controlHelp.c"
+"$WORK/helpTest"
 
 if [[ ! -d "$SDK/pluginterfaces" ]]; then
     print -u2 "VST3 SDK not found at $SDK - skipping the multi-instance test (set VST3_SDK)"

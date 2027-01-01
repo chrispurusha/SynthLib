@@ -40,6 +40,8 @@ extern "C" {
 #include "clickRegion.h"
 #include "geometry.h"
 #include "knobShade.h"
+#include "controlHelp.h"
+#include "tooltip.h"
 #include "renderBackend.h"
 #include "utilsGraphics.h"
 
@@ -503,7 +505,7 @@ static void internal_render_line(tCoord start, tCoord end, double thickness) {
     strip_add(&strip, (float)(end.x + px), (float)(end.y + py), gCurrentColour);
 }
 
-static tDialStyle gDialStyle = eDialStyleClassic;    // dials and buttons, utilsGraphics.h notes §15
+static bool gDialSkirt = false;    // utilsGraphics.h notes §15
 
 static void internal_render_rectangle(tRectangle rectangle) {
     if ((rectangle.size.w > 0.0) && (rectangle.size.h > 0.0)) {
@@ -837,60 +839,7 @@ tRectangle render_texture_region(tArea area, tRectangle rectangle, uint32_t text
 }
 
 tRectangle render_rectangle_with_border(tArea area, tRectangle rectangle) {
-    tRectangle retRectangle    = {0};
-
-    if (dial_style() == eDialStyleShaded) {   // notes §47
-        return render_panel_shaded(area, rectangle, (tRgb){gCurrentColour.red, gCurrentColour.green, gCurrentColour.blue});
-    }
-    double     borderLineWidth = BORDER_LINE_WIDTH;
-
-    if (area == moduleArea) {
-        rectangle       = scale_scroll_adjust_rectangle(rectangle);
-        borderLineWidth = scale(borderLineWidth);
-    }
-    retRectangle    = rectangle;
-
-    rectangle       = global_scale_rectangle(rectangle);
-    borderLineWidth = global_scale(borderLineWidth);
-
-    tRectangle line            = {0};
-
-    internal_render_rectangle(rectangle);
-
-    set_rgb_colour((tRgb)RGB_BLACK);
-    line            = (tRectangle){{
-                                       rectangle.coord.x, rectangle.coord.y + rectangle.size.h - borderLineWidth
-                                   }, {
-                                       rectangle.size.w, borderLineWidth
-                                   }
-    };
-    internal_render_rectangle(line); //Bottom
-    set_rgb_colour((tRgb)RGB_WHITE);
-    line            = (tRectangle){{
-                                       rectangle.coord.x, rectangle.coord.y
-                                   }, {
-                                       borderLineWidth, rectangle.size.h
-                                   }
-    };
-    internal_render_rectangle(line); //Left
-    set_rgb_colour((tRgb)RGB_WHITE);
-    line            = (tRectangle){{
-                                       rectangle.coord.x, rectangle.coord.y
-                                   }, {
-                                       rectangle.size.w, borderLineWidth
-                                   }
-    };
-    internal_render_rectangle(line); // Top
-    set_rgb_colour((tRgb)RGB_BLACK);
-    line            = (tRectangle){{
-                                       rectangle.coord.x + rectangle.size.w - borderLineWidth, rectangle.coord.y
-                                   }, {
-                                       borderLineWidth, rectangle.size.h
-                                   }
-    };
-    internal_render_rectangle(line); // Right
-
-    return retRectangle;
+    return render_panel_shaded(area, rectangle, (tRgb){gCurrentColour.red, gCurrentColour.green, gCurrentColour.blue});   // notes §47
 }
 
 tRectangle render_triangle(tArea area, tTriangle triangle) {
@@ -1277,7 +1226,7 @@ tRectangle render_bezier_curve(tArea area, tCoord start, tCoord control, tCoord 
     return retRectangle;
 }
 
-// notes §43: a cable in the Shaded look - a round cable lit from the upper left, its shadow on the panel below, a plug
+// notes §43: a cable - a round cable lit from the upper left, its shadow on the panel below, a plug
 // at each end. Uses the current colour, its alpha included, as render_bezier_curve() does.
 #define CABLE_BANDS        (8)     // across the cable
 #define CABLE_STEP_PX      (5.0)   // along it, at most this many pixels a step
@@ -1392,16 +1341,6 @@ tRectangle render_cable_shaded(tArea area, tCoord start, tCoord control, tCoord 
     };
 }
 
-// Draw the power button symbol
-// A button's black edge, drawn AFTER global scaling so it stays one line thick at every zoom.
-static void render_button_border(tRectangle rectangle, double lineWidth) {
-    set_rgb_colour((tRgb)RGB_BLACK);
-    internal_render_rectangle((tRectangle){{rectangle.coord.x, rectangle.coord.y + rectangle.size.h - lineWidth}, {rectangle.size.w, lineWidth}}); // Bottom
-    internal_render_rectangle((tRectangle){{rectangle.coord.x, rectangle.coord.y}, {lineWidth, rectangle.size.h}});                                // Left
-    internal_render_rectangle((tRectangle){{rectangle.coord.x, rectangle.coord.y}, {rectangle.size.w, lineWidth}});                                // Top
-    internal_render_rectangle((tRectangle){{rectangle.coord.x + rectangle.size.w - lineWidth, rectangle.coord.y}, {lineWidth, rectangle.size.h}}); // Right
-}
-
 static bool gButtonPressed;    // notes §38: the next button drawn is held down
 static void render_button_shaded(tRectangle rectangle, tRgb topColour, tRgb bottomColour, bool pressed);
 
@@ -1421,31 +1360,21 @@ tRectangle draw_power_button(tArea area, tRectangle rectangle, bool active) {
     if (area == moduleArea) {
         rectangle = scale_scroll_adjust_rectangle(rectangle);
     }
-    retRectangle  = rectangle;
+    retRectangle   = rectangle;
 
-    rectangle     = global_scale_rectangle(rectangle);
+    rectangle      = global_scale_rectangle(rectangle);
 
     tRgb       fill         = active ? gTheme.greenOn : gTheme.backgroundGrey; // green when on, grey when off
-    bool       shaded       = (dial_style() == eDialStyleShaded);
 
-    if (shaded) {
-        render_button_shaded(rectangle, fill, fill, gButtonPressed);   // notes §41: raised, green when on; down while held
-        gButtonPressed = false;
-    } else {
-        set_rgb_colour(fill);
-        internal_render_rectangle(rectangle);
-    }
+    render_button_shaded(rectangle, fill, fill, gButtonPressed);               // notes §41: raised, green when on; down while held
+    gButtonPressed = false;
     set_rgb_colour((tRgb)RGB_BLACK);
     tCoord     circleCentre = {rectangle.coord.x + (rectangle.size.w / 2.0), rectangle.coord.y + (rectangle.size.h / 2.0)};
     double     circleRadius = (rectangle.size.h / 2.0);
-    circleRadius *= 0.75;
+    circleRadius  *= 0.75;
 
     internal_render_circle_line_part_angle(circleCentre, circleRadius, 30.0, 330.0, rectangle.size.w * 0.1, 10);
     internal_render_line((tCoord){circleCentre.x, rectangle.coord.y + (rectangle.size.h * 0.05)}, (tCoord){circleCentre.x, rectangle.coord.y + (rectangle.size.h * 0.05) + (rectangle.size.h * 0.5)}, rectangle.size.w * 0.1);
-
-    if (!shaded) {
-        render_button_border(rectangle, 1.0);   // edged like the text buttons (CT)
-    }
     return retRectangle;
 }
 
@@ -1654,7 +1583,7 @@ static void render_rounded_ring_lit(tRectangle r, double radius, double width, t
     }
 }
 
-// a module face or panel in the Shaded look (notes §39); returns what render_rectangle_with_border() returns
+// a module face or panel (notes §39); returns what render_rectangle_with_border() returns
 static tRectangle render_panel_shaded_as(tArea area, tRectangle rectangle, tRgb colour, bool rounded) {
     double     radius       = rounded ? PANEL_CORNER_RADIUS : 0.0;
 
@@ -1729,7 +1658,7 @@ static void render_disc_shaded(tCoord c, double inner, double outer, tRgba top, 
     }
 }
 
-// a socket in the Shaded look (notes §40): a round bezel (an input) or a rounded square (an output) with a hole in it;
+// a socket (notes §40): a round bezel (an input) or a rounded square (an output) with a hole in it;
 // returns the rectangle Classic's circle or square returns
 tRectangle render_jack_shaded(tArea area, tRectangle rectangle, bool isRound, tRgb colour) {
     if (area == moduleArea) {
@@ -1763,8 +1692,7 @@ tRectangle render_jack_shaded(tArea area, tRectangle rectangle, bool isRound, tR
     return retRectangle;
 }
 
-// notes §48: a button with no label, filling `rectangle` exactly - shaded and rounded in the Shaded look, flat and
-// edged in Classic; drawn pressed when draw_button_next_pressed() was called just before
+// notes §48: a button with no label, filling `rectangle` exactly; drawn pressed when draw_button_next_pressed() was called just before
 tRectangle draw_button_face(tArea area, tRectangle rectangle, tRgb colour) {
     if (area == moduleArea) {
         rectangle = scale_scroll_adjust_rectangle(rectangle);
@@ -1773,13 +1701,7 @@ tRectangle draw_button_face(tArea area, tRectangle rectangle, tRgb colour) {
 
     rectangle      = global_scale_rectangle(rectangle);
 
-    if (dial_style() == eDialStyleShaded) {
-        render_button_shaded(rectangle, colour, colour, gButtonPressed);
-    } else {
-        set_rgb_colour(gButtonPressed ? (tRgb)RGB_GREY_7 : colour);
-        internal_render_rectangle(rectangle);
-        render_button_border(rectangle, 1.0);
-    }
+    render_button_shaded(rectangle, colour, colour, gButtonPressed);
     gButtonPressed = false;
     return retRectangle;
 }
@@ -1792,11 +1714,19 @@ void grow_next_button(double minWidth, double by) {
     sGrowBy       = by;
 }
 
+// controlHelp.h: one every product has, named by its text; a caller's own tooltip_at() after it wins
+void button_tooltip(tRectangle area, const char * text) {
+    const char * help = synthlib_help_button(text);
+
+    if (help != NULL) {
+        tooltip_at(area, help);
+    }
+}
+
 tRectangle draw_button_split(tArea area, tRectangle rectangle, const char * text, tRgb topColour, tRgb bottomColour) {
-    tRectangle retRectangle    = {0};
-    double     borderLineWidth = 1.0;
-    double     margin          = DRAW_BUTTON_MARGIN;
-    tRectangle textRectangle   = rectangle;
+    tRectangle retRectangle  = {0};
+    double     margin        = DRAW_BUTTON_MARGIN;
+    tRectangle textRectangle = rectangle;
 
     rectangle.size.w       = rectangle.size.w + (2 * margin);
     rectangle.size.h       = rectangle.size.h + (2 * margin);
@@ -1833,41 +1763,16 @@ tRectangle draw_button_split(tArea area, tRectangle rectangle, const char * text
 
     gButtonPressed         = false;
 
-    if (gDialStyle == eDialStyleShaded) {
-        render_button_shaded(rectangle, topColour, bottomColour, pressed);
-
-        if (pressed) {   // notes §38: the label goes in with the face
-            textRectangle.coord.y += fmax(1.0, round(global_scale(1.0)));
-        }
-        set_rgb_colour(contrasting_text_colour(topColour));
-        internal_render_text(textRectangle, text);
-        return retRectangle;
+    if (tooltip_wanted(retRectangle)) {
+        button_tooltip(retRectangle, text);
     }
-    set_rgb_colour(topColour);
-    internal_render_rectangle(rectangle);
+    render_button_shaded(rectangle, topColour, bottomColour, pressed);
 
-    // The whole face is painted in the top colour first and the lower half painted over it, rather
-    // than two half-height fills: at these sizes a button is only a dozen-odd pixels tall, and two
-    // independently rounded rectangles can leave a background-coloured hairline along the seam.
-    if (!rgb_same(topColour, bottomColour)) {
-        double     halfHeight = rectangle.size.h / 2.0;
-        tRectangle bottomHalf = {{
-                                     rectangle.coord.x, rectangle.coord.y + halfHeight
-                                 },{
-                                     rectangle.size.w, rectangle.size.h - halfHeight
-                                 }};
-
-        set_rgb_colour(bottomColour);
-        internal_render_rectangle(bottomHalf);
+    if (pressed) {   // notes §38: the label goes in with the face
+        textRectangle.coord.y += fmax(1.0, round(global_scale(1.0)));
     }
-    render_button_border(rectangle, borderLineWidth);
-
-    // Contrast is taken from the TOP colour. The glyph crosses the seam, so no single choice is
-    // ideal, but the two colours a split button is ever given are both light enough to want the same
-    // black text — and if that ever stops being true, the top half is where the label's mass sits.
     set_rgb_colour(contrasting_text_colour(topColour));
     internal_render_text(textRectangle, text);
-
     return retRectangle;
 }
 
@@ -1888,7 +1793,7 @@ static void render_quad_shaded(tRectangle r, tRgba tl, tRgba tr, tRgba br, tRgba
     batch_push(x0, y1, 0.0f, 0.0f, bl);
 }
 
-// notes §44: an LED in the Shaded look - a small domed lens, lit or dark, with a glow round it when `glow`
+// notes §44: an LED - a small domed lens, lit or dark, with a glow round it when `glow`
 tRectangle render_led_shaded(tArea area, tRectangle rectangle, tRgb colour, bool glow) {
     if (area == moduleArea) {
         rectangle = scale_scroll_adjust_rectangle(rectangle);
@@ -1950,7 +1855,7 @@ static void render_slider_shaded(tRectangle r, double fillY, double fillHeight, 
     render_rounded_ring(r, radius, pixel, (tRgba){0.05, 0.05, 0.05, 1.0}, (tRgba){0.05, 0.05, 0.05, 1.0});
 }
 
-// notes §46: a graph's screen in the Shaded look - set into the face, with a faint grid and a glassy sheen
+// notes §46: a graph's screen - set into the face, with a faint grid and a glassy sheen
 tRectangle render_screen_shaded(tArea area, tRectangle rectangle) {
     if (area == moduleArea) {
         rectangle = scale_scroll_adjust_rectangle(rectangle);
@@ -1981,12 +1886,10 @@ tRectangle render_screen_shaded(tArea area, tRectangle rectangle) {
 }
 
 tRectangle draw_slider(tArea area, tRectangle rectangle, uint32_t value, uint32_t range, uint32_t morphRange, tRgb colour) {
-    tRectangle retRectangle    = {0};
-    double     borderLineWidth = 1.0;
-    double     trackH          = 0.0;
-    double     fillHeight      = 0.0;
-    double     fillY           = 0.0;
-    tRectangle line            = {0};
+    tRectangle retRectangle = {0};
+    double     trackH       = 0.0;
+    double     fillHeight   = 0.0;
+    double     fillY        = 0.0;
 
     if (area == moduleArea) {
         rectangle = scale_scroll_adjust_rectangle(rectangle);
@@ -1998,86 +1901,19 @@ tRectangle draw_slider(tArea area, tRectangle rectangle, uint32_t value, uint32_
     fillHeight   = (range > 1) ? ((double)value / (double)(range - 1)) * trackH : 0.0;
     fillY        = rectangle.coord.y + trackH - fillHeight;
 
-    if (dial_style() == eDialStyleShaded) {
-        double morphLo = 0.0, morphHi = 0.0;
+    double     morphLo = 0.0, morphHi = 0.0;
 
-        if ((morphRange != 0) && (range > 1)) {
-            int32_t signedMorphRange = (morphRange < 128) ? (int32_t)morphRange : (int32_t)morphRange - 256;
-            int32_t morphPos         = (int32_t)value + signedMorphRange;
-            double  morphY;
-
-            morphPos = (morphPos < 0) ? 0 : ((morphPos > (int32_t)(range - 1)) ? (int32_t)(range - 1) : morphPos);
-            morphY   = rectangle.coord.y + trackH - (((double)morphPos / (double)(range - 1)) * trackH);
-            morphLo  = fmin(fillY, morphY);
-            morphHi  = fmax(fillY, morphY);
-        }
-        render_slider_shaded(rectangle, fillY, fillHeight, morphLo, morphHi, morphRange != 0, colour);
-        return retRectangle;
-    }
-    set_rgb_colour(gTheme.backgroundGrey);
-    internal_render_rectangle(rectangle);
-
-    if (morphRange == 0) {
-        set_rgb_colour(colour);
-    } else {
-        set_rgb_colour(gTheme.orange2);
-    }
-
-    if (fillHeight > 0.0) {
-        internal_render_rectangle((tRectangle){{rectangle.coord.x, fillY}, {rectangle.size.w, fillHeight}});
-    }
-
-    if (morphRange != 0) {
+    if ((morphRange != 0) && (range > 1)) {
         int32_t signedMorphRange = (morphRange < 128) ? (int32_t)morphRange : (int32_t)morphRange - 256;
         int32_t morphPos         = (int32_t)value + signedMorphRange;
+        double  morphY;
 
-        if (morphPos < 0) {
-            morphPos = 0;
-        } else if (morphPos > (int32_t)(range - 1)) {
-            morphPos = (int32_t)(range - 1);
-        }
-        double  morphHeight      = ((double)morphPos / (double)(range - 1)) * trackH;
-        double  morphY           = rectangle.coord.y + trackH - morphHeight;
-        double  loY              = (fillY < morphY) ? fillY : morphY;
-        double  hiY              = (fillY > morphY) ? fillY : morphY;
-
-        set_rgb_colour(gTheme.orange1);
-        internal_render_rectangle((tRectangle){{rectangle.coord.x, loY}, {rectangle.size.w, hiY - loY}});
+        morphPos = (morphPos < 0) ? 0 : ((morphPos > (int32_t)(range - 1)) ? (int32_t)(range - 1) : morphPos);
+        morphY   = rectangle.coord.y + trackH - (((double)morphPos / (double)(range - 1)) * trackH);
+        morphLo  = fmin(fillY, morphY);
+        morphHi  = fmax(fillY, morphY);
     }
-
-    if (fillHeight > 0.0) {
-        set_rgb_colour((tRgb)RGB_BLACK);
-        internal_render_rectangle((tRectangle){{rectangle.coord.x, fillY}, {rectangle.size.w, borderLineWidth}});
-    }
-    line = (tRectangle){{
-                            rectangle.coord.x, rectangle.coord.y + trackH - borderLineWidth
-                        }, {
-                            rectangle.size.w, borderLineWidth
-                        }
-    };
-    internal_render_rectangle(line); // Bottom
-    line = (tRectangle){{
-                            rectangle.coord.x, rectangle.coord.y
-                        }, {
-                            borderLineWidth, trackH
-                        }
-    };
-    internal_render_rectangle(line); // Left
-    line = (tRectangle){{
-                            rectangle.coord.x, rectangle.coord.y
-                        }, {
-                            rectangle.size.w, borderLineWidth
-                        }
-    };
-    internal_render_rectangle(line); // Top
-    line = (tRectangle){{
-                            rectangle.coord.x + rectangle.size.w - borderLineWidth, rectangle.coord.y
-                        }, {
-                            borderLineWidth, trackH
-                        }
-    };
-    internal_render_rectangle(line); // Right
-
+    render_slider_shaded(rectangle, fillY, fillHeight, morphLo, morphHi, morphRange != 0, colour);
     return retRectangle;
 }
 
@@ -2879,12 +2715,25 @@ tRectangle rectangle_scale_from_percent(tRectangle rectangle) {
 #define X_POS_FROM_PERCENT(x)    ((MODULE_WIDTH * (double)x) / 100.0)
 #define Y_POS_FROM_PERCENT(x)    ((MODULE_HEIGHT * (double)x) / 100.0)
 
-void set_dial_style(tDialStyle style) {
-    gDialStyle = style;
+void set_dial_look(tDialLook look) {
+    gDialSkirt = (look == eDialLookShadedSkirts);
 }
 
-tDialStyle dial_style(void) {
-    return gDialStyle;
+tDialLook dial_look(void) {
+    return gDialSkirt ? eDialLookShadedSkirts : eDialLookShaded;
+}
+
+tDialLook dial_look_from_saved(long saved) {
+    return (saved == (long)eDialLookShadedSkirts) ? eDialLookShadedSkirts : eDialLookShaded;
+}
+
+const char * dial_look_label(tDialLook look) {
+    bool on = (look == dial_look());
+
+    if (look == eDialLookShadedSkirts) {
+        return on ? "* Shaded Look + Skirts" : "Shaded Look + Skirts";
+    }
+    return on ? "* Shaded Look" : "Shaded Look";
 }
 
 static void dial_pointer_segment(tArea area, tCoord centre, double angle, double from, double to, double thickness) {
@@ -2911,17 +2760,18 @@ static uint32_t dial_morph_end(uint32_t value, uint32_t range, uint32_t morphRan
 
 // notes §35
 static bool render_dial_shaded(tArea area, tRectangle rectangle, uint32_t value, uint32_t range, uint32_t morphRange, tRgb colour, tRectangle * drawn) {
-    tKnobCells cells     = {0};
-    double     radius    = rectangle.size.w / 2.0;
-    double     knob      = radius / KNOB_SHADE_SKIRT_OUTER;    // the picture's radius: its skirt meets the dial's edge
-    double     pixels    = ((area == moduleArea) ? scale(rectangle.size.w) : rectangle.size.w) / KNOB_SHADE_SKIRT_OUTER;
-    tCoord     centre    = {rectangle.coord.x + radius, rectangle.coord.y + radius};
-    double     angle     = value_to_angle(value, range);
-    double     thickness = fmax(1.5, radius * 0.10);
-    tRectangle picture   = {{centre.x - knob, centre.y - knob}, {knob * 2.0, knob * 2.0}};
-    tRectangle placed    = {0};
+    tKnobCells         cells     = {0};
+    const tKnobShape * shape     = knob_shape(gDialSkirt);
+    double             radius    = rectangle.size.w / 2.0;
+    double             knob      = radius / KNOB_SHADE_EDGE; // the picture's radius: its edge meets the dial's
+    double             pixels    = ((area == moduleArea) ? scale(rectangle.size.w) : rectangle.size.w) / KNOB_SHADE_EDGE;
+    tCoord             centre    = {rectangle.coord.x + radius, rectangle.coord.y + radius};
+    double             angle     = value_to_angle(value, range);
+    double             thickness = fmax(1.5, radius * 0.10);
+    tRectangle         picture   = {{centre.x - knob, centre.y - knob}, {knob * 2.0, knob * 2.0}};
+    tRectangle         placed    = {0};
 
-    if (!knob_shade_cells((int)lround(global_scale(pixels)), &cells)) {
+    if (!knob_shade_cells((int)lround(global_scale(pixels)), gDialSkirt, &cells)) {
         return false;
     }
     set_rgb_colour((tRgb)RGB_WHITE);
@@ -2931,13 +2781,13 @@ static bool render_dial_shaded(tArea area, tRectangle rectangle, uint32_t value,
     set_rgb_colour((tRgb)RGB_WHITE);
     render_texture_region(area, picture, cells.texture, cells.shine);
 
-    // The dial's own square, as placed, for the caller's hit test: the picture shrunk back to the skirt
+    // The dial's own square, as placed, for the caller's hit test: the picture shrunk back to the knob
     *drawn = (tRectangle){
         {
-            placed.coord.x + (placed.size.w * (1.0 - KNOB_SHADE_SKIRT_OUTER) / 2.0), placed.coord.y + (placed.size.h * (1.0 - KNOB_SHADE_SKIRT_OUTER) / 2.0)
+            placed.coord.x + (placed.size.w * (1.0 - KNOB_SHADE_EDGE) / 2.0), placed.coord.y + (placed.size.h * (1.0 - KNOB_SHADE_EDGE) / 2.0)
         },
         {
-            placed.size.w * KNOB_SHADE_SKIRT_OUTER, placed.size.h * KNOB_SHADE_SKIRT_OUTER
+            placed.size.w * KNOB_SHADE_EDGE, placed.size.h * KNOB_SHADE_EDGE
         }
     };
 
@@ -2947,58 +2797,38 @@ static bool render_dial_shaded(tArea area, tRectangle rectangle, uint32_t value,
         double to         = fmax(angle, morphAngle);
 
         set_rgb_colour(gTheme.orange1);
-        render_ring_part_angle(area, centre, knob * (KNOB_SHADE_SKIRT_INNER + 0.02), knob * (KNOB_SHADE_SKIRT_OUTER - 0.02),
+        render_ring_part_angle(area, centre, knob * shape->ringInner, knob * shape->ringOuter,
                                from, to, 4 + (int)((to - from) / 8.0));
         set_rgb_colour((tRgb)RGB_WHITE);
-        dial_pointer_segment(area, centre, morphAngle, knob * (KNOB_SHADE_SKIRT_INNER - 0.02), knob * (KNOB_SHADE_SKIRT_OUTER + 0.02),
+        dial_pointer_segment(area, centre, morphAngle, knob * (shape->ringInner - 0.04), knob * (KNOB_SHADE_EDGE + 0.02),
                              thickness * 0.8);
     }
     set_rgb_colour(contrasting_text_colour(colour));
-    dial_pointer_segment(area, centre, angle, knob * 0.16, knob * (KNOB_SHADE_CAP_RADIUS - 0.06), thickness);
-    set_rgb_colour((morphRange != 0) ? (tRgb)RGB_GREY_2 : (tRgb)RGB_GREY_7);
-    dial_pointer_segment(area, centre, angle, knob * (KNOB_SHADE_SKIRT_INNER + 0.03), knob * (KNOB_SHADE_SKIRT_OUTER - 0.03), thickness);
+    dial_pointer_segment(area, centre, angle, knob * shape->pointerFrom, knob * (shape->cap - 0.06), thickness);
+
+    if (gDialSkirt) {
+        set_rgb_colour((morphRange != 0) ? (tRgb)RGB_GREY_2 : (tRgb)RGB_GREY_7);
+        dial_pointer_segment(area, centre, angle, knob * (shape->rim + 0.03), knob * (KNOB_SHADE_EDGE - 0.03), thickness);
+    }
     set_rgb_colour((tRgb)RGB_BLACK);
     return true;
 }
 
 tRectangle render_dial(tArea area, tRectangle rectangle, uint32_t value, uint32_t range, uint32_t morphRange, tRgb colour) {
-    tRectangle drawn      = {0};
+    tRectangle drawn  = {0};
 
-    if ((gDialStyle == eDialStyleShaded) && render_dial_shaded(area, rectangle, value, range, morphRange, colour, &drawn)) {
+    if (render_dial_shaded(area, rectangle, value, range, morphRange, colour, &drawn)) {
         return drawn;
     }
-    double     angle      = 0.0;
-    double     morphAngle = 0.0;
-    double     radius     = 0.0;
-    double     x          = 0;
-    double     y          = 0;
+    double     radius = rectangle.size.w / 2.0;    // no picture: zoomed out to a few pixels
+    tCoord     centre = {rectangle.coord.x + radius, rectangle.coord.y + radius};
 
-    radius = (rectangle.size.w / 2.0);
-    x      = rectangle.coord.x + radius;
-    y      = rectangle.coord.y + radius;
-    angle  = value_to_angle(value, range);
-
-    if (morphRange == 0) {
-        set_rgb_colour(colour);
-    } else {
-        set_rgb_colour(gTheme.orange2);
-    }
-    render_circle_part_angle(area, (tCoord){x, y}, radius, 0.0, 360.0, 25);
-
-    if (morphRange != 0) {
-        morphAngle = value_to_angle(dial_morph_end(value, range, morphRange), range);
-        set_rgb_colour(gTheme.orange1);
-
-        if (morphAngle > angle) {
-            render_circle_part_angle(area, (tCoord){x, y}, radius, angle, morphAngle, 25);
-        } else {
-            render_circle_part_angle(area, (tCoord){x, y}, radius, morphAngle, angle, 25);
-        }
-    }
+    set_rgb_colour(colour);
+    drawn = render_circle_part_angle(area, centre, radius, 0.0, 360.0, 25);
+    set_rgb_colour(contrasting_text_colour(colour));
+    render_radial_line(area, centre, radius, value_to_angle(value, range), 1.0);
     set_rgb_colour((tRgb)RGB_BLACK);
-    render_radial_line(area, (tCoord){x, y}, radius, angle, 2.0);
-    set_rgb_colour((tRgb)RGB_BLACK);
-    return render_circle_line(area, (tCoord){x, y}, radius, 25, 1.0);
+    return drawn;
 }
 
 // ─── Shared panel chrome ─────────────────────────────────────────────────────

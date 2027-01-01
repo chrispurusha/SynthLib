@@ -307,6 +307,17 @@ static void end_drag(tPanelX11 * w) {
     }
 }
 
+static void * gPointedAt;   // synthlibPanelView.m notes §17
+
+void * synthlib_panel_view_pointed_at(void) {
+    return gPointedAt;
+}
+
+static void point_at(tPanelX11 * w, double x, double y) {
+    gPointedAt = w->user;
+    w->panel->pointer(x, y);
+}
+
 static void press(tPanelX11 * w, int px, int py) {
     double k = logical_per_pixel(w);
     double x = px * k;
@@ -315,7 +326,7 @@ static void press(tPanelX11 * w, int px, int py) {
     sync(w);
 
     if (w->panel->pointer != NULL) {
-        w->panel->pointer(x, y);
+        point_at(w, x, y);
     }
 
     if (w->panel->press != NULL) {
@@ -343,7 +354,7 @@ static void move(tPanelX11 * w, int px, int py, bool buttonDown) {
 
     if (!buttonDown) {
         if (w->panel->pointer != NULL) {
-            w->panel->pointer(px * k, py * k);
+            point_at(w, px * k, py * k);
 
             if ((w->panel->menuActive != NULL) && w->panel->menuActive()) {
                 redraw(w);
@@ -360,7 +371,7 @@ static void move(tPanelX11 * w, int px, int py, bool buttonDown) {
 
     // a pop-up's scrollbar follows only the pointer, nothing on the panel being held. notes §11
     if (!w->following && !w->captured && (w->panel->pointer != NULL)) {
-        w->panel->pointer(px * k, py * k);
+        point_at(w, px * k, py * k);
 
         if ((w->panel->menuActive != NULL) && w->panel->menuActive()) {
             redraw(w);
@@ -519,7 +530,8 @@ static void handle(tPanelX11 * w, XEvent * event) {
 
         case LeaveNotify:
             if (!w->captured && !w->following && (w->panel->pointer != NULL)) {
-                w->panel->pointer(-1.0e6, -1.0e6);
+                point_at(w, -1.0e6, -1.0e6);
+                gPointedAt = NULL;
                 redraw(w);
             }
             break;

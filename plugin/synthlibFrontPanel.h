@@ -136,6 +136,13 @@ typedef struct {
 #define SYNTHLIB_FRONT_DOTS_H    (64)
 typedef uint8_t tSynthLibFrontDots[SYNTHLIB_FRONT_DOTS_H][SYNTHLIB_FRONT_DOTS_W];
 
+// notes §19
+typedef struct {
+    tSynthLibFrontKind kind;
+    uint32_t           first, last; // the ids it is for
+    const char *       text;        // its name, a line break, what it does
+} tSynthLibFrontTip;
+
 // what a press takes hold of: a parameter, or with turn set the product's own control
 typedef struct {
     uint32_t   paramId;
@@ -225,6 +232,9 @@ typedef struct {
     bool     capButtons;                                                                     // notes §17: rubber keys, each its own w by h; second: on the cap, which lights with it; text: beneath
     // notes §18: touched and part as for segments; missing: a control with no counterpart, just moved, or NULL. out comes clear
     void (*dots)(void * user, uint32_t touched, uint32_t part, const char * missing, const double * values, tSynthLibFrontDots out);
+    // notes §19: what those do that have no parameter, and no legend of their own for the help table to go by
+    const tSynthLibFrontTip * tips;
+    uint32_t                  tipCount;
 } tSynthLibFrontPanel;
 
 // notes §6: who holds the parameters - the tabbed panel of a plug-in, or an editor
@@ -239,6 +249,17 @@ typedef struct {
     void (*undo)(bool redo);
     const char * host;                                                    // what a control may be missing from; NULL "plug-in"
 } tSynthLibFrontSource;
+
+// notes §19: what the pointer is over, for its tooltip
+typedef struct {
+    const tSynthLibFrontPart * part;
+    uint32_t                   paramId; // SYNTHLIB_FRONT_NONE where it is not one parameter's
+    bool                       works;   // false for one only the instrument has
+    tRectangle                 area;
+} tSynthLibFrontUnder;
+
+bool synthlib_front_panel_under(const tSynthLibFrontPanel * panel, const tSynthLibFrontSource * source, void * user, tCoord at, tSynthLibFrontUnder * out);
+const char * synthlib_front_panel_tip(const tSynthLibFrontPanel * panel, const tSynthLibFrontPart * part);   // its own, NULL for none
 
 // For a product's hooks
 void synthlib_front_panel_set_step(void * user, uint32_t paramId, int32_t step);                      // held to its range, and shown

@@ -146,9 +146,10 @@ tRectangle draw_power_button(tArea area, tRectangle rectangle, bool active);
 tRectangle draw_button(tArea area, tRectangle rectangle, const char * text, tRgb backgroundColour);
 
 // notes §12
+void button_tooltip(tRectangle area, const char * text);
 tRectangle draw_button_split(tArea area, tRectangle rectangle, const char * text, tRgb topColour, tRgb bottomColour);
 tRectangle draw_button_bounds(tRectangle rectangle);                                    // the true clickable rect draw_button() draws for a given input
-void draw_button_next_pressed(void);                                                    // notes §16: the next button is drawn held down (Shaded Look)
+void draw_button_next_pressed(void);                                                    // notes §16: the next button is drawn held down
 tRectangle draw_button_face(tArea area, tRectangle rectangle, tRgb colour);             // utilsGraphics.c notes §48: a button with no label
 tRectangle draw_slider(tArea area, tRectangle rectangle, uint32_t value, uint32_t range, uint32_t morphRange, tRgb colour);
 tRectangle render_led_shaded(tArea area, tRectangle rectangle, tRgb colour, bool glow); // utilsGraphics.c notes §44
@@ -188,15 +189,16 @@ double calc_scroll_x(void);
 double calc_scroll_y(void);
 tRectangle rectangle_scale_from_percent(tRectangle rectangle);
 double scale_from_percent(double val);
-// How render_dial() and draw_button() draw: Classic is the flat look; Shaded a lit knob and a lightly shaded
-// button face (notes §15). Per process: each plug-in has its own copy.
+// Dials with a ribbed skirt round the cap or without, as saved in a "knobStyle" setting. Per process (notes §15)
 typedef enum {
-    eDialStyleClassic = 0,
-    eDialStyleShaded  = 1
-} tDialStyle;
+    eDialLookShaded       = 1,
+    eDialLookShadedSkirts = 2
+} tDialLook;
 
-void set_dial_style(tDialStyle style);
-tDialStyle dial_style(void);
+void set_dial_look(tDialLook look);
+tDialLook dial_look(void);
+tDialLook dial_look_from_saved(long saved);          // Shaded for anything unknown
+const char * dial_look_label(tDialLook look);        // its menu item, "* " first when it is in force
 tRectangle render_dial(tArea area, tRectangle rectangle, uint32_t value, uint32_t range, uint32_t morphRange, tRgb colour);
 tRectangle render_dial_with_text(tArea area, tRectangle rectangle, const char * label, const char * buff, double labelH, uint32_t value, uint32_t range, uint32_t morphRange, tRgb colour);
 // Draw a dial without its name and value rows - for a caller that places that text itself, and puts it back

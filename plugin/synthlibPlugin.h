@@ -206,6 +206,14 @@ typedef struct {
     double  sampleRate;
 } tSynthLibTransport;
 
+// notes §32: true in the block where the host stops. `was` is the plug-in's own, one per instance, false to begin with
+static inline bool synthlib_transport_stopped(bool * was, const tSynthLibTransport * t) {
+    bool stopped = (t != NULL) && t->valid && !t->playing && *was;
+
+    *was = ((t != NULL) && t->valid) ? t->playing : *was;
+    return stopped;
+}
+
 // ------------------------------------------------------------------------------------------------
 // What the wrapper asks of the plug-in
 // ------------------------------------------------------------------------------------------------

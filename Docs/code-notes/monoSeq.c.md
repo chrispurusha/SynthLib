@@ -48,6 +48,8 @@ lengths, random block sizes 1 to 1023, fixed 64, and a loop wrapping inside bloc
 one on the sample the law above gives; and through 101Alike's own process(), 144 runs and 2,520 events, the
 arpeggio's included.
 
+A stop ends the note playing at the block's first sample (2027-01-01). Before, the gate waited for a step that never came.
+
 ## 3. The grid and swing
 
 Step (`eMseqStep8` ... `eMseqStep32`) is 1/8, 1/8T, 1/16 (the TB-303's), 1/16T or 1/32: `q` quarter notes. Steps
@@ -110,6 +112,9 @@ Host keys, before they reach the voice (`mseqp_key`):
 
 The saved state is a four-byte magic (the product's) followed by the pattern as it is in memory. A state with
 another magic, or the wrong length, leaves a cleared pattern.
+
+A key-off goes to whoever had the key-on, the sequencer or the voice, whatever the keys do by then (`taken`, 2027-01-01):
+switched while a key was held, its release went to the wrong one and the note stayed on.
 
 ## 7. The text form
 

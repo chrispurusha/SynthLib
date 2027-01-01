@@ -192,6 +192,7 @@ typedef struct {
     int             keyTranspose; // notes §6: the audio thread's, from the keys
     int             lastKey;      // -1 none since the keys went to Transpose
     double          tempo;        // the host's, the last it gave: for a clip
+    bool            taken[128];   // notes §6: keys the sequencer took, whose releases are its own
 } tMseqPlug;
 
 void mseqp_init(tMseqPlug * p);

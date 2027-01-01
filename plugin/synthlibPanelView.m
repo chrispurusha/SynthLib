@@ -50,6 +50,12 @@ static Class gPanelViewClass = Nil;
 static char  gTimerKey       = 0;
 static char  gTitleMonitorKey = 0;
 
+static void * gPointedAt;   // notes §17
+
+void * synthlib_panel_view_pointed_at(void) {
+    return gPointedAt;
+}
+
 static tPanelState * panel_state(NSView * self) {
     return (tPanelState *)synthlib_runtime_class_state(gPanelViewClass, self);
 }
@@ -310,6 +316,11 @@ static NSPoint panel_canvas_point(NSView * self, NSEvent * event) {
     return NSMakePoint(local.x / scale, ([self bounds].size.height - local.y) / scale);
 }
 
+static void panel_pointer(NSView * self, double x, double y) {   // notes §17
+    gPointedAt = panel_state(self)->user;
+    panel_state(self)->panel->pointer(x, y);
+}
+
 static void panel_flagsChanged(NSView * self, SEL _cmd, NSEvent * event) {
     set_modifier_state(modifier_bits_from_ns([event modifierFlags]));
     SYNTHLIB_SUPER_ARG(self, _cmd, NSEvent *, event);
@@ -425,7 +436,7 @@ static void panel_mouseDown(NSView * self, SEL _cmd, NSEvent * event) {
     }
 
     if (panel_state(self)->panel->pointer != NULL) {
-        panel_state(self)->panel->pointer(p.x, p.y);   // a click is a position too, and a trackpad tap sends no move
+        panel_pointer(self, p.x, p.y);   // a click is a position too, and a trackpad tap sends no move
     }
 
     if (panel_state(self)->panel->press != NULL) {
@@ -494,7 +505,7 @@ static void panel_mouseMoved(NSView * self, SEL _cmd, NSEvent * event) {
     if ((panel_state(self)->panel == NULL) || (panel_state(self)->panel->pointer == NULL)) {
         return;
     }
-    panel_state(self)->panel->pointer(p.x, p.y);
+    panel_pointer(self, p.x, p.y);
 
     // ONLY WHILE A MENU IS OPEN. Nothing else on these panels responds to a bare mouse move, and
     // repainting on every one would put a 60-plus Hz redraw under the host's cursor for no visible
@@ -512,7 +523,8 @@ static void panel_mouseExited(NSView * self, SEL _cmd, NSEvent * event) {
     if ((panel_state(self)->panel == NULL) || (panel_state(self)->panel->pointer == NULL)) {
         return;
     }
-    panel_state(self)->panel->pointer(-1.0e6, -1.0e6);
+    panel_pointer(self, -1.0e6, -1.0e6);
+    gPointedAt = NULL;
     panel_redraw(self);
 }
 
@@ -558,7 +570,7 @@ static void panel_mouseDragged(NSView * self, SEL _cmd, NSEvent * event) {
     if ((panel_state(self)->panel != NULL) && (panel_state(self)->panel->pointer != NULL)) {
         NSPoint p = panel_canvas_point(self, event);
 
-        panel_state(self)->panel->pointer(p.x, p.y);
+        panel_pointer(self, p.x, p.y);
 
         if (  !panel_state(self)->following && !panel_state(self)->captured && (panel_state(self)->panel->menuActive != NULL)
            && panel_state(self)->panel->menuActive()) {
@@ -612,6 +624,10 @@ static void panel_removeFromSuperview(NSView * self, SEL _cmd) {
         cursor_release();
     }
     panel_remove_title_monitor(self);
+
+    if (gPointedAt == panel_state(self)->user) {
+        gPointedAt = NULL;
+    }
     [[NSNotificationCenter defaultCenter] removeObserver:self];
     [panel_timer(self) invalidate];        // the timer retains self; leaving it running leaks the view
     panel_set_timer(self, nil);

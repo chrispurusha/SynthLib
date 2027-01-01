@@ -24,6 +24,7 @@
 #include "synthlibPlugin.h"
 #include "synthlibScaleKeys.h"
 #include "synthlibHold.h"
+#include "tooltip.h"
 #include "utilsGraphics.h"
 #include "prefs.h"
 #include "midiFileWrite.h"
@@ -303,6 +304,61 @@ static void draw_cell(const tMseqVar * v, int st, int row, tRectangle c, double 
     }
 }
 
+static void tips(const tMseqPattern * p) {   // tooltip.c notes §1
+    static const char *const kRandom[3]   = {
+        "GEN\nWrites a new pattern into the variation shown, or the selected steps, as the RANDOMIZE controls say.",
+        "MOD\nChanges the pattern you have a little.",
+        "UNDO\nTakes back GEN and MOD, the last first."
+    };
+    static const char *const kRotate[3]   = {
+        "Rotate Back\nMoves the selected steps, or the whole variation, one step earlier. The first goes to the end.",
+        "Rotate On\nMoves the selected steps, or the whole variation, one step later. The last goes to the start.",
+        "SELECT\nSelects every step shown, or clears the selection. Shift-click steps to select a run of them."
+    };
+    static const char *const kRow[eRows]  = {
+        "Note\nThe step's note. Click its left half to go down, its right half to go up.",
+        "Octave\nThe octave the step's note is in. Click its left half to go down, its right half to go up.",
+        "Gate\nWhether the step plays: a rest, a note, or a tie that holds the note before it. Each click goes to the next.",
+        "Accent\nMakes the step stand out, by as much as Accent says.",
+        "Slide\nGlides from this step into the next without starting it afresh."
+    };
+    static const char *const kLast        = "Step Number\nMakes this the variation's last step. Shift-click to select steps.";
+    int                      cols         = MSEQ_STEPS * gView;
+
+    tooltip_at(start_rect(), "START\nRuns the pattern on its own, at the host's tempo. With Sync on, the host starts and stops it.");
+    tooltip_at(cc_rect(), "CC 102\nMarks the slides in a dragged clip with controller 102 too, for an instrument that glides only while that is on.");
+    tooltip_at(drag_rect(), "DRAG MIDI\nDrag this onto a track of the host for the pattern as a MIDI clip.");
+
+    for (int k = 0; k < 4; k++) {
+        tooltip_at(view_rect(k), "VIEW\nHow many variations are shown at once.");
+    }
+
+    for (int k = 0; k < 3; k++) {
+        tooltip_at(random_rect(k), kRandom[k]);
+        tooltip_at(rotate_rect(k), kRotate[k]);
+    }
+
+    for (int k = 0; k < MSEQ_VARIATIONS; k++) {
+        tooltip_at(variation_rect(false, k), "EDIT\nShows this variation in the grid. Right-click to cut, copy, paste or clear it.");
+        tooltip_at(variation_rect(true, k), ((p->chain >> k) & 1) ? "PLAY\nThis variation is played in turn with the others that are lit. Click to leave it out."
+                                                                  : "PLAY\nAdds this variation to those played in turn.");
+    }
+
+    for (int col = 0; col < cols; col++) {
+        tooltip_at(number_rect(col), kLast);
+
+        for (int row = 0; row < eRows; row++) {
+            tooltip_at(cell(row, col), kRow[row]);
+        }
+    }
+
+    tCoord at = synthlib_panel_ui_pointed();
+
+    if ((gKeysX >= 0.0) && (slsk_hit((tCoord){gKeysX, gKeysY}, at) >= 0)) {
+        tooltip_at((tRectangle){{at.x - 1.0, gKeysY}, {2.0, at.y - gKeysY + 2.0}}, "Scale\nThe notes a random pattern may use. Click a key to put its note in or take it out.");
+    }
+}
+
 void mseqt_draw(void * user) {   // notes §1
     const tRgb   orange = {0.92, 0.55, 0.25}, lit = {0.95, 0.85, 0.45}, blue = {0.40, 0.70, 0.90};
     tMseqPlug *  sp;
@@ -408,6 +464,7 @@ void mseqt_draw(void * user) {   // notes §1
             }
         }
     }
+    tips(&p);
 }
 
 // ---- Editing - notes §4, §5 -------------------------------------------------------------------------------------
@@ -734,6 +791,7 @@ bool mseqt_draw_control(void * user, const tSynthLibControl * c, double x, doubl
     if (c->paramId == gTab->transposeId) {
         for (int b = 0; b < 4; b++) {
             synthlib_panel_ui_fitted_button(transpose_rect(b, x, w, dial), kTransposeButtons[b].text, colour, (tRgb){0.0, 0.0, 0.0});
+            tooltip_at(transpose_rect(b, x, w, dial), (b < 2) ? "Transpose\nMoves the whole pattern a semitone down or up." : "Transpose\nMoves the whole pattern an octave down or up.");
         }
 
         return true;

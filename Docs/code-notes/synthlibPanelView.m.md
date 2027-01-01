@@ -128,3 +128,12 @@ right-click the panel does not take goes to NSView's own `rightMouseDown:`, so a
 The panel watches left presses in its own window's title bar with a local event monitor. It dismisses
 the context menu and redraws the panel, then lets the host handle the title-bar event normally.
 The monitor is removed when the view moves to another window or leaves its superview.
+
+The comparison is with the top of `contentLayoutRect`, the part of the window below its title bar, so a host whose content
+runs under the bar is right too. Windows and Linux have no such monitor: a host's title bar is another window there.
+
+## 17. Which window the pointer is in (2027-01-01)
+
+The draw layer's pointer position is one for the process, so with two editors open a tooltip would show in both. Every
+report of the pointer notes whose view it came from; `synthlib_panel_view_pointed_at()` gives it to the panel. NULL once the
+pointer leaves or the view goes.

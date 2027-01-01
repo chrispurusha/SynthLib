@@ -2272,6 +2272,70 @@ static bool over_button(const tSynthLibFrontPart * p, tCoord at) {
            || ((p->kind == eSynthLibFrontSwitch) && within_rectangle(at, switch_area(p, 2.0)));
 }
 
+// notes §19
+bool synthlib_front_panel_under(const tSynthLibFrontPanel * panel, const tSynthLibFrontSource * source, void * user, tCoord at, tSynthLibFrontUnder * out) {
+    gPanel  = panel;
+    gSource = source;
+
+    for (uint32_t i = 0; i < panel->count; i++) {
+        const tSynthLibFrontPart * p = &panel->parts[i];
+
+        *out = (tSynthLibFrontUnder){
+            .part = p, .paramId = SYNTHLIB_FRONT_NONE, .works = true
+        };
+
+        if (is_knob(p) || (p->kind == eSynthLibFrontEncoder)) {
+            double   size = knob_size(p);
+            uint32_t id   = knob_param(user, p);
+
+            out->area = (p->kind == eSynthLibFrontSlider) ? around(p, fmax(p->w, 12.0), p->h) : around(p, size, size);
+
+            if (within_rectangle(at, out->area)) {
+                out->works   = (id == SYNTHLIB_FRONT_OWN) || ((id != SYNTHLIB_FRONT_NONE) && source->has(id)) || (p->kind == eSynthLibFrontEncoder);
+                out->paramId = ((id != SYNTHLIB_FRONT_OWN) && (id != SYNTHLIB_FRONT_NONE) && source->has(id)) ? id : SYNTHLIB_FRONT_NONE;
+                return true;
+            }
+        } else if (over_button(p, at)) {
+            out->area  = (p->kind == eSynthLibFrontSwitch) ? switch_area(p, 2.0) : around(p, button_w(p) + 2.0, button_h(p) + 2.0);
+            out->works = p->does != eSynthLibFrontNothing;
+
+            if (((p->does == eSynthLibFrontToggle) || (p->does == eSynthLibFrontSet)) && source->has(p->a)) {
+                out->paramId = p->a;
+            }
+            return true;
+        }
+    }
+
+    for (uint32_t i = panel->count; i > 0; i--) {   // the last drawn is on top
+        const tSynthLibFrontPart * p = &panel->parts[i - 1];
+
+        if ((p->kind != eSynthLibFrontWheel) && (p->kind != eSynthLibFrontPad)) {
+            continue;
+        }
+        *out = (tSynthLibFrontUnder){
+            .part = p, .paramId = SYNTHLIB_FRONT_NONE, .works = true, .area = (p->kind == eSynthLibFrontWheel) ? around(p, p->w, p->h) : area_of(p)
+        };
+
+        if (within_rectangle(at, out->area)) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+const char * synthlib_front_panel_tip(const tSynthLibFrontPanel * panel, const tSynthLibFrontPart * part) {
+    for (uint32_t i = 0; i < panel->tipCount; i++) {
+        const tSynthLibFrontTip * t = &panel->tips[i];
+
+        if ((t->kind == part->kind) && (part->id >= t->first) && (part->id <= t->last)) {
+            return t->text;
+        }
+    }
+
+    return NULL;
+}
+
 bool synthlib_front_panel_press(const tSynthLibFrontPanel * panel, const tSynthLibFrontSource * source, void * user, tCoord at) {
     gPanel  = panel;
     gSource = source;

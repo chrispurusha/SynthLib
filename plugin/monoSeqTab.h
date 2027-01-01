@@ -50,4 +50,27 @@ bool mseqt_draw_control(void * user, const tSynthLibControl * c, double x, doubl
 bool mseqt_press_control(void * user, const tSynthLibControl * c, double x, double w, tRectangle dial, tCoord at);
 bool mseqt_release_control(void * user, const tSynthLibControl * c, double x, double w, tRectangle dial, tCoord at);
 
+// For the product's tooltip table: the tab's own controls
+/* *INDENT-OFF* */
+#define MSEQT_HELP \
+    {"SEQUENCER", "Sync", "On starts and stops the pattern with the host. Off leaves it to START, in the host's tempo."}, \
+    {"SEQUENCER", "Shuffle", "Delays every other step. 50% is straight, 67% a triplet swing, 75% the hardest shuffle."}, \
+    {"SEQUENCER", "Mode", "The way through the steps: forwards, backwards, there and back, or in any order."}, \
+    {"SEQUENCER", "Keys", "What a key does while the pattern runs. Play sounds the key itself; Transpose moves the pattern by its distance from Root, until the next key."}, \
+    {"RANDOMIZE", "Density", "How many of the steps a random pattern plays. Low leaves rests between the notes; high fills every step."}, \
+    {"RANDOMIZE", "Accent", "How many of the notes in a random pattern are accented."}, \
+    {"RANDOMIZE", "Slide", "How many of the notes in a random pattern slide into the next."}, \
+    {"RANDOMIZE", "Ties", "How many of the notes in a random pattern hold on from the one before, for longer notes."}, \
+    {"RANDOMIZE", "Octave", "How many of the notes in a random pattern jump by an octave."}, \
+    {"RANDOMIZE", "Spread", "How far from Root the notes of a random pattern wander. At zero they all stay on it."}, \
+    {"RANDOMIZES", "Pitch", "On lets GEN and MOD change the notes. Off keeps the ones you have."}, \
+    {"RANDOMIZES", "Gate", "On lets GEN and MOD change which steps play and which are held. Off keeps the rhythm you have."}, \
+    {"RANDOMIZES", "Accent", "On lets GEN and MOD change the accents. Off keeps the ones you have."}, \
+    {"RANDOMIZES", "Slide", "On lets GEN and MOD change the slides. Off keeps the ones you have."}, \
+    {"SCALE", "Root", "The note random patterns centre on and the scale starts from. With Keys at Transpose it is also the key that plays the pattern as written."}, \
+    {"SCALE", "Low Key", "The lowest note a random pattern may use."}, \
+    {"SCALE", "High Key", "The highest note a random pattern may use."}, \
+    {"SCALE", "Preset", "Lights the notes of a ready-made scale, counted from Root. Random patterns use only the notes that are lit."}
+/* *INDENT-ON* */
+
 #endif // MONO_SEQ_TAB_H
