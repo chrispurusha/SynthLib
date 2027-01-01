@@ -20,6 +20,7 @@
 #include <ctype.h>
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
@@ -84,6 +85,8 @@
 #define DOT_ROWS           (9.9)  // of a character: seven, a gap and the cursor
 #define SEGMENT_FIGURES    (4)    // notes §14
 #define STEEL_RAYS         (48)
+#define SPUN_RING       (1.72)                 // of the knob's radius
+#define SPUN_LAMPS      (21)
 #define TICKS              (11)   // notes §15
 #define FLUTES             (36)
 #define SLIDER_PART        (0.55) // a slider's cap, at most so much of its length
@@ -653,6 +656,30 @@ static void draw_tag(void * user) {
 }
 
 // notes §8
+// notes §21
+static void draw_spun(double x, double y, double r, const double * angle) {
+    static const tRgb kMetal = {0.74, 0.74, 0.73};
+
+    disc(x + (r * 0.05), y + (r * 0.1), r * 1.1, (tRgb)RGB_BLACK);
+    disc(x, y, r, between(kMetal, (tRgb)RGB_BLACK, 0.3));
+    disc(x, y, r * 0.95, between(kMetal, (tRgb)RGB_WHITE, 0.3));
+
+    for (int k = 0; k < STEEL_RAYS; k++) {
+        double a = 2.0 * M_PI * k / STEEL_RAYS, b = 2.0 * M_PI * (k + 1.3) / STEEL_RAYS, top = r * 0.88;
+        double light = pow(fabs(cos((1.5 * a) - 0.5)), 2.0);
+
+        set_rgb_colour(between(between(kMetal, (tRgb)RGB_BLACK, 0.16), (tRgb)RGB_WHITE, 0.75 * light));
+        render_triangle(mainArea, (tTriangle){{x, y}, {top * sin(a), -top * cos(a)}, {top * sin(b), -top * cos(b)}});
+    }
+
+    if (angle != NULL) {
+        double dx = sin(*angle), dy = -cos(*angle);
+
+        set_rgb_colour((tRgb){0.07, 0.07, 0.08});
+        render_line(mainArea, (tCoord){x + (dx * r * 0.42), y + (dy * r * 0.42)}, (tCoord){x + (dx * r * 0.97), y + (dy * r * 0.97)}, fmax(1.0, r * 0.12));
+    }
+}
+
 static void draw_selector(void * user, const tSynthLibFrontPart * p) {
     tSynthLibFrontOwn state;
     double            size  = knob_size(p);
@@ -666,6 +693,8 @@ static void draw_selector(void * user, const tSynthLibFrontPart * p) {
         draw_bar(x, y, r, angle);
     } else if (gPanel->knobStyle == eSynthLibFrontKnobsLine) {
         draw_black(x, y, r, angle, rgb((p->fill != 0) ? p->fill : gPanel->litColour));
+    } else if (gPanel->knobStyle == eSynthLibFrontKnobsSpun) {
+        draw_spun(x, y, r, &angle);
     } else {
         draw_pointer(x, y, r, angle, ink);
     }
@@ -832,6 +861,20 @@ static void draw_steel(double x, double y, double r, const double * angle) {
     }
 }
 
+// notes §21
+static void draw_lamp_ring(double x, double y, double r, double at, bool works) {
+    disc(x, y, r * SPUN_RING, (tRgb){0.02, 0.02, 0.02});
+
+    for (int k = 0; k < SPUN_LAMPS; k++) {
+        double place = (double)k / (SPUN_LAMPS - 1);
+        double angle = (KNOB_FROM + (KNOB_TRAVEL * place)) * M_PI / 180.0;
+        double dx = sin(angle), dy = -cos(angle);
+
+        set_rgb_colour((works && (place <= (at + 0.001))) ? rgb(gPanel->litColour) : (tRgb){0.20, 0.20, 0.21});
+        render_line(mainArea, (tCoord){x + (dx * r * 1.28), y + (dy * r * 1.28)}, (tCoord){x + (dx * r * 1.58), y + (dy * r * 1.58)}, fmax(0.7, r * 0.13));
+    }
+}
+
 static void draw_knob(void * user, const tSynthLibFrontPart * p) {
     double            size  = knob_size(p);
     double            x     = at_x(p->x);
@@ -863,6 +906,14 @@ static void draw_knob(void * user, const tSynthLibFrontPart * p) {
         double angle = (KNOB_FROM + (KNOB_TRAVEL * at)) * M_PI / 180.0;
 
         draw_steel(x, y, size / 2.0, (p->a == 1) ? &angle : NULL);
+    } else if (gPanel->knobStyle == eSynthLibFrontKnobsSpun) {
+        double angle = (KNOB_FROM + (KNOB_TRAVEL * at)) * M_PI / 180.0;
+        bool   ring  = p->kind == eSynthLibFrontEncoder;
+
+        if (ring) {
+            draw_lamp_ring(x, y, size / 2.0, at, works);
+        }
+        draw_spun(x, y, size / 2.0, (ring || (p->a == 1)) ? NULL : &angle);
     } else if (gPanel->knobStyle == eSynthLibFrontKnobsChrome) {
         ticks(x, y, size * 0.7, size * 0.09, TICKS, ink);
         draw_chrome(x, y, size / 2.0, (KNOB_FROM + (KNOB_TRAVEL * at)) * M_PI / 180.0);
@@ -1542,7 +1593,9 @@ static void draw_cap_button(const tSynthLibFrontPart * p, double depth, bool on)
     if (p->second != NULL) {
         double th = fmin(fmax(gPanel->textH * 1.15, h * 0.28), h * 0.55);
 
-        draw_lines(p->second, x, y - (th / 2.0), w * 0.86, th, 0.5, on ? between(glow, (tRgb)RGB_WHITE, 0.35) : (works ? rgb(p->ink) : rgb(gPanel->dimInk)));
+        double more = (strchr(p->second, '\n') != NULL) ? (th * LINE_STEP / 2.0) : 0.0;   // two lines
+
+        draw_lines(p->second, x, y - (th / 2.0) - more, w * 0.86, th, 0.5, on ? between(glow, (tRgb)RGB_WHITE, 0.35) : (works ? rgb(p->ink) : rgb(gPanel->dimInk)));
     }
 
     if (p->text != NULL) {
@@ -1843,6 +1896,62 @@ static void draw_graphic(tSynthLibFrontDots dots, tRectangle r) {
     }
 }
 
+// notes §21: in two lines where one is too long for the display
+static void draw_halved(const char * text, double x, double y, double w, double h, tRgb ink) {
+    char         line[96];
+    size_t       middle = strlen(text) / 2;
+    const char * cut    = NULL;
+
+    snprintf(line, sizeof(line), "%s", text);
+
+    for (const char * c = text; *c != '\0'; c++) {
+        size_t at = (size_t)(c - text), was = (cut != NULL) ? (size_t)(cut - text) : 0;
+
+        if ((*c == ' ') && ((cut == NULL) || (labs((long)at - (long)middle) < labs((long)was - (long)middle)))) {
+            cut = c;
+        }
+    }
+
+    if ((cut != NULL) && ((size_t)(cut - text) < sizeof(line) - 1) && (get_text_width(line, h, eNoCache) > w)) {
+        line[cut - text] = '\0';
+
+        double wide = fmax(get_text_width(line, h, eNoCache), get_text_width(cut + 1, h, eNoCache));
+
+        line[cut - text] = '\n';
+        h               *= fmin(1.0, w / fmax(1.0, wide));   // both the same size
+    }
+    draw_lines(line, x, y, w, h, 0.0, ink);
+}
+
+static void draw_sound_display(void * user, tRectangle r, bool recent, tRgb ink) {
+    char   upper[96] = "", lower[96] = "";
+    double x         = r.coord.x + display_pad();
+    double w         = r.size.w - (2.0 * display_pad());
+
+    if (recent && (gMissing != NULL)) {
+        snprintf(upper, sizeof(upper), "Not in this %s", host_name());
+        snprintf(lower, sizeof(lower), "%s", gMissing);
+
+        for (char * c = lower; *c != '\0'; c++) {
+            *c = (*c == '\n') ? ' ' : *c;
+        }
+    } else if (recent && ((gTouched == SYNTHLIB_FRONT_OWN) || is_own_item(gTouched))) {
+        tSynthLibFrontOwn state;
+
+        memset(&state, 0, sizeof(state));
+        gPanel->own(user, is_own_item(gTouched) ? gTouched : gTouchedOwn, gSource->values(), &state);
+        snprintf(upper, sizeof(upper), "%s", state.name);
+        snprintf(lower, sizeof(lower), "%s", state.text);
+    } else if (recent && (gTouched != SYNTHLIB_FRONT_NONE)) {
+        gSource->name(gTouched, true, upper, sizeof(upper));
+        (void)gSource->text(gTouched, lower, sizeof(lower));
+    } else if (gPanel->rest != NULL) {
+        gPanel->rest(user, upper, lower, sizeof(upper));
+    }
+    draw_halved(upper, x, r.coord.y + (r.size.h * 0.06), w, r.size.h * 0.18, ink);
+    draw_halved(lower, x, r.coord.y + (r.size.h * 0.52), w, r.size.h * 0.2, ink);
+}
+
 static void draw_display(void * user, const tSynthLibFrontPart * p) {
     tRectangle r         = area_of(p);
     tRgb       ink       = rgb(gPanel->displayInk);
@@ -1851,10 +1960,15 @@ static void draw_display(void * user, const tSynthLibFrontPart * p) {
     double     h         = r.size.h;
     char       upper[96] = "";
     char       lower[96] = "";
-    bool       recent    = gHeld || ((now_s() - gTouchedAt) < TOUCHED_S);
+    bool       recent    = (p->b != 2) && (gHeld || ((now_s() - gTouchedAt) < TOUCHED_S));
 
     render_panel_overlay(mainArea, (tRectangle){{r.coord.x - 2.0, r.coord.y - 2.0}, {r.size.w + 4.0, h + 4.0}}, (tRgba){0.0, 0.0, 0.0, 1.0});
     render_panel_overlay(mainArea, r, rgba(gPanel->displayColour));
+
+    if (p->b == 1) {
+        draw_sound_display(user, r, recent, ink);
+        return;
+    }
 
     if (gPanel->dots != NULL) {
         tSynthLibFrontDots dots;
@@ -1923,14 +2037,16 @@ static void draw_display(void * user, const tSynthLibFrontPart * p) {
         const tSynthLibFrontItem * first = item_at(0);
         const char *               title = ((first != NULL) && (first->title != NULL)) ? first->title : open_menu()->title;
         double                     small = h * 0.17;
+        uint32_t                   rows  = (gPanel->displayRows > 1) ? gPanel->displayRows : 1;
         double                     lift  = (gPanel->softKey != NULL) ? h * 0.13 : 0.0;   // room for the soft key's line
 
-        if ((gMenu == MENU_NONE) && (gPanel->rest != NULL)) {   // at home: the sound, and what the pads do
+        if ((gMenu == MENU_NONE) && (gPanel->rest != NULL) && (p->b != 2)) {   // at home: the sound, and what the pads do
             gPanel->rest(user, upper, lower, sizeof(upper));
             draw_lines(upper, x, r.coord.y + (h * 0.05), w * 0.68, h * 0.21, 0.0, ink);
             draw_lines(lower, x + w, r.coord.y + (h * 0.07), w * 0.3, small, 1.0, ink);
         } else {
-            draw_lines(title, x, r.coord.y + (h * 0.07), w * 0.7, small, 0.0, ink);
+            small = (rows > 1) ? h * 0.13 : small;
+            draw_lines(title, x, r.coord.y + (h * ((rows > 1) ? 0.02 : 0.07)), w * 0.7, small, 0.0, ink);
         }
 
         if ((gPanel->softKey != NULL) && gPanel->softKey(user, upper, sizeof(upper))) {
@@ -1939,7 +2055,7 @@ static void draw_display(void * user, const tSynthLibFrontPart * p) {
         snprintf(upper, sizeof(upper), "%u/%u", (unsigned)(page_now() + 1), (unsigned)page_count());
 
         if (page_count() > 1) {
-            draw_lines(upper, x + w, r.coord.y + (h * 0.07), 0.0, small, 1.0, ink);
+            draw_lines(upper, x + w, r.coord.y + (h * ((rows > 1) ? 0.02 : 0.07)), 0.0, small, 1.0, ink);
         }
 
         for (uint32_t k = 0; k < values_a_page(); k++) {
@@ -1969,7 +2085,14 @@ static void draw_display(void * user, const tSynthLibFrontPart * p) {
                 (void)gSource->text(item->paramId, lower, sizeof(lower));
             }
 
-            if (gPanel->displayColumns) {
+            if (gPanel->displayColumns && (rows > 1)) {
+                uint32_t across = gPanel->displayValues / rows;
+                double   cw     = w / across, rh = h * 0.84 / rows;
+                double   cx     = x + (cw * ((k % across) + 0.5)), y = r.coord.y + (h * 0.16) + (rh * (k / across));
+
+                draw_lines(upper, cx, y + (rh * 0.06), cw - 3.0, rh * 0.40, 0.5, between(ink, rgb(gPanel->displayColour), 0.35));
+                draw_lines(lower, cx, y + (rh * 0.50), cw - 3.0, rh * 0.44, 0.5, ink);
+            } else if (gPanel->displayColumns) {
                 double cw = w / gPanel->displayValues;
                 double cx = x + (cw * (k + 0.5));
 

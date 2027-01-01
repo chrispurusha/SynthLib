@@ -139,3 +139,12 @@ as its id. The numbers stand just under `SYNTHLIB_FRONT_OWN`, far above any para
 
 `softKey` names what the key under the display does now, at the display's foot; the key itself is a Product button. The values move up to
 make room. `glow` lights a pad from behind in `glowColour`, over its fill.
+
+## 21. Two displays, and spun knobs (2027-01-01)
+
+An instrument can have two displays: one for the sound and for what was just turned (`b` 1, `rest`'s two lines, each halved at a
+space where it is too long), one that always shows the page (`b` 2). With `homeMenu` the second is never empty. `displayRows` puts
+the page's columns in rows, each parameter over or under its own knob, with the title and page number in a small line above them.
+
+`eSynthLibFrontKnobsSpun` is a silver knob with a dark line. An encoder in that style has no line: it is endless, and the ring of
+lamps round it, lit in `litColour` up to the value, says where it stands.

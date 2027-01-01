@@ -44,7 +44,8 @@ typedef enum {
     eSynthLibFrontKnobsCap,        // notes §12: a narrow cap on a skirt, a line down it; fill: its own colour
     eSynthLibFrontKnobsSteel,      // notes §14: turned steel, endless; a: 1 for one with a mark
     eSynthLibFrontKnobsChrome,     // notes §15: a bright fluted knob in a dark well, a scale of ticks round it; its selectors a bar
-    eSynthLibFrontKnobsLine        // notes §15: a black one, a line in its fill, the ticks round it unless a is 1; b: 2 for a cap in its fill too
+    eSynthLibFrontKnobsLine,       // notes §15: a black one, a line in its fill, the ticks round it unless a is 1; b: 2 for a cap in its fill too
+    eSynthLibFrontKnobsSpun        // notes §21: spun metal with a dark line; an encoder has none, and a ring of lamps lit up to its value
 } tSynthLibFrontKnobs;
 
 typedef enum {
@@ -62,7 +63,7 @@ typedef enum {
     eSynthLibFrontEncoder,   // turns the display's parameter; a is which
     eSynthLibFrontButton,
     eSynthLibFrontLed,
-    eSynthLibFrontDisplay,
+    eSynthLibFrontDisplay,   // notes §21, where there are two: b: 1 the sound and what was turned, 2 the page
     eSynthLibFrontSelector,  // notes §8: a knob with a pointer; second: its places round it (or an LED ring's scale), a line each, '|' within one; b: its sweep in degrees, a: 180 more than its first place's angle
     eSynthLibFrontSwitch,    // notes §8: a rocker, w by h canvas units; b: 1 with its lit end at the left or top
     eSynthLibFrontWheel,     // notes §9: from its middle, w by h canvas units, turned up and down; b: 1 for a smooth one, 2 for a stick moved sideways, 3 for a slider
@@ -191,6 +192,7 @@ typedef struct {
     uint32_t                   displayColour, displayInk;
     uint32_t                   displayValues;  // parameters on it at once
     bool                       displayColumns; // side by side; false one under another
+    uint32_t                   displayRows;    // notes §21: of them, for columns; 0 for one
     int32_t                    shiftGroup;     // the group that swaps the legends, -1 for none
     bool                       legendsAbove;   // the knobs'
     tSynthLibFrontKnobs        knobStyle;      // notes §8
