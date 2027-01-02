@@ -336,3 +336,13 @@ Windows has its own half since 2026-12-08 (`synthlibUpdateWin.c`: WinHTTP, the r
 
 - Next week (CT 2026-12-10): optimisations, architecture improvements and commonalisation into SynthLib across every project. Candidates: SynthPatchLibEdit's layout parser and program reader/sender (so a hardware-patch plug-in can use them), the AllAlikes' Link sending and MIDI port menus, GenBridge's audio input and resampling
 - SynthPatchLibEdit's `ftpClient.c` and `loginStore.c` (2026-12-28): an FTP client on plain sockets, and passwords in the Mac's Keychain. Neither knows anything of the editor; move them here when a second application talks to an instrument over the network
+
+## Metal: what a frame keeps for nothing (2027-01-02)
+
+Found while timing another renderer of ours; nothing here is changed yet.
+
+- **The four samples of every pixel are written out each frame and never read.** `renderBackendMetal.m` ends its pass with `StoreAndMultisampleResolve`; only the resolved picture is used afterwards. Create the pass with `MTLStoreActionUnknown` and decide in `metal_end_pass()`: `MultisampleResolve` when presenting, `StoreAndMultisampleResolve` when the frame is carried on with (the read-back, `mtl_texture_from_frame()`). At 3840 x 2160 with four samples that is about 130 MB a frame. In the other renderer the last pass took a fifth less time.
+- **Then the multisampled target can be memoryless** on Apple chips (`MTLStorageModeMemoryless`, private on Intel), if no frame of any product needs a second pass: about 130 MB less memory at 4K, for each window and each open plug-in editor at its size.
+- **Measure flat out.** The graphics chip slows its clock when it is not busy, so a time taken at 60 a second hides most of what a change saves or costs (12 ms at 60 a second was 8 flat out). Turn `displaySyncEnabled` off and do not wait between frames. Times for each pass come from an `MTLCounterSampleBuffer` at stage boundaries.
+
+First to gain: whatever fills a 4K screen, then the plug-in editors.
