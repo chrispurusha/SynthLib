@@ -111,6 +111,26 @@ double device_sample_rate(AudioObjectID id) {
     return (double)rate;
 }
 
+bool device_offers_rate(AudioObjectID id, double rate) {
+    AudioObjectPropertyAddress address = { kAudioDevicePropertyAvailableNominalSampleRates,
+                                           kAudioObjectPropertyScopeGlobal,
+                                           kAudioObjectPropertyElementMain };
+    AudioValueRange            range[64];
+    UInt32                     size    = sizeof(range);
+
+    if ((AudioObjectGetPropertyData(id, &address, 0, NULL, &size, range) != noErr) || (size < sizeof(range[0]))) {
+        return true;
+    }
+
+    for (UInt32 i = 0; i < (size / sizeof(range[0])); i++) {
+        if ((rate >= (range[i].mMinimum - 0.5)) && (rate <= (range[i].mMaximum + 0.5))) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 bool device_set_sample_rate(AudioObjectID id, double rate) {
     AudioObjectPropertyAddress address = { kAudioDevicePropertyNominalSampleRate,
                                            kAudioObjectPropertyScopeGlobal,

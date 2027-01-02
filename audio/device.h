@@ -72,6 +72,7 @@ uint32_t device_enumerate(tDeviceInfo * list, uint32_t max);
 bool     device_find(const char * needle, bool needInput, tDeviceInfo * found);
 
 double   device_sample_rate(AudioObjectID id);
+bool     device_offers_rate(AudioObjectID id, double rate);            // true also when it does not say
 bool     device_set_sample_rate(AudioObjectID id, double rate);
 
 // Setting a nominal rate is ASYNCHRONOUS - AudioObjectSetPropertyData returns before the device has

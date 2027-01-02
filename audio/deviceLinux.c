@@ -284,6 +284,11 @@ double device_sample_rate(AudioObjectID id) {
     return rate;
 }
 
+bool device_offers_rate(AudioObjectID id, double rate) {   // miniaudio converts to any
+    (void)id;
+    return (rate >= 8000.0) && (rate <= 384000.0);
+}
+
 bool device_set_sample_rate(AudioObjectID id, double rate) {
     bool ok = false;
 
