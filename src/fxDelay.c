@@ -40,7 +40,7 @@
 #define MONO_WET_SCALE          (1.0)
 #endif
 #define ECHO_LOOP_AP_HZ         (79.0)
-#define PAN_HALF                (255.0f / 512.0f) // notes §D3
+#define PAN_HALF                (255.0 / 512.0) // notes §D3
 #define ECHO_LOOP_LAG_MS        (2.0 / 96.0)
 #ifndef ECHO_WET_LP_HZ
 #define ECHO_WET_LP_HZ          (3378.0)
@@ -161,7 +161,7 @@ static void update(tFxDelay * d) {
         ms = fx_delay_time_ms(d->time);
     }
     ms                = fx_clamp(ms, 1.0, d->maxSeconds * 1000.0);
-    d->echoTarget     = (float)(ms * 0.001 * d->rate);
+    d->echoTarget     = ms * 0.001 * d->rate;
 
     if (d->type == eFxDelayFlanger) {
         d->phaseStep = fx_delay_flanger_hz(d->time) / d->rate;
@@ -176,7 +176,7 @@ static void update(tFxDelay * d) {
 static void set_filters(tFxDelay * d) {
     fx_one_pole_set(&d->loopHp, ECHO_LOOP_HP_HZ, d->rate);
     d->loopGain  = (float)((d->voice == eFxDelayVoiceMono) ? MONO_LOOP_GAIN : -ECHO_LOOP_GAIN);
-    d->loopLag   = (float)((d->voice == eFxDelayVoiceMono) ? 0.0 : ECHO_LOOP_LAG_MS * 0.001 * d->rate);
+    d->loopLag   = (d->voice == eFxDelayVoiceMono) ? 0.0 : ECHO_LOOP_LAG_MS * 0.001 * d->rate;
     d->loopApP   = (float)((d->voice == eFxDelayVoiceMono) ? 0.0 : exp(-2.0 * FX_PI * ECHO_LOOP_AP_HZ / d->rate));
     d->wetScale  = (float)((d->voice == eFxDelayVoiceMono) ? MONO_WET_SCALE : 1.0);
 
@@ -188,7 +188,7 @@ static void set_filters(tFxDelay * d) {
         }
     }
 
-    d->echoGlide = fx_glide_coef(TIME_GLIDE_MS, d->rate);
+    d->echoGlide = 1.0 - exp(-1.0 / (TIME_GLIDE_MS * 0.001 * d->rate));
     d->mixGlide  = fx_glide_coef(MIX_GLIDE_MS, d->rate);
 }
 
@@ -299,7 +299,7 @@ static inline float loop_filter(tFxDelay * d, float tap) {   // notes §D1
 }
 
 static inline float loop_tap(const tFxDelay * d) {
-    return (d->loopLag > 0.0f) ? fx_read_cubic(d->echo, d->echoMask, d->echoAt, d->echoDelay + d->loopLag)
+    return (d->loopLag > 0.0) ? fx_read_cubic(d->echo, d->echoMask, d->echoAt, d->echoDelay + d->loopLag)
            : fx_read_cubic(d->echo, d->echoMask, d->echoAt, d->echoDelay);
 }
 
@@ -335,7 +335,7 @@ void fx_delay_process(tFxDelay * d, const float * in, float * outL, float * outR
         float depth = fx_glide(&d->depth, d->depthTarget, d->mixGlide);
 
         if (d->smooth) {
-            fx_glide(&d->echoDelay, d->echoTarget, d->echoGlide);
+            d->echoDelay += (d->echoTarget - d->echoDelay) * d->echoGlide;
         } else {
             d->echoDelay = d->echoTarget;
         }
@@ -371,7 +371,7 @@ void fx_delay_process(tFxDelay * d, const float * in, float * outL, float * outR
             case eFxDelayPingPong:     // notes §D3: the right side hears the line at half the time
             {
                 float tap  = fx_read_cubic(d->echo, d->echoMask, d->echoAt, d->echoDelay);
-                float half = fx_read_cubic(d->echo, d->echoMask, d->echoAt, fmaxf(1.0f, (PAN_HALF * d->echoDelay) + (0.5f * d->loopLag)));
+                float half = fx_read_cubic(d->echo, d->echoMask, d->echoAt, fmax(1.0, (PAN_HALF * d->echoDelay) + (0.5 * d->loopLag)));
                 float fb   = loop_filter(d, loop_tap(d));
 
                 d->echoAt          = (d->echoAt + 1) & d->echoMask;

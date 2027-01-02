@@ -49,13 +49,14 @@ typedef struct {
     double        tempo;
     bool          smooth;       // notes §D6: glide the echo time instead of jumping
     eFxDelayVoice voice;
-    float         loopGain, wetScale, loopLag;
+    float         loopGain, wetScale;
+    double        loopLag;
     float         loopApP, loopApX1, loopApY1;
     // echo
     float *       echo;         // one line, power-of-two size
     uint32_t      echoMask, echoAt;
-    float         echoDelay;    // samples, as it glides
-    float         echoTarget, echoGlide;
+    double        echoDelay;    // samples, as it glides (notes §D6)
+    double        echoTarget, echoGlide;
     tFxOnePole    loopHp;
     tFxBiquad     wetLp[2];
     // chorus and flanger
@@ -75,7 +76,7 @@ void fx_delay_set(tFxDelay * d, eFxDelayType type, int time, int level, bool syn
 void fx_delay_set_tempo(tFxDelay * d, double bpm);
 void fx_delay_set_smooth(tFxDelay * d, bool smooth);
 void fx_delay_set_voice(tFxDelay * d, eFxDelayVoice voice);
-void fx_delay_settle(tFxDelay * d);                                                             // its settings now, with no glide: for silent lines
+void fx_delay_settle(tFxDelay * d);                                                            // its settings now, with no glide: for silent lines
 void fx_delay_process(tFxDelay * d, const float * in, float * outL, float * outR, int frames); // dry included
 
 double fx_delay_time_ms(int time);                                                             // the panel's Time as ms, unsynced

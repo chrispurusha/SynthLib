@@ -65,7 +65,8 @@ Level 0..8, and Level 0 is a bypass whose lines keep running, so turning it back
 the echoes together, in stereo.
 
 **§D6 Smooth.** On (the default), a change of time glides over 60 ms instead of jumping, so turning Time while a
-line rings bends its pitch instead of clicking. Off jumps.
+line rings bends its pitch instead of clicking. Off jumps. The time is a 64-bit number while it glides: in 32 bits
+the steps near the end were too small to register, and the echo stopped short of its setting, by up to 5.6 samples at 48 kHz and 22.5 at 96 kHz.
 
 **§D8 The mono synthesizer's echo.** `eFxDelayVoiceMono` is 101Alike's Delay: the same line, loop and time law,
 with more repeats (4.5 dB a pass, no all-pass), a darker read (a bilinear low-pass at 3.15 kHz, Q 0.7) and the time
