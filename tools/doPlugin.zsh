@@ -105,7 +105,7 @@ fi
 "$SL/do-build"
 (( $+functions[before_build] )) && before_build
 
-ARCHS=(-arch arm64 -arch x86_64)
+(( $+ARCHS )) || ARCHS=(-arch arm64 -arch x86_64)
 MIN=-mmacosx-version-min=12.0
 (( $+WARNFLAGS )) || WARNFLAGS=(-Wall -Wextra)
 LIBS=($ARCHIVES "$SL/build/libSynthLib.a" "$SL/build/libfreetype.a"
@@ -135,7 +135,7 @@ compile() {    # <source> <object>
 compile_sources() {
     local src
 
-    print "$PLUGIN_NAME $VERSION_STRING - $FORMATS (arm64 + x86_64)"
+    print "$PLUGIN_NAME $VERSION_STRING - $FORMATS (${(j: + :)${(@)ARCHS:#-arch}})"
     # glfw for its headers only: SynthLib's key and mouse constants come from them
     INCLUDES=(-I"$HERE/src" -I"$HERE/plugin" ${${(u)SOURCES:h}/#/-I} $MORE_INCLUDES -I"$SL/src" -I"$SL/audio" -I"$SL/plugin"
               -I"$SL/ThirdParty/glfw/include" -I"$SL/ThirdParty/freetype/include")

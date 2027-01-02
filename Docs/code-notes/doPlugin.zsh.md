@@ -37,6 +37,7 @@ source "${SYNTHLIB_DIR:-$HERE/../SynthLib}/tools/doPlugin.zsh"
 | `DEFAULT_VERSION`, `VERSION_STRING`, `BUNDLE_VERSION` | | §3 |
 | `FORMATS` | `(vst3 au)`, and `app` with `APP` | what no argument builds |
 | `APP`, `APP_SOURCES`, `LIBRARIAN` | | §7 |
+| `ARCHS` | `(-arch arm64 -arch x86_64)` | for a product that can only be built for one |
 | `WARNFLAGS` | `(-Wall -Wextra)` | |
 | `MORE_DEFS`, `MORE_INCLUDES`, `MORE_LIBS`, `ARCHIVES` | | added to the compiler's and the linker's |
 | `PLUGINS`, `select_plugin` | | §6 |
