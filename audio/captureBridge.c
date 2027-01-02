@@ -23,6 +23,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 
 #include "captureBridge.h"
 #include "synthlibLog.h"
@@ -30,7 +31,11 @@
 // notes §1
 
 // notes §8
-#define AUTO_MARGIN    (1.25)
+#define AUTO_MARGIN       (1.25)
+
+// notes §43 - for callbacks that are late, in time and not in frames: the same at every rate
+#define SAFETY_MS         (1.5)
+#define PLAY_SAFETY_MS    (2.5)
 
 // How long to watch the host's real block size before trusting it, and how much has to be on the
 // table before disturbing the host's delay compensation to claim it.
@@ -39,21 +44,33 @@
 
 // notes §4 - how fast the host's pace may wander, as a share of the time passed, and how many
 // callbacks off it counts as a stop
-#define PACE_FOLLOW       (0.004)
-#define PACE_RESTART      (8.0)
+#define PACE_FOLLOW           (0.004)
+#define PACE_RESTART          (8.0)
 
-#define FRAMES_POLL_MS    (1000.0)    // how often the device's size is looked at while waiting
-#define FRAMES_WAIT_MS    (15000.0)   // how long a device is given: the Analog Keys takes almost 10 s
+// notes §41 - how fast the host's grid may be found later than it was: more than two clocks differ by
+#define STEADY_FOLLOW         (0.0002)
+
+#define PLAY_START_SECONDS    (5.0)     // notes §39 - how long a device is given to start
+#define PLAY_FADE             (128)     // notes §39 - frames the sound comes in over
+
+#define LARGER_WITHIN         (4)       // notes §42 - callbacks
+
+#define RATE_SETTLE_MS        (1000.0)  // notes §44
+#define RATE_MOVED_MS         (5000.0)  // notes §44 - so two programs wanting different rates do not fight over it
+#define FRAMES_POLL_MS        (1000.0)  // how often the device's size is looked at while waiting
+#define FRAMES_WAIT_MS        (15000.0) // how long a device is given: the Analog Keys takes almost 10 s
 
 // notes §6 - A DEVICE'S RATE AND BUFFER SIZE ARE THE DEVICE'S, shared by every instance in this program
-#define SHARED_DEVICES    (16)
-#define SHARED_HOLDERS    (16)
+#define SHARED_DEVICES        (16)
+#define SHARED_HOLDERS        (16)
 
 typedef struct {
     AudioObjectID    id;                        // 0 = a free entry
     bool             foreign;                   // running for something other than us at first open
     uint32_t         originalFrames;            // what to hand back when the last of us closes; 0 = untouched
     double           originalRate;
+    double           restoredRate;              // notes §44 - handed back at restoredAtMs, and perhaps not there yet
+    double           restoredAtMs;
     tCaptureBridge * holders[SHARED_HOLDERS];
     int              holderCount;
 } tSharedDevice;
@@ -72,10 +89,12 @@ void capture_bridge_init(tCaptureBridge * self, const tCaptureBridgeHooks * hook
     self->hostMaxFrames    = 1024;
     self->nominalRatio     = 1.0;                        // a divisor, so never zero
     pthread_mutex_init(&self->configLock, NULL);
+    pthread_mutex_init(&self->renderLock, NULL);
 }
 
 // Closed first
 void capture_bridge_free(tCaptureBridge * self) {
+    pthread_mutex_destroy(&self->renderLock);
     pthread_mutex_destroy(&self->configLock);
 }
 
@@ -101,6 +120,13 @@ static void publish_snapshot(tCaptureBridge * self) {
     atomic_store(&self->snapDeviceLatency, self->deviceLatency);
 }
 
+// The filter's delay is in the frames that go into it: the device's when capturing, the host's when playing
+double capture_bridge_filter_frames(tCaptureBridge * self) {
+    double ratio = atomic_load(&self->snapRatio);
+
+    return resampler_latency_frames() * ((self->plays && (ratio > 0.0)) ? ratio : 1.0);
+}
+
 // The snapshot's version of capture_bridge_latency(self). Safe from any thread; never touches a
 // field the worker can be rewriting.
 double capture_bridge_snapshot_latency(tCaptureBridge * self) {
@@ -111,7 +137,7 @@ double capture_bridge_snapshot_latency(tCaptureBridge * self) {
         return 0.0;    // mid-swap, or nothing open: no latency to report rather than inf
     }
     // Before a block has run there is nothing measured yet, so the setpoint is the estimate.
-    return (atomic_load(&self->snapSetpoint) + resampler_latency_frames() + (double)atomic_load(&self->snapDeviceLatency))
+    return (atomic_load(&self->snapSetpoint) + capture_bridge_filter_frames(self) + (double)atomic_load(&self->snapDeviceLatency))
            / ratio;
 }
 
@@ -119,7 +145,7 @@ double capture_bridge_snapshot_latency(tCaptureBridge * self) {
 // frames entered it `fill` frames ago, so the occupancy IS the delay - the rest is what the
 // resampler and the device's own converters add.
 double capture_bridge_latency_for_fill(tCaptureBridge * self, double fillFrames) {
-    double inputFrames = fillFrames + resampler_latency_frames() + (double)self->deviceLatency;
+    double inputFrames = fillFrames + capture_bridge_filter_frames(self) + (double)self->deviceLatency;
 
     if (self->nominalRatio <= 0.0) {
         return 0.0;
@@ -157,7 +183,7 @@ double capture_bridge_latency_measured(tCaptureBridge * self, double fillFrames,
 static double minimum_setpoint_for(tCaptureBridge * self, uint32_t hostFrames, uint32_t deviceFrames) {
     return ((double)hostFrames * self->nominalRatio)
            + (double)deviceFrames
-           + (2.0 * RESAMPLER_TAPS);
+           + ((self->plays ? PLAY_SAFETY_MS : SAFETY_MS) / 1000.0 * self->nominalRatio * self->hostRate);
 }
 
 // With the open device's own buffer
@@ -285,8 +311,26 @@ static double frames_ahead(tCaptureBridge * self, int32_t frames) {
     return self->paceAhead;
 }
 
+// notes §41
+static void observe_lateness(tCaptureBridge * self, int32_t frames) {
+    double usual   = (double)((self->observedMaxFrames > 0) ? self->observedMaxFrames : self->hostMaxFrames);
+    double elapsed = capture_bridge_frames_between(self, self->steadyHostTime, self->blockActualHostTime);
+    double ahead   = self->steadyAhead - elapsed;
+
+    if ((self->steadyHostTime == 0) || (fabs(ahead) > usual) || (self->blockStartsCycle && (ahead > 0.0))) {
+        ahead = 0.0;                                 // a start, a gap, or the earliest yet
+    } else if (ahead < 0.0) {
+        ahead = fmin(ahead + (elapsed * STEADY_FOLLOW), 0.0);
+    }
+    self->callAhead      = ahead;
+    self->steadyAhead    = ahead + (double)frames;
+    self->steadyHostTime = self->blockActualHostTime;
+}
+
 // notes §20
 void capture_bridge_observe_burst(tCaptureBridge * self, int32_t frames) {
+    observe_lateness(self, frames);
+
     double ahead = frames_ahead(self, frames);
 
     // notes §21
@@ -302,8 +346,17 @@ void capture_bridge_observe_burst(tCaptureBridge * self, int32_t frames) {
 
         uint32_t needed  = (uint32_t)fmin((double)self->burstFrames, ceil(fmax(self->burstAhead, 0.0)));
 
+        // notes §42 - a host that hands over more does so again at once; one early call does not
         if ((needed > self->observedMaxFrames) && (needed <= ceiling)) {
-            self->observedMaxFrames = needed;
+            if ((self->observedMaxFrames == 0) || (self->largerCycles > 0)) {
+                self->observedMaxFrames = (self->largerCycles > 0) ? (uint32_t)fmin(needed, self->largerFrames) : needed;
+                self->largerCycles      = 0;
+            } else {
+                self->largerFrames = needed;
+                self->largerCycles = LARGER_WITHIN;
+            }
+        } else if (self->largerCycles > 0) {
+            self->largerCycles--;
         }
         self->burstFrames = (uint32_t)frames;
         self->burstAhead  = ahead;
@@ -379,6 +432,70 @@ static void capture_callback(void * user, const float * input, float * output, u
     }
 }
 
+// notes §39 - the device's thread, playing the host's sound. The ring is in the host's frames, the setpoint in the device's
+static void play_callback(void * user, const float * input, float * output, uint32_t frames) {
+    (void)input;
+
+    tCaptureBridge * self     = (tCaptureBridge *)user;
+    uint32_t         channels = self->captureChannels;
+
+    memset(output, 0, (size_t)frames * channels * sizeof(float));
+
+    if (!self->running || (frames > self->widenFrames)) {
+        return;
+    }
+    atomic_store(&self->pulledAt, AudioGetCurrentHostTime());
+
+    double           perFrame = 1.0 / self->nominalRatio;
+    double           setpoint = atomic_load(&self->snapSetpoint) * perFrame;
+
+    if (atomic_load(&self->needResync)) {
+        if (ring_fill(&self->ring) < (uint64_t)setpoint) {
+            return;
+        }
+        ring_resync(&self->ring, (uint32_t)setpoint);
+        resampler_reset(&self->resampler);
+        drift_reset(&self->drift);
+        drift_set_setpoint(&self->drift, setpoint);
+        atomic_store(&self->needResync, false);
+        self->fadeLeft = PLAY_FADE;
+
+        if (self->primed) {
+            atomic_fetch_add(&self->resyncs, 1);
+            self->hooks.wake(self->hooks.user);
+        }
+        self->primed   = true;
+    }
+    double           ratio    = perFrame * (1.0 + drift_update(&self->drift, (double)ring_fill(&self->ring), (double)frames / self->openDeviceRate));
+    uint32_t         needed   = resampler_needed(&self->resampler, frames, ratio);
+
+    needed = (needed > self->pullCapacity) ? self->pullCapacity : needed;
+
+    if (needed > 0) {
+        if (!ring_read(&self->ring, self->pullBuffer, needed)) {
+            atomic_store(&self->needResync, true);
+        }
+        resampler_push(&self->resampler, self->pullBuffer, needed);
+    }
+    resampler_process(&self->resampler, self->widen, frames, ratio);
+
+    for (uint32_t i = 0; (i < frames) && (self->fadeLeft > 0); i++, self->fadeLeft--) {
+        float level = 1.0f - ((float)self->fadeLeft / (float)PLAY_FADE);
+
+        self->widen[(i * 2) + 0] *= level;
+        self->widen[(i * 2) + 1] *= level;
+    }
+
+    if (channels == 2) {
+        memcpy(output, self->widen, (size_t)frames * 2 * sizeof(float));
+        return;
+    }
+
+    for (uint32_t i = 0; i < frames; i++) {
+        output[i] = 0.5f * (self->widen[i * 2] + self->widen[(i * 2) + 1]);
+    }
+}
+
 double capture_bridge_now_ms(void) {
     struct timespec ts;
 
@@ -395,7 +512,7 @@ static tSharedDevice * shared_find(AudioObjectID id, bool add) {
             return &gShared[i];
         }
 
-        if ((free == NULL) && (gShared[i].id == 0)) {
+        if ((free == NULL) && ((gShared[i].id == 0) || ((gShared[i].holderCount == 0) && (gShared[i].restoredRate > 0.0)))) {
             free = &gShared[i];
         }
     }
@@ -484,7 +601,15 @@ static void shared_release(tCaptureBridge * self) {
                 synthlib_log_line("restored device settings: %u frames, %.0f Hz", shared->originalFrames,
                                   shared->originalRate);
             }
+            double rate = shared->originalRate;
+
             memset(shared, 0, sizeof(*shared));
+
+            if (rate > 0.0) {
+                shared->id           = id;
+                shared->restoredRate = rate;
+                shared->restoredAtMs = capture_bridge_now_ms();
+            }
         }
     }
     pthread_mutex_unlock(&gSharedLock);
@@ -511,6 +636,7 @@ bool capture_bridge_open(tCaptureBridge * self, const tDeviceInfo * info, const 
     double                   unlockedAt = capture_bridge_now_ms();
 
     self->captureChannels = settings->channels;
+    self->plays           = settings->plays;
 
     pthread_mutex_unlock(&self->configLock);
 
@@ -528,6 +654,13 @@ bool capture_bridge_open(tCaptureBridge * self, const tDeviceInfo * info, const 
     double                   setRate    = 0.0;
 
     if (shared != NULL) {
+        // notes §44
+        while (  (shared->restoredRate > 0.0) && (device_sample_rate(info->id) != shared->restoredRate)
+              && ((capture_bridge_now_ms() - shared->restoredAtMs) < RATE_SETTLE_MS)) {
+            usleep(10000);
+        }
+        shared->restoredRate = 0.0;
+
         if (shared->holderCount == 0) {
             shared->foreign = device_is_running_somewhere(info->id);
         }
@@ -537,7 +670,7 @@ bool capture_bridge_open(tCaptureBridge * self, const tDeviceInfo * info, const 
             self->sharedDevice                     = info->id;
             self->keptDevice                       = 0;
         }
-        deviceIsShared = shared->foreign;
+        deviceIsShared       = shared->foreign;
     } else {
         deviceIsShared = device_is_running_somewhere(info->id);     // the record is full: the old rule
     }
@@ -655,7 +788,7 @@ bool capture_bridge_open(tCaptureBridge * self, const tDeviceInfo * info, const 
         atomic_store(&self->framesRetryAtMs, 0.0);
     }
     self->nominalRatio        = deviceRate / self->hostRate;
-    self->deviceLatency       = device_latency_frames(info->id, true);
+    self->deviceLatency       = device_latency_frames(info->id, !self->plays);
     self->manualSetpoint      = (settings->targetMs > 0.0);
     self->setpointFrames      = self->manualSetpoint
                      ? ((settings->targetMs / 1000.0) * deviceRate)
@@ -686,6 +819,12 @@ bool capture_bridge_open(tCaptureBridge * self, const tDeviceInfo * info, const 
                       (unsigned)((self->setpointFrames + resampler_latency_frames() + (double)self->deviceLatency)
                                  / self->nominalRatio));
 
+    // What goes through the ring and the resampler is on the clock of whoever fills the ring
+    double       inRate              = self->plays ? self->hostRate : deviceRate;
+    double       inPerOut            = self->plays ? (self->hostRate / deviceRate) : self->nominalRatio;
+    uint32_t     callbackMost        = deviceFrames * 4;
+    uint32_t     outMost             = self->plays ? callbackMost : self->hostMaxFrames;
+
     uint32_t     ringFrames          = (uint32_t)(self->setpointFrames * 8.0)
                                        + (4 * (deviceFrames + self->hostMaxFrames));
 
@@ -693,25 +832,26 @@ bool capture_bridge_open(tCaptureBridge * self, const tDeviceInfo * info, const 
         goto failed_unlocked;
     }
 
-    if (!resampler_init(&self->resampler, CAPTURE_BRIDGE_CHANNELS, self->nominalRatio, self->hostMaxFrames)) {
+    if (!resampler_init(&self->resampler, CAPTURE_BRIDGE_CHANNELS, inPerOut, outMost)) {
         goto failed_unlocked;
     }
-    self->pullCapacity     = (uint32_t)((double)self->hostMaxFrames * self->nominalRatio * 1.5) + (4 * RESAMPLER_TAPS);
+    self->pullCapacity     = (uint32_t)((double)outMost * inPerOut * 1.5) + (4 * RESAMPLER_TAPS);
     self->pullBuffer       = (float *)calloc((size_t)self->pullCapacity * CAPTURE_BRIDGE_CHANNELS, sizeof(float));
     self->interleaved      = (float *)calloc((size_t)self->hostMaxFrames * CAPTURE_BRIDGE_CHANNELS, sizeof(float));
-    self->widen            = (float *)calloc((size_t)deviceFrames * 4 * CAPTURE_BRIDGE_CHANNELS, sizeof(float));
+    self->widen            = (float *)calloc((size_t)callbackMost * CAPTURE_BRIDGE_CHANNELS, sizeof(float));
+    self->widenFrames      = callbackMost;
 
     if ((self->pullBuffer == NULL) || (self->interleaved == NULL) || (self->widen == NULL)) {
         goto failed_unlocked;
     }
     tDriftConfig config              = drift_default_config();
 
-    drift_init(&self->drift, &config, deviceRate, self->setpointFrames);
+    drift_init(&self->drift, &config, inRate, self->setpointFrames * (self->plays ? inPerOut : 1.0));
 
     self->gPhaseOpen       = capture_bridge_now_ms();
 
-    if (!device_open(&self->stream, info->id, true, settings->firstChannel, self->captureChannels,
-                     deviceFrames * 4, capture_callback, self)) {
+    if (!device_open(&self->stream, info->id, !self->plays, settings->firstChannel, self->captureChannels,
+                     callbackMost, self->plays ? play_callback : capture_callback, self)) {
         synthlib_log_line("device_open failed for '%s' (%u ch from %u)", info->name, atomic_load(&self->captureChannels),
                           settings->firstChannel + 1);
         goto failed_unlocked;
@@ -722,6 +862,7 @@ bool capture_bridge_open(tCaptureBridge * self, const tDeviceInfo * info, const 
     }
     pthread_mutex_lock(&self->configLock);   // notes §7 - the rest is quick, and is what the host reads
     self->openUnlockedMs   = capture_bridge_now_ms() - unlockedAt;
+    pthread_mutex_lock(&self->renderLock);
 
     // notes §33
     atomic_store(&self->ring.underflows, 0);
@@ -730,8 +871,11 @@ bool capture_bridge_open(tCaptureBridge * self, const tDeviceInfo * info, const 
     self->primed           = false;
 
     atomic_store(&self->needResync, true);
-    self->running          = true;
 
+    self->fadeLeft         = 0;
+    self->passLeft         = 0.0;
+    self->openedAt         = AudioGetCurrentHostTime();
+    atomic_store(&self->pulledAt, 0);
     self->openDeviceFrames = deviceFrames;
     self->openDeviceRate   = deviceRate;
 
@@ -742,6 +886,8 @@ bool capture_bridge_open(tCaptureBridge * self, const tDeviceInfo * info, const 
     atomic_store(&self->retuneState, ((self->observedMaxFrames > 0) || self->manualSetpoint)
                       ? eRetuneSettled : eRetuneWatching);
     publish_snapshot(self);
+    self->running          = true;           // last: a device playing is already calling, and waits for this
+    pthread_mutex_unlock(&self->renderLock);
 
     return true;
 
@@ -758,6 +904,8 @@ failed_unlocked:
 
 // configLock held
 void capture_bridge_close(tCaptureBridge * self) {
+    pthread_mutex_lock(&self->renderLock);
+
     if (self->running) {
         device_close(&self->stream);
         ring_free(&self->ring);
@@ -769,6 +917,8 @@ void capture_bridge_close(tCaptureBridge * self) {
     self->setpointFrames = 0.0;
     self->deviceLatency  = 0;
     publish_snapshot(self);
+    free_buffers(self);
+    pthread_mutex_unlock(&self->renderLock);
 
     // notes §25, §6
     shared_release(self);
@@ -776,8 +926,6 @@ void capture_bridge_close(tCaptureBridge * self) {
     // notes §37
     self->observedFrames = 0;
     atomic_store(&self->retuneState, (self->observedMaxFrames > 0) ? eRetuneSettled : eRetuneWatching);
-
-    free_buffers(self);
 }
 
 // notes §23, §31 - the worker's: takes the setpoint the host's real block size asks for. False when nothing is open
@@ -791,14 +939,18 @@ bool capture_bridge_retune(tCaptureBridge * self) {
     }
     double before = self->setpointFrames;
 
+    pthread_mutex_lock(&self->renderLock);
     self->setpointFrames = minimum_setpoint_for_host(self, self->observedMaxFrames) * AUTO_MARGIN;
 
-    drift_set_setpoint(&self->drift, self->setpointFrames);
+    if (!self->plays) {
+        drift_set_setpoint(&self->drift, self->setpointFrames);      // playing, the device's thread does it as it resyncs
+    }
     publish_snapshot(self);
 
     // The ring holds more than the new setpoint wants, so snap it down rather than waiting for
     // the loop to drain it at a few hundred ppm - which would take minutes.
     atomic_store(&self->needResync, true);
+    pthread_mutex_unlock(&self->renderLock);
 
     // Reads both ways: reclaiming frames when the host uses less than it declared, and
     // CLAIMING them when it hands over more per callback than either number suggested.
@@ -837,6 +989,22 @@ bool capture_bridge_frames_arrived(tCaptureBridge * self) {
 }
 
 // notes §4 - the worker's
+bool capture_bridge_rate_moved(tCaptureBridge * self) {
+    double now  = capture_bridge_now_ms();
+
+    if (!self->running || (self->sharedDevice == 0) || ((now - self->rateMovedAtMs) < RATE_MOVED_MS)) {
+        return false;
+    }
+    double rate = device_sample_rate(self->sharedDevice);
+
+    if ((rate <= 0.0) || (rate == self->openDeviceRate)) {
+        return false;
+    }
+    self->rateMovedAtMs = now;
+    synthlib_log_line("the device went from %.0f to %.0f Hz under us - opening it again", self->openDeviceRate, rate);
+    return true;
+}
+
 void capture_bridge_log_resyncs(tCaptureBridge * self) {
     if ((unsigned)atomic_load(&self->resyncs) != self->resyncsLogged) {
         self->resyncsLogged = (unsigned)atomic_load(&self->resyncs);
@@ -849,30 +1017,32 @@ void capture_bridge_log_resyncs(tCaptureBridge * self) {
     }
 }
 
-// The audio thread's, after observe_burst. False is silence; true keeps configLock until capture_bridge_render_done(),
+// The audio thread's, after observe_burst. False is silence; true keeps renderLock until capture_bridge_render_done(),
 // so what the caller reads of this block is still its own
 bool capture_bridge_render(tCaptureBridge * self, float ** out, int32_t frames, float gain, double * fillFrames) {
     // notes §38
-    if (pthread_mutex_trylock(&self->configLock) != 0) {
+    if (pthread_mutex_trylock(&self->renderLock) != 0) {
         silence(out, frames);
         return false;
     }
 
-    if (!self->running) {
+    if (!self->running || self->plays) {
         silence(out, frames);
-        pthread_mutex_unlock(&self->configLock);
+        pthread_mutex_unlock(&self->renderLock);
         return false;
     }
 
     // Same start-up and recovery rule as the command line bridge: hold silence until there is
     // a setpoint's worth to snap to, then resync so the loop opens with zero error.
     if (atomic_load(&self->needResync)) {
-        if (ring_fill(&self->ring) < (uint64_t)self->setpointFrames) {
+        double target = self->setpointFrames - (self->callAhead * self->nominalRatio);      // notes §41
+
+        if (ring_fill(&self->ring) < (uint64_t)target) {
             silence(out, frames);
-            pthread_mutex_unlock(&self->configLock);
+            pthread_mutex_unlock(&self->renderLock);
             return false;
         }
-        ring_resync(&self->ring, (uint32_t)self->setpointFrames);
+        ring_resync(&self->ring, (uint32_t)target);
         resampler_reset(&self->resampler);
         drift_reset(&self->drift);
         atomic_store(&self->needResync, false);
@@ -889,7 +1059,7 @@ bool capture_bridge_render(tCaptureBridge * self, float ** out, int32_t frames, 
 
     double   fill       = (double)ring_fill(&self->ring);
     double   interval   = (double)frames / self->hostRate;
-    double   correction = drift_update(&self->drift, fill, interval);
+    double   correction = drift_update(&self->drift, fill + (self->callAhead * self->nominalRatio), interval);
     double   ratio      = self->nominalRatio * (1.0 + correction);
 
     uint32_t needed     = resampler_needed(&self->resampler, (uint32_t)frames, ratio);
@@ -918,6 +1088,74 @@ bool capture_bridge_render(tCaptureBridge * self, float ** out, int32_t frames, 
 }
 
 void capture_bridge_render_done(tCaptureBridge * self) {
-    pthread_mutex_unlock(&self->configLock);
+    pthread_mutex_unlock(&self->renderLock);
 }
 
+// notes §39 - what was refused the device goes to the host, and for a while after: a host running faster than the device can
+// play is exporting, and one whose device has stopped should not go silent
+static bool handing_back(tCaptureBridge * self, int32_t frames) {
+    if (self->passLeft <= 0.0) {
+        return false;
+    }
+    self->passLeft -= (double)frames;
+
+    if (self->passLeft <= 0.0) {
+        double took = capture_bridge_frames_between(self, self->passFrom, self->blockActualHostTime);
+
+        if (took < (self->hostRate * 0.9)) {
+            self->passLeft = self->hostRate;
+            self->passFrom = self->blockActualHostTime;
+        }
+    }
+    return self->passLeft > 0.0;
+}
+
+// The audio thread's, after observe_burst
+bool capture_bridge_play(tCaptureBridge * self, const float *const * in, uint32_t inChannels, int32_t frames, float gain, double * fillFrames) {
+    if (pthread_mutex_trylock(&self->renderLock) != 0) {
+        return false;
+    }
+
+    if (!self->running || !self->plays || handing_back(self, frames)) {
+        pthread_mutex_unlock(&self->renderLock);
+        return false;
+    }
+    observe_block(self, frames);
+
+    // Some take a second and more to start. Until then there is nothing to fill the ring for
+    if (atomic_load(&self->pulledAt) == 0) {
+        bool waiting = capture_bridge_frames_between(self, self->openedAt, self->blockActualHostTime) < (self->hostRate * PLAY_START_SECONDS);
+
+        pthread_mutex_unlock(&self->renderLock);
+        *fillFrames = 0.0;
+        return waiting;
+    }
+    *fillFrames = (double)ring_fill(&self->ring) * self->nominalRatio;      // in the device's frames, as the setpoint is
+
+    const float * left  = (inChannels > 0) ? in[0] : NULL;
+    const float * right = (inChannels > 1) ? in[1] : left;
+    bool          took  = true;
+
+    for (int32_t at = 0; (at < frames) && took;) {
+        int32_t run = frames - at;
+
+        run  = (run > (int32_t)self->hostMaxFrames) ? (int32_t)self->hostMaxFrames : run;
+
+        for (int32_t i = 0; i < run; i++) {
+            self->interleaved[(i * 2) + 0] = (left != NULL) ? (left[at + i] * gain) : 0.0f;
+            self->interleaved[(i * 2) + 1] = (right != NULL) ? (right[at + i] * gain) : 0.0f;
+        }
+
+        took = ring_write(&self->ring, self->interleaved, (uint32_t)run);
+        at  += run;
+    }
+
+    if (!took) {
+        atomic_store(&self->needResync, true);
+        self->passLeft = self->hostRate;
+        self->passFrom = self->blockActualHostTime;
+    }
+    pthread_mutex_unlock(&self->renderLock);
+
+    return took;
+}

@@ -49,7 +49,6 @@ static double sinc(double x) {
     if (fabs(x) < 1e-12) {
         return 1.0;
     }
-
     double px = M_PI * x;
 
     return sin(px) / px;
@@ -67,21 +66,20 @@ static void build_table(tResampler * rs) {
     double i0Beta = bessel_i0(KAISER_BETA);
 
     for (int p = 0; p <= RESAMPLER_PHASES; p++) {
-        double phase = (double)p / (double)RESAMPLER_PHASES;
-        double sum   = 0.0;
-        float * row  = rs->coef + (size_t)p * RESAMPLER_TAPS;
+        double  phase = (double)p / (double)RESAMPLER_PHASES;
+        double  sum   = 0.0;
+        float * row   = rs->coef + (size_t)p * RESAMPLER_TAPS;
 
         for (int k = 0; k < RESAMPLER_TAPS; k++) {
             // Distance, in input samples, from the point being reconstructed to this tap's sample.
-            double d = (double)(k - HALF_TAPS + 1) - phase;
-            double t = d / (double)HALF_TAPS;
+            double d      = (double)(k - HALF_TAPS + 1) - phase;
+            double t      = d / (double)HALF_TAPS;
 
             if (t < -1.0) {
                 t = -1.0;
             } else if (t > 1.0) {
                 t = 1.0;
             }
-
             double window = bessel_i0(KAISER_BETA * sqrt(1.0 - (t * t))) / i0Beta;
             double h      = cutoff * sinc(cutoff * d) * window;
 
@@ -110,16 +108,15 @@ bool resampler_init(tResampler * rs, uint32_t channels, double nominalRatio, uin
     // running above nominal while the loop pulls a deep buffer back down.
     double worstRatio = (nominalRatio > 1.0 ? nominalRatio : 1.0) * 1.05;
 
-    rs->capacity = (uint32_t)((double)maxOutFrames * worstRatio) + (4 * RESAMPLER_TAPS) + 256;
+    rs->capacity     = (uint32_t)((double)maxOutFrames * worstRatio) + (4 * RESAMPLER_TAPS) + 256;
 
-    rs->coef   = (float *)calloc((size_t)(RESAMPLER_PHASES + 1) * RESAMPLER_TAPS, sizeof(float));
-    rs->buffer = (float *)calloc((size_t)rs->capacity * channels, sizeof(float));
+    rs->coef         = (float *)calloc((size_t)(RESAMPLER_PHASES + 1) * RESAMPLER_TAPS, sizeof(float));
+    rs->buffer       = (float *)calloc((size_t)rs->capacity * channels, sizeof(float));
 
     if ((rs->coef == NULL) || (rs->buffer == NULL)) {
         resampler_free(rs);
         return false;
     }
-
     build_table(rs);
     resampler_reset(rs);
 
@@ -146,7 +143,6 @@ uint32_t resampler_needed(const tResampler * rs, uint32_t outFrames, double rati
     if (outFrames == 0) {
         return 0;
     }
-
     // The last output sample reads taps up to HALF_TAPS ahead of its own position, so the buffer
     // has to extend that far past it.
     double   lastPos  = rs->pos + ((double)(outFrames - 1) * ratio);
@@ -163,11 +159,24 @@ void resampler_push(tResampler * rs, const float * in, uint32_t frames) {
         rs->overruns++;
         return;
     }
-
     memcpy(rs->buffer + ((size_t)rs->count * rs->channels), in,
            (size_t)frames * rs->channels * sizeof(float));
 
     rs->count += frames;
+}
+
+// notes §2 - the usual case, with leave to add in any order, which is what lets it run several taps at a time
+static void stereo_sum(const float * in, const float * coefs, float * out) {
+#pragma clang fp reassociate(on)
+    float left = 0.0f, right = 0.0f;
+
+    for (int k = 0; k < RESAMPLER_TAPS; k++) {
+        left  += in[(k * 2) + 0] * coefs[k];
+        right += in[(k * 2) + 1] * coefs[k];
+    }
+
+    out[0] = left;
+    out[1] = right;
 }
 
 void resampler_process(tResampler * rs, float * out, uint32_t outFrames, double ratio) {
@@ -175,30 +184,34 @@ void resampler_process(tResampler * rs, float * out, uint32_t outFrames, double 
     float    coefs[RESAMPLER_TAPS];
 
     for (uint32_t j = 0; j < outFrames; j++) {
-        double t    = rs->pos + ((double)j * ratio);
-        int32_t i   = (int32_t)floor(t);
-        double frac = t - (double)i;
+        double        t     = rs->pos + ((double)j * ratio);
+        int32_t       i     = (int32_t)floor(t);
+        double        frac  = t - (double)i;
 
         // Interpolate between the two nearest phases of the table. Doing this once per output
         // frame and then reusing the taps across channels keeps the per-channel inner loop to a
         // plain multiply-accumulate.
-        double   phase = frac * (double)RESAMPLER_PHASES;
-        int32_t  p0    = (int32_t)phase;
-        float    pf    = (float)(phase - (double)p0);
+        double        phase = frac * (double)RESAMPLER_PHASES;
+        int32_t       p0    = (int32_t)phase;
+        float         pf    = (float)(phase - (double)p0);
 
         if (p0 >= RESAMPLER_PHASES) {
             p0 = RESAMPLER_PHASES - 1;
             pf = 1.0f;
         }
-
-        const float * row0 = rs->coef + ((size_t)p0 * RESAMPLER_TAPS);
-        const float * row1 = row0 + RESAMPLER_TAPS;
+        const float * row0  = rs->coef + ((size_t)p0 * RESAMPLER_TAPS);
+        const float * row1  = row0 + RESAMPLER_TAPS;
 
         for (int k = 0; k < RESAMPLER_TAPS; k++) {
             coefs[k] = row0[k] + (pf * (row1[k] - row0[k]));
         }
 
-        int32_t base = i - HALF_TAPS + 1;
+        int32_t       base  = i - HALF_TAPS + 1;
+
+        if (channels == 2) {
+            stereo_sum(rs->buffer + ((size_t)base * 2), coefs, out + ((size_t)j * 2));
+            continue;
+        }
 
         for (uint32_t ch = 0; ch < channels; ch++) {
             float acc = 0.0f;
@@ -220,7 +233,6 @@ void resampler_process(tResampler * rs, float * out, uint32_t outFrames, double 
         if ((uint32_t)drop > rs->count) {
             drop = (int32_t)rs->count;
         }
-
         memmove(rs->buffer, rs->buffer + ((size_t)drop * channels),
                 (size_t)(rs->count - (uint32_t)drop) * channels * sizeof(float));
 

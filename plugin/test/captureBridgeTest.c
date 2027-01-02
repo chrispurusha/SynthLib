@@ -113,9 +113,9 @@ uint32_t device_latency_frames(AudioObjectID id, bool isInput) {
 
 bool device_open(tDeviceStream * stream, AudioObjectID id, bool isInput, uint32_t first, uint32_t channels, uint32_t maxFrames,
                  tDeviceCallback callback, void * user) {
-    (void)isInput;
     memset(stream, 0, sizeof(*stream));
     stream->id           = id;
+    stream->isInput      = isInput;
     stream->firstChannel = first;
     stream->channels     = channels;
     stream->callback     = callback;
@@ -145,11 +145,31 @@ void device_close(tDeviceStream * stream) {
     stream->scratch = NULL;
 }
 
+static double gHeard, gHeardStep;      // what the device was given: its sum of squares, and its largest step
+static long   gHeardFrames;
+static float  gHeardLast;
+
 static void feed(void) {
-    static float input[4096];
+    static float input[4096], output[4096];
 
     for (int s = 0; s < gDevice.open; s++) {
         tDeviceStream * stream = gDevice.streams[s];
+
+        if (!stream->isInput) {
+            stream->callback(stream->user, NULL, output, gDevice.frames);
+
+            for (uint32_t i = 0; i < gDevice.frames; i++) {
+                float value = output[i * stream->channels];
+
+                gHeard    += (double)value * value;
+                gHeardStep = fmax(gHeardStep, fabs((double)value - gHeardLast));
+                gHeardLast = value;
+                gHeardFrames++;
+                CHECK((stream->channels == 1) || (output[(i * 2) + 1] == value));
+            }
+
+            continue;
+        }
 
         for (uint32_t i = 0; i < gDevice.frames; i++) {
             float value = 0.5f * (float)sin((double)(gDevice.played + i) * 2.0 * M_PI * 1000.0 / 48000.0);
@@ -247,6 +267,134 @@ static void play(tCaptureBridge * bridge, double seconds, double * rms, double *
     *rms = sqrt(sum / (375.0 * 128.0));
 }
 
+// The host's tone out of the device. calls: how many blocks the host hands over at once; gives back how many were not taken
+static int play_out(tCaptureBridge * bridge, double seconds, int calls, double speed) {
+    static uint64_t sent;
+    float           left[128], right[128];
+    double          hostNext = (double)gNow;
+    int             cycles = (int)(seconds * 375.0 / calls), refused = 0;
+
+    gHeard       = gHeardStep = 0.0;
+    gHeardFrames = 0;
+
+    for (int b = 0; b < cycles; b++) {
+        while (gDevice.open && (gDevice.next <= hostNext)) {
+            gNow = (uint64_t)gDevice.next;
+            feed();
+        }
+        gNow      = (uint64_t)hostNext;
+
+        for (int c = 0; c < calls; c++) {
+            const float * in[2] = {left, right};
+            double        fill  = 0.0;
+
+            for (int i = 0; i < 128; i++, sent++) {
+                left[i] = right[i] = 0.25f * (float)sin((double)sent * 2.0 * M_PI * 1000.0 / 48000.0);
+            }
+
+            capture_bridge_block_begin(bridge, 128);
+            capture_bridge_observe_burst(bridge, 128);
+            refused += capture_bridge_play(bridge, in, 2, 128, 2.0f, &fill) ? 0 : 1;
+            gNow    += 2000;
+        }
+
+        if (atomic_load(&bridge->retuneState) == eRetuneRequested) {
+            (void)capture_bridge_retune(bridge);
+        }
+        hostNext += calls * 128.0 / 48000.0 * 1e9 / speed;
+    }
+
+    return refused;
+}
+
+static double heard(void) {
+    return sqrt(gHeard / (double)gHeardFrames);
+}
+
+static void playing_tests(double loud, double steep) {
+    static tCaptureBridge        bridge;
+    const tCaptureBridgeSettings stereo = {.frames = 64, .channels = 2, .plays = true};
+
+    capture_bridge_init(&bridge, &kHooks);
+    gDevice.frames = 256;
+
+    // ---- every rate, another clock, and a host that hands over one block or four at a time
+    for (int which = 0; which < 6; which++) {
+        gDevice.rate = (which % 3 == 0) ? 48000.0 : ((which % 3 == 1) ? 96000.0 : 44100.0);
+        gDevice.ppm  = 120.0;
+        int    calls   = (which < 3) ? 1 : 4;
+        double scale   = 48000.0 / gDevice.rate;
+
+        pthread_mutex_lock(&bridge.configLock);
+        capture_bridge_setup(&bridge, 48000.0, (calls == 1) ? 128 : 512);
+        CHECK(capture_bridge_open(&bridge, &kInfo, &stereo));
+        pthread_mutex_unlock(&bridge.configLock);
+        CHECK(play_out(&bridge, 5.0, calls, 1.0) == 0);
+        int    resyncs = atomic_load(&bridge.resyncs);
+
+        CHECK(play_out(&bridge, 40.0, calls, 1.0) == 0);
+        CHECK((fabs(heard() - loud) < 0.002) && (gHeardStep < (steep * scale * 1.05)) && (gHeardStep > (steep * scale * 0.95)));
+        CHECK(atomic_load(&bridge.resyncs) == resyncs);
+        close_it(&bridge);
+    }
+
+    gDevice.rate = 48000.0;
+    gDevice.ppm  = 0.0;
+
+    // ---- a save, which holds configLock, costs no block
+    CHECK(play_out(&bridge, 0.1, 1, 1.0) == 37);         // nothing open: the host keeps its sound
+    CHECK(open_with(&bridge, stereo));
+    CHECK(play_out(&bridge, 3.0, 1, 1.0) == 0);
+    pthread_mutex_lock(&bridge.configLock);
+    CHECK(play_out(&bridge, 1.0, 1, 1.0) == 0);
+    pthread_mutex_unlock(&bridge.configLock);
+    CHECK(fabs(heard() - loud) < 0.002);
+
+    // ---- an export nobody announced, 20 times as fast: the host soon has its sound back and keeps it, and then plays on
+    int blocks  = (int)(60.0 * 375.0);
+    int refused = play_out(&bridge, 60.0, 1, 20.0);
+
+    CHECK((refused > (blocks * 99 / 100)) && (refused < blocks));
+    (void)play_out(&bridge, 3.0, 1, 1.0);
+    CHECK(play_out(&bridge, 2.0, 1, 1.0) == 0);
+    CHECK((fabs(heard() - loud) < 0.002) && (gHeardStep < (steep * 1.05)));
+
+    // ---- the host stops and goes on: one restart, faded in
+    gNow        += 500000000ull;
+
+    while (gDevice.next <= (double)gNow) {
+        feed();
+    }
+    int before  = atomic_load(&bridge.resyncs);
+
+    (void)play_out(&bridge, 2.0, 1, 1.0);
+    CHECK((atomic_load(&bridge.resyncs) == (before + 1)) && (gHeardStep < (steep * 1.05)));
+    close_it(&bridge);
+
+    // ---- a device slow to start is waited for, in silence and with no fault counted; one that never starts is not
+    CHECK(open_with(&bridge, stereo));
+    gDevice.next = (double)gNow + 2.0e9;
+    CHECK(play_out(&bridge, 3.5, 1, 1.0) == 0);
+    CHECK(play_out(&bridge, 2.0, 1, 1.0) == 0);
+    CHECK((fabs(heard() - loud) < 0.002) && (atomic_load(&bridge.resyncs) == 0) && (gHeardStep < (steep * 1.05)));
+    close_it(&bridge);
+    CHECK(open_with(&bridge, stereo));
+    gDevice.next = (double)gNow + 60.0e9;
+    CHECK(play_out(&bridge, 4.5, 1, 1.0) == 0);
+    (void)play_out(&bridge, 1.0, 1, 1.0);
+    CHECK(play_out(&bridge, 1.0, 1, 1.0) == 375);
+    close_it(&bridge);
+
+    // ---- one channel is the two sides together
+    CHECK(open_with(&bridge, (tCaptureBridgeSettings){.frames = 64, .channels = 1, .plays = true}));
+    (void)play_out(&bridge, 3.0, 1, 1.0);
+    (void)play_out(&bridge, 2.0, 1, 1.0);
+    CHECK(fabs(heard() - loud) < 0.002);
+    close_it(&bridge);
+    CHECK((gDevice.frames == 256) && (gDevice.open == 0));
+    capture_bridge_free(&bridge);
+}
+
 int main(void) {
     static tCaptureBridge one, two;
     double                rms, step;
@@ -258,7 +406,7 @@ int main(void) {
     gDevice.rate      = 48000.0;
     gDevice.ppm       = 80.0;
     capture_bridge_init(&one, &kHooks);
-    CHECK(open_with(&one, (tCaptureBridgeSettings){64, 0.0, 0.0, 0, 2}) && (gDevice.frames == 64));
+    CHECK(open_with(&one, (tCaptureBridgeSettings){.frames = 64, .channels = 2}) && (gDevice.frames == 64));
     CHECK(capture_bridge_snapshot_latency(&one) > (128.0 + 64.0));
     play(&one, 40.0, &rms, &step);
     CHECK((fabs(rms - loud) < 0.002) && (step < (steep * 1.05)));
@@ -271,7 +419,7 @@ int main(void) {
 
     // ---- one channel feeds both sides, and a device that stops is picked up again
     gDevice.ppm       = 0.0;
-    CHECK(open_with(&one, (tCaptureBridgeSettings){0, 0.0, 0.0, 1, 1}) && (gDevice.frames == 256));
+    CHECK(open_with(&one, (tCaptureBridgeSettings){.firstChannel = 1, .channels = 1}) && (gDevice.frames == 256));
     play(&one, 3.0, &rms, &step);
     CHECK(fabs(rms - loud) < 0.002);
     gWoken            = 0;
@@ -281,7 +429,7 @@ int main(void) {
 
     // ---- two on one device: the first is told, and the settings go back with the last
     capture_bridge_init(&two, &kHooks);
-    CHECK(open_with(&two, (tCaptureBridgeSettings){128, 0.0, 0.0, 0, 2}) && (gMoved == 1) && (gMovedTo == 128));
+    CHECK(open_with(&two, (tCaptureBridgeSettings){.frames = 128, .channels = 2}) && (gMoved == 1) && (gMovedTo == 128));
     close_it(&two);
     CHECK(gDevice.frames == 128);
     close_it(&one);
@@ -289,22 +437,23 @@ int main(void) {
 
     // ---- another program has it: its settings stand
     gDevice.foreign   = true;
-    CHECK(open_with(&one, (tCaptureBridgeSettings){64, 0.0, 0.0, 0, 2}) && atomic_load(&one.deviceShared) && (gDevice.frames == 256));
+    CHECK(open_with(&one, (tCaptureBridgeSettings){.frames = 64, .channels = 2}) && atomic_load(&one.deviceShared) && (gDevice.frames == 256));
     close_it(&one);
     gDevice.foreign   = false;
 
     // ---- a device that will not open or start leaves nothing behind, and can be tried again
     gDevice.refuses   = true;
-    CHECK(!open_with(&one, (tCaptureBridgeSettings){64, 0.0, 0.0, 0, 2}) && (gDevice.frames == 256) && (one.stream.scratch == NULL));
+    CHECK(!open_with(&one, (tCaptureBridgeSettings){.frames = 64, .channels = 2}) && (gDevice.frames == 256) && (one.stream.scratch == NULL));
     gDevice.refuses   = false;
     gDevice.wontStart = true;
-    CHECK(!open_with(&one, (tCaptureBridgeSettings){64, 0.0, 0.0, 0, 2}) && (one.ring.buffer == NULL) && (one.pullBuffer == NULL));
+    CHECK(!open_with(&one, (tCaptureBridgeSettings){.frames = 64, .channels = 2}) && (one.ring.buffer == NULL) && (one.pullBuffer == NULL));
     gDevice.wontStart = false;
-    CHECK(open_with(&one, (tCaptureBridgeSettings){64, 0.0, 0.0, 0, 2}));
+    CHECK(open_with(&one, (tCaptureBridgeSettings){.frames = 64, .channels = 2}));
     play(&one, 3.0, &rms, &step);
     CHECK(fabs(rms - loud) < 0.002);
     close_it(&one);
 
+    playing_tests(loud, steep);
     capture_bridge_free(&one);
     capture_bridge_free(&two);
     printf("captureBridgeTest: %d checks, %d failed\n", gChecks, gFailed);

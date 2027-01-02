@@ -127,7 +127,7 @@ under the 20 ms the log reports from; vst3check passes.
 Headroom above the theoretical floor. The floor already covers the worst phase alignment between
 the two callbacks; this covers scheduling jitter - a device callback that runs late - which is
 not bounded by anything we control. 25% of a few hundred frames is a millisecond or two, which is
-cheap next to an audible dropout.
+cheap next to an audible dropout. The fixed share of it is in milliseconds since 2027-01-02: §43.
 
 ## 9. in `gb_bridge_setup_processing()`
 
@@ -557,8 +557,59 @@ host declares a different maximum.
 
 ## 38. in `gb_bridge_render()`
 
-TRYLOCK, NEVER LOCK. The worker holds this while it tears down and rebuilds the ring,
+TRYLOCK, NEVER LOCK, and since 2027-01-02 on a lock of its own (§40). The worker holds this while it tears down and rebuilds the ring,
 the resampler and the device - during which none of them may be touched. Blocking here
 would stall the host's audio thread on a CoreAudio device open, which is exactly the
 kind of thing that makes a DAW drop out. Failing to acquire it means a device change is
 in flight, and a block of silence is the right answer.
+
+## 39. Playing out (2027-01-02)
+
+`settings.plays` turns the bridge round: the host's sound goes to the device, on the device's own clock and at its own
+rate. The same ring, drift loop and resampler, with the two threads' parts exchanged. The host's block writes the ring
+(`capture_bridge_play()`) and the device's callback reads it through the resampler (`play_callback()`), so the drift loop
+runs on the device's thread and a start fades in over 128 frames.
+
+- The ring holds the host's frames; the setpoint, the floor and every latency figure stay in the device's, so one set of
+  formulas serves both directions.
+- `capture_bridge_play()` answers false when nothing took the block. The plug-in then hands the host its own sound, so a
+  track never goes silent because a card was unplugged or is still opening.
+- A ring that refuses a block means the host runs faster than the device can play (an export the host did not announce)
+  or the device has stopped. The sound goes to the host from then on, until a second of it takes at least 0.9 s.
+- A device can take a second or more to start. Until its first callback nothing is put in the ring, the host gets
+  silence and no fault is counted; after `PLAY_START_SECONDS` without one, the host gets its sound back.
+- One channel is the average of the two sides.
+
+## 40. `renderLock` (2027-01-02)
+
+The audio thread used to try `configLock`, which a host's save holds while it writes the state. A save at the wrong
+moment cost a block of sound. `renderLock` is held only around the exchange of the ring, the resampler and the stream,
+always inside `configLock`, and is the only one the audio thread tries.
+
+## 41. Late host calls (2027-01-02)
+
+A busy host calls late and then catches up. The ring is then briefly low for a reason that has nothing to do with the
+two clocks. The loop and the resync test now allow for how far a call is behind the steadiest grid seen
+(`observe_lateness()`); the grid itself may only move later by `STEADY_FOLLOW`, 200 parts per million, more than two
+clocks ever differ.
+
+## 42. A larger burst is believed the second time (2027-01-02)
+
+Two calls close together look like a host that hands over two blocks per callback. One catching-up call was enough to
+retune the buffer, which is a short silence and a new latency. A size has to come twice within four callbacks now.
+
+## 43. The margin is in milliseconds (2027-01-02)
+
+The floor had `2 * RESAMPLER_TAPS` in it, 128 frames: 2.7 ms at 48 kHz and half that at 96 kHz, for no reason tied to
+what it guards against, which is a late callback. It is 1.5 ms capturing and 2.5 ms playing out. Measured by simulating
+a busy host and a jittery device over the sizes from 32 to 512: with §41 and §42 in place the worst case at 48 kHz keeps
+29 frames spare on the shorter buffer, where the old code ran 5 short on the longer one. At 96 kHz one extreme case
+(512 against 32) still runs short, by less than before.
+
+## 44. A rate that is still moving (2027-01-02)
+
+A device whose rate is handed back does not change at once; the built-in speakers take several hundred milliseconds. A
+reopen in that time read the old rate, believed it, and then had the rate move underneath it: an endless run of short
+gaps. The release remembers what it asked for, and the next open waits for it, a second at most and without
+`configLock`. `capture_bridge_rate_moved()` covers the same thing done by another program: asked by the worker when the
+buffer has started again, and not more than once in five seconds.

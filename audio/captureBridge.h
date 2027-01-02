@@ -35,7 +35,7 @@ extern "C" {
 #include "resampler.h"
 #include "ring.h"
 
-// An audio device on its own clock, played into a host on another. notes §1
+// An audio device on its own clock, played into a host on another, or the other way: a host's sound played out of one. notes §1, §39
 
 #define CAPTURE_BRIDGE_CHANNELS    (2)     // what comes out; a single captured channel feeds both
 
@@ -46,6 +46,7 @@ typedef struct {
     double   targetMs;         // how much to keep in hand; 0 works it out
     uint32_t firstChannel;     // the caller has checked both against what the device has
     uint32_t channels;         // 1 or 2
+    bool     plays;            // notes §39 - the host's sound goes out to the device
 } tCaptureBridgeSettings;
 
 typedef struct {
@@ -91,6 +92,14 @@ typedef struct {
     double               burstAhead;          // notes §4 - the furthest past the host's pace in this burst
     double               paceAhead;           // ...and now, as of paceHostTime
     uint64_t             paceHostTime;
+
+    uint32_t             largerFrames;        // notes §42 - a larger burst seen once, and for how many callbacks it counts
+    int                  largerCycles;
+
+    // notes §41 - the host's own grid, by its earliest calls, and how far past it this call is; below 0, late
+    double               steadyAhead;
+    double               callAhead;
+    uint64_t             steadyHostTime;
     _Atomic unsigned     resyncsLogged;       // the worker's
     uint32_t             burstBefore;
 
@@ -139,7 +148,8 @@ typedef struct {
     // Set by the owner around a close and reopen of one device, so its settings are not handed back in between. Worker only.
     AudioObjectID    keepSettingsFor;
 
-    pthread_mutex_t  configLock;       // held by the worker while swapping devices; trylocked in process()
+    pthread_mutex_t  configLock;       // held by the worker while swapping devices, and by whoever reads the settings
+    pthread_mutex_t  renderLock;       // notes §40 - only around the swap itself, inside configLock; trylocked in process()
     double           openUnlockedMs;   // notes §7 - how long the last open ran with configLock released
 
     tRing            ring;
@@ -155,7 +165,17 @@ typedef struct {
     float *          interleaved;
     _Atomic bool     running;
     bool             primed;
+
+    // notes §39 - playing out. plays is written only while nothing runs
+    bool             plays;
+    uint32_t         widenFrames;             // what widen holds
+    uint32_t         fadeLeft;                // the device's thread: frames of the fade-in still to go
+    double           passLeft;                // the audio thread's: frames to hand back before trying the device again
+    uint64_t         passFrom;
+    _Atomic uint64_t pulledAt;                // when the device last asked for sound; 0 until it has
+    uint64_t         openedAt;
     double           openDeviceRate;
+    double           rateMovedAtMs;
     _Atomic bool     deviceShared;            // something outside this program had it running first, so its settings stand
     tDeviceStream    stream;
 } tCaptureBridge;
@@ -169,8 +189,9 @@ bool capture_bridge_open(tCaptureBridge * self, const tDeviceInfo * info, const 
 void capture_bridge_close(tCaptureBridge * self);
 
 // The worker's, when woken or when framesRetryAtMs falls due
-bool capture_bridge_frames_arrived(tCaptureBridge * self);         // true: open it again
-bool capture_bridge_retune(tCaptureBridge * self);                 // when retuneState is eRetuneRequested; true: the latency moved
+bool capture_bridge_frames_arrived(tCaptureBridge * self); // true: open it again
+bool capture_bridge_retune(tCaptureBridge * self);         // when retuneState is eRetuneRequested; true: the latency moved
+bool capture_bridge_rate_moved(tCaptureBridge * self);     // the worker's: true once, when the open device's rate was changed by something else
 void capture_bridge_log_resyncs(tCaptureBridge * self);
 
 // The audio thread's, in this order for each block
@@ -178,11 +199,15 @@ uint64_t capture_bridge_block_begin(tCaptureBridge * self, int32_t frames);
 void capture_bridge_observe_burst(tCaptureBridge * self, int32_t frames);
 bool capture_bridge_render(tCaptureBridge * self, float ** out, int32_t frames, float gain, double * fillFrames);
 void capture_bridge_render_done(tCaptureBridge * self);            // only after a true
+
+// In place of render, for a bridge opened with plays. False: nothing took it, so the host should have it. notes §39
+bool capture_bridge_play(tCaptureBridge * self, const float *const * in, uint32_t inChannels, int32_t frames, float gain, double * fillFrames);
 void capture_bridge_restart_timeline(tCaptureBridge * self);
 
 // Latency in the host's frames
 double capture_bridge_latency(tCaptureBridge * self);              // configLock held
 double capture_bridge_snapshot_latency(tCaptureBridge * self);     // any thread
+double capture_bridge_filter_frames(tCaptureBridge * self);        // the resampler's share, in the device's frames
 double capture_bridge_latency_for_fill(tCaptureBridge * self, double fillFrames);
 double capture_bridge_latency_measured(tCaptureBridge * self, double fillFrames, uint64_t at);
 
