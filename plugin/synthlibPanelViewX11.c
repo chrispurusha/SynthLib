@@ -32,11 +32,12 @@
 #include "renderBackend.h"
 #include "inputState.h"
 #include "synthlibPanelView.h"
+#include "synthlibDrop.h"
 #include "synthlibViewX11.h"
 #include "synthlibLog.h"
 
-#define KEY_UNKNOWN      (-1)     // GLFW's codes, written out as synthlibPanelView.m does
-#define WARP_RADIUS      (150)    // pixels from the anchor before a drag puts the pointer back - notes §5
+#define KEY_UNKNOWN    (-1)       // GLFW's codes, written out as synthlibPanelView.m does
+#define WARP_RADIUS    (150)      // pixels from the anchor before a drag puts the pointer back - notes §5
 
 typedef struct tPanelX11 {
     tSynthLibViewX11       view;        // what the VST3 wrapper sees; view.self is this
@@ -77,7 +78,7 @@ static int ignore_x_error(Display * display, XErrorEvent * error) {
 }
 
 // notes §3: a window the host has already destroyed (with ours inside it) must not end the host's process
-static void x_quietly(void (*call)(tPanelX11 * w), tPanelX11 * w) {
+static void x_quietly(void ( *call )(tPanelX11 * w), tPanelX11 * w) {
     int (*previous)(Display *, XErrorEvent *) = XSetErrorHandler(ignore_x_error);
 
     call(w);
@@ -89,21 +90,21 @@ static void x_quietly(void (*call)(tPanelX11 * w), tPanelX11 * w) {
 // not a 32-bit one whose alpha a compositor would show through
 static bool choose_config(void) {
     for (int multisample = (GFX_MSAA_SAMPLES > 1) ? 1 : 0; multisample >= 0; multisample--) {
-        const int attributes[] = {
+        const int     attributes[] = {
             GLX_X_RENDERABLE,   True,
             GLX_DRAWABLE_TYPE,  GLX_WINDOW_BIT,
             GLX_RENDER_TYPE,    GLX_RGBA_BIT,
             GLX_X_VISUAL_TYPE,  GLX_TRUE_COLOR,
-            GLX_RED_SIZE,       8,
-            GLX_GREEN_SIZE,     8,
-            GLX_BLUE_SIZE,      8,
+            GLX_RED_SIZE,                                        8,
+            GLX_GREEN_SIZE,                                      8,
+            GLX_BLUE_SIZE,                                       8,
             GLX_DOUBLEBUFFER,   True,
             GLX_SAMPLE_BUFFERS, multisample,
             GLX_SAMPLES,        multisample ? GFX_MSAA_SAMPLES : 0,
             None
         };
-        int           count   = 0;
-        GLXFBConfig * configs = glXChooseFBConfig(gDisplay, DefaultScreen(gDisplay), attributes, &count);
+        int           count        = 0;
+        GLXFBConfig * configs      = glXChooseFBConfig(gDisplay, DefaultScreen(gDisplay), attributes, &count);
 
         for (int i = 0; (configs != NULL) && (i < count); i++) {
             XVisualInfo * visual = glXGetVisualFromFBConfig(gDisplay, configs[i]);
@@ -224,6 +225,29 @@ static void redraw(tPanelX11 * w) {
     w->dirty = true;
 }
 
+// Files dragged onto the view: synthlibDrop.h
+static bool drop_over(void * self, int x, int y, bool inside) {
+    tPanelX11 * w     = (tPanelX11 *)self;
+    double      k     = logical_per_pixel(w);
+
+    sync(w);
+    bool        taken = (w->panel->dropOver == NULL) || w->panel->dropOver(w->user, x * k, y * k, inside);
+
+    redraw(w);
+    return taken;
+}
+
+static bool drop_files(void * self, int x, int y, const char *const * paths, int count) {
+    tPanelX11 * w     = (tPanelX11 *)self;
+    double      k     = logical_per_pixel(w);
+
+    sync(w);
+    bool        taken = w->panel->drop(w->user, x * k, y * k, paths, count);
+
+    redraw(w);
+    return taken;
+}
+
 static bool paused(tPanelX11 * w) {
     return (w->panel->paused != NULL) && w->panel->paused(w->user);
 }
@@ -263,19 +287,33 @@ static void push_modifiers(unsigned int state) {
 static int glfw_key_for_keysym(KeySym sym) {
     switch (sym) {
         case XK_Escape:    return 256;
+
         case XK_Return:    return 257;
+
         case XK_KP_Enter:  return 257;
+
         case XK_Tab:       return 258;
+
         case XK_BackSpace: return 259;
+
         case XK_Delete:    return 261;
+
         case XK_Right:     return 262;
+
         case XK_Left:      return 263;
+
         case XK_Down:      return 264;
+
         case XK_Up:        return 265;
+
         case XK_Prior:     return 266;
+
         case XK_Next:      return 267;
+
         case XK_Home:      return 268;
+
         case XK_End:       return 269;
+
         default:           return KEY_UNKNOWN;
     }
 }
@@ -413,12 +451,12 @@ static void move(tPanelX11 * w, int px, int py, bool buttonDown) {
 }
 
 static void release(tPanelX11 * w, int px, int py) {
-    double k = logical_per_pixel(w);
+    double k           = logical_per_pixel(w);
 
     if (w->panel->press == NULL) {
         return;
     }
-    bool wasCaptured = w->captured;
+    bool   wasCaptured = w->captured;
 
     end_drag(w);
 
@@ -444,8 +482,8 @@ static void context(tPanelX11 * w, int px, int py) {
 }
 
 static void key(tPanelX11 * w, XKeyEvent * event, bool isRepeat) {
-    char   text[16];
-    KeySym sym = NoSymbol;
+    char         text[16];
+    KeySym       sym       = NoSymbol;
 
     push_modifiers(event->state);
     XLookupString(event, text, sizeof(text), &sym, NULL);
@@ -469,6 +507,7 @@ static void key(tPanelX11 * w, XKeyEvent * event, bool isRepeat) {
 static void handle(tPanelX11 * w, XEvent * event) {
     switch (event->type) {
         case Expose:
+
             if (event->xexpose.count == 0) {
                 redraw(w);
             }
@@ -484,6 +523,7 @@ static void handle(tPanelX11 * w, XEvent * event) {
             break;
 
         case ConfigureNotify:
+
             if ((event->xconfigure.width != w->width) || (event->xconfigure.height != w->height)) {
                 w->width  = event->xconfigure.width;
                 w->height = event->xconfigure.height;
@@ -516,6 +556,7 @@ static void handle(tPanelX11 * w, XEvent * event) {
             break;
 
         case ButtonRelease:
+
             if (event->xbutton.button == Button1) {
                 push_modifiers(event->xbutton.state);
                 release(w, event->xbutton.x, event->xbutton.y);
@@ -529,6 +570,7 @@ static void handle(tPanelX11 * w, XEvent * event) {
             break;
 
         case LeaveNotify:
+
             if (!w->captured && !w->following && (w->panel->pointer != NULL)) {
                 point_at(w, -1.0e6, -1.0e6);
                 gPointedAt = NULL;
@@ -549,12 +591,13 @@ static void handle(tPanelX11 * w, XEvent * event) {
                 XEvent following;
 
                 XPeekEvent(gDisplay, &following);
-                gNextIsRepeat = (following.type == KeyPress) && (following.xkey.keycode == event->xkey.keycode) &&
-                                (following.xkey.time == event->xkey.time);
+                gNextIsRepeat = (following.type == KeyPress) && (following.xkey.keycode == event->xkey.keycode)
+                                && (following.xkey.time == event->xkey.time);
             }
             break;
 
         case FocusOut:
+
             // notes §9: NotifyPointer is only the press's own XSetInputFocus() passing by
             if ((w->captured || w->following) && (event->xfocus.detail != NotifyPointer)) {
                 end_drag(w);    // notes §3 of the Windows view: a release that never came
@@ -574,6 +617,10 @@ static void view_attach(void * self, unsigned long parent) {
 
     XReparentWindow(gDisplay, w->window, (Window)parent, 0, 0);
     XMapWindow(gDisplay, w->window);
+
+    if (w->panel->drop != NULL) {
+        synthlib_drop_x11_parented(gDisplay, w->window);
+    }
     XFlush(gDisplay);
     redraw(w);
 }
@@ -586,7 +633,17 @@ static void view_dispatch(void * self) {
         tPanelX11 * w;
 
         XNextEvent(gDisplay, &event);
-        w = view_for(event.xany.window);
+
+        Window      dropped = synthlib_drop_x11_window(&event);
+
+        w = view_for((dropped != None) ? dropped : event.xany.window);
+
+        if (dropped != None) {
+            if ((w != NULL) && (w->panel->drop != NULL)) {
+                synthlib_drop_x11_event(gDisplay, dropped, &event, &(tSynthLibDrop){w, drop_over, drop_files});
+            }
+            continue;
+        }
 
         if (w != NULL) {
             handle(w, &event);
@@ -637,6 +694,10 @@ static void view_destroy(void * self) {
     }
 
     end_drag(w);    // a host closing the editor mid-drag must not leave it without a pointer
+
+    if (w->panel->drop != NULL) {
+        synthlib_drop_x11_gone(gDisplay, w->window);
+    }
     gfx_detach_window((void *)(uintptr_t)w->window);
 
     if (glXGetCurrentContext() == w->context) {
@@ -650,7 +711,7 @@ static void view_destroy(void * self) {
 // notes §7: drawing waits for no vertical blank, so one editor's frame cannot hold up the host's interface
 static void no_vsync(tPanelX11 * w) {
     typedef void (*tSwapIntervalExt)(Display *, GLXDrawable, int);
-    typedef int  (*tSwapIntervalMesa)(unsigned int);
+    typedef int (*tSwapIntervalMesa)(unsigned int);
     tSwapIntervalExt  ext  = (tSwapIntervalExt)glXGetProcAddress((const GLubyte *)"glXSwapIntervalEXT");
     tSwapIntervalMesa mesa = (tSwapIntervalMesa)glXGetProcAddress((const GLubyte *)"glXSwapIntervalMESA");
     const char *      list = glXQueryExtensionsString(gDisplay, gVisual.screen);
@@ -668,7 +729,7 @@ void * synthlib_panel_view_create(const tSynthLibPanel * panel, void * user, dou
     if ((panel == NULL) || !ensure_display()) {
         return NULL;
     }
-    tPanelX11 * w = (tPanelX11 *)calloc(1, sizeof(tPanelX11));
+    tPanelX11 *          w          = (tPanelX11 *)calloc(1, sizeof(tPanelX11));
 
     if (w == NULL) {
         return NULL;
@@ -680,14 +741,14 @@ void * synthlib_panel_view_create(const tSynthLibPanel * panel, void * user, dou
     attributes.background_pixmap = None;
     attributes.event_mask        = ExposureMask | StructureNotifyMask | ButtonPressMask | ButtonReleaseMask |
                                    PointerMotionMask | LeaveWindowMask | KeyPressMask | KeyReleaseMask | FocusChangeMask;
-    w->panel   = panel;
-    w->user    = user;
-    w->width   = (width >= 1.0) ? (int)width : 1;
-    w->height  = (height >= 1.0) ? (int)height : 1;
-    w->window  = XCreateWindow(gDisplay, RootWindow(gDisplay, gVisual.screen), 0, 0, (unsigned int)w->width,
-                               (unsigned int)w->height, 0, gVisual.depth, InputOutput, gVisual.visual,
-                               CWColormap | CWBorderPixel | CWBackPixmap | CWEventMask, &attributes);
-    w->context = (w->window != 0) ? glXCreateNewContext(gDisplay, gConfig, GLX_RGBA_TYPE, gRootContext, True) : NULL;
+    w->panel                     = panel;
+    w->user                      = user;
+    w->width                     = (width >= 1.0) ? (int)width : 1;
+    w->height                    = (height >= 1.0) ? (int)height : 1;
+    w->window                    = XCreateWindow(gDisplay, RootWindow(gDisplay, gVisual.screen), 0, 0, (unsigned int)w->width,
+                                                 (unsigned int)w->height, 0, gVisual.depth, InputOutput, gVisual.visual,
+                                                 CWColormap | CWBorderPixel | CWBackPixmap | CWEventMask, &attributes);
+    w->context                   = (w->window != 0) ? glXCreateNewContext(gDisplay, gConfig, GLX_RGBA_TYPE, gRootContext, True) : NULL;
 
     if (w->context == NULL) {
         if (w->window != 0) {
@@ -695,6 +756,10 @@ void * synthlib_panel_view_create(const tSynthLibPanel * panel, void * user, dou
         }
         free(w);
         return NULL;
+    }
+
+    if (panel->drop != NULL) {
+        synthlib_drop_x11_aware(gDisplay, w->window);
     }
     make_current(w);
     no_vsync(w);

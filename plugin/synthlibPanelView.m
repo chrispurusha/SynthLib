@@ -46,9 +46,9 @@ typedef struct {
     NSPoint                pressedAt;  // in logical units
 } tPanelState;
 
-static Class gPanelViewClass = Nil;
-static char  gTimerKey       = 0;
-static char  gTitleMonitorKey = 0;
+static Class  gPanelViewClass  = Nil;
+static char   gTimerKey        = 0;
+static char   gTitleMonitorKey = 0;
 
 static void * gPointedAt;   // notes §17
 
@@ -165,6 +165,7 @@ static void panel_update_timer(NSView * self) {
 // The host owns the title bar, so its clicks do not reach the panel's mouseDown:.
 static void panel_remove_title_monitor(NSView * self) {
     id monitor = objc_getAssociatedObject(self, &gTitleMonitorKey);
+
     if (monitor != nil) {
         [NSEvent removeMonitor:monitor];
         objc_setAssociatedObject(self, &gTitleMonitorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -173,19 +174,21 @@ static void panel_remove_title_monitor(NSView * self) {
 
 static void panel_watch_title(NSView * self) {
     panel_remove_title_monitor(self);
+
     if ([self window] == nil) {
         return;
     }
     __weak NSView * weakView = self;
-    id monitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskLeftMouseDown handler:^NSEvent * (NSEvent * event) {
-        NSView * view = weakView;
-        if ((view != nil) && ([event window] == [view window])
-            && ([event locationInWindow].y > NSMaxY([[view window] contentLayoutRect]))) {
-            synthlib_popups_focus_lost();
-            panel_redraw(view);
-        }
-        return event;
-    }];
+    id              monitor  = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskLeftMouseDown handler:^NSEvent * (NSEvent * event) {
+                                    NSView * view = weakView;
+
+                                    if (  (view != nil) && ([event window] == [view window])
+                                       && ([event locationInWindow].y > NSMaxY([[view window] contentLayoutRect]))) {
+                                        synthlib_popups_focus_lost();
+                                        panel_redraw(view);
+                                    }
+                                    return event;
+                                }];
     objc_setAssociatedObject(self, &gTitleMonitorKey, monitor, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
@@ -305,8 +308,8 @@ static void panel_redraw(NSView * self) {
 // AppKit's origin is bottom left and the canvas's is top left, so y is flipped here rather than in
 // the drawing code - the renderer's coordinate space is shared with the applications and must not be
 // bent to suit one host view.
-static NSPoint panel_canvas_point(NSView * self, NSEvent * event) {
-    NSPoint local = [self convertPoint:[event locationInWindow] fromView:nil];
+static NSPoint panel_canvas_point_at(NSView * self, NSPoint inWindow) {
+    NSPoint local = [self convertPoint:inWindow fromView:nil];
     double  width = synthlib_panel_canvas_width(panel_state(self)->panel, panel_state(self)->user);
     double  scale = [self bounds].size.width / width;
 
@@ -314,6 +317,10 @@ static NSPoint panel_canvas_point(NSView * self, NSEvent * event) {
         scale = 1.0;
     }
     return NSMakePoint(local.x / scale, ([self bounds].size.height - local.y) / scale);
+}
+
+static NSPoint panel_canvas_point(NSView * self, NSEvent * event) {
+    return panel_canvas_point_at(self, [event locationInWindow]);
 }
 
 static void panel_pointer(NSView * self, double x, double y) {   // notes §17
@@ -618,6 +625,63 @@ static void panel_scrollWheel(NSView * self, SEL _cmd, NSEvent * event) {
     panel_redraw(self);
 }
 
+// notes §18: files dragged onto the view
+static NSArray<NSURL *> * dragged_files(id<NSDraggingInfo> info) {
+    return [[info draggingPasteboard] readObjectsForClasses:@[[NSURL class]] options:@{NSPasteboardURLReadingFileURLsOnlyKey: @YES}];
+}
+
+static NSDragOperation panel_draggingUpdated(NSView * self, SEL _cmd, id<NSDraggingInfo> info) {
+    tPanelState * st    = panel_state(self);
+    NSPoint       p     = panel_canvas_point_at(self, [info draggingLocation]);
+    BOOL          taken = NO;
+
+    (void)_cmd;
+
+    if ((st->panel != NULL) && (st->panel->drop != NULL) && ([dragged_files(info) count] > 0)) {
+        panel_sync(self);
+        taken = (st->panel->dropOver == NULL) || st->panel->dropOver(st->user, p.x, p.y, true);
+        panel_redraw(self);
+    }
+    return taken ? NSDragOperationCopy : NSDragOperationNone;
+}
+
+static void panel_draggingExited(NSView * self, SEL _cmd, id<NSDraggingInfo> info) {
+    tPanelState * st = panel_state(self);
+
+    (void)_cmd;
+    (void)info;
+
+    if ((st->panel != NULL) && (st->panel->dropOver != NULL)) {
+        panel_sync(self);
+        (void)st->panel->dropOver(st->user, 0.0, 0.0, false);
+        panel_redraw(self);
+    }
+}
+
+static BOOL panel_performDrag(NSView * self, SEL _cmd, id<NSDraggingInfo> info) {
+    tPanelState * st                       = panel_state(self);
+    NSPoint       p                        = panel_canvas_point_at(self, [info draggingLocation]);
+    NSArray *     files                    = dragged_files(info);
+    const char *  paths[SYNTHLIB_DROP_MAX] = {NULL};
+    int           count                    = 0;
+
+    for (NSURL * file in files) {
+        if (count < SYNTHLIB_DROP_MAX) {
+            paths[count++] = [[file path] fileSystemRepresentation];
+        }
+    }
+
+    panel_draggingExited(self, _cmd, info);
+
+    if ((count == 0) || (st->panel == NULL) || (st->panel->drop == NULL)) {
+        return NO;
+    }
+    BOOL          taken                    = st->panel->drop(st->user, p.x, p.y, paths, count) ? YES : NO;
+
+    panel_redraw(self);
+    return taken;
+}
+
 static void panel_removeFromSuperview(NSView * self, SEL _cmd) {
     if (panel_state(self)->captured) {          // a host closing the editor mid-drag must not leave the pointer hidden
         panel_state(self)->captured = NO;
@@ -674,6 +738,12 @@ static void panel_make_class(void) {
     class_addProtocol(cls, @protocol(NSDraggingSource));
     class_addMethod(cls, @selector(draggingSession:sourceOperationMaskForDraggingContext:), (IMP)panel_dragOperation, "Q@:@q");
 
+    // notes §18
+    class_addMethod(cls, @selector(draggingEntered:), (IMP)panel_draggingUpdated, "Q@:@");
+    class_addMethod(cls, @selector(draggingUpdated:), (IMP)panel_draggingUpdated, "Q@:@");
+    class_addMethod(cls, @selector(draggingExited:), (IMP)panel_draggingExited, "v@:@");
+    class_addMethod(cls, @selector(performDragOperation:), (IMP)panel_performDrag, [[NSString stringWithFormat:@"%s@:@", @encode(BOOL)] UTF8String]);
+
     objc_registerClassPair(cls);
     gPanelViewClass = cls;
 }
@@ -689,6 +759,9 @@ void * synthlib_panel_view_create(const tSynthLibPanel * panel, void * user, dou
     panel_state(view)->panel = panel;
     panel_state(view)->user  = user;
 
+    if ((panel != NULL) && (panel->drop != NULL)) {
+        [view registerForDraggedTypes:@[NSPasteboardTypeFileURL]];
+    }
     // The application chooses its backend from a saved setting at start-up; a plug-in has no such
     // setting and no window of its own, so the choice is asserted here before anything touches it.
     gfx_backend_choose(eRenderBackendMetal);

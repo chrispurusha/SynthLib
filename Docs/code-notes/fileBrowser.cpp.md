@@ -76,3 +76,12 @@ an absent disc or network drive can take seconds to answer. Paths are in the ANS
 
 Up and Down move the list a row, Page Up and Page Down a screenful. They scroll and choose nothing, so Return still acts
 on what was clicked. Left, Right, Home and End stay with the filename.
+
+## 10. The places on Linux (2027-01-01)
+
+The root is "Computer", and drives are those mounted under `/media/<user>`, or `/run/media/<user>`.
+
+## 11. `file_browser_places()` (2027-01-01)
+
+The sidebar's own list, for a panel with a browser of its own (OneShot's). It looks at the disks each time: ask when the list is
+opened or moves, not every frame.

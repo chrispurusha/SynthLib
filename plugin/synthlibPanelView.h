@@ -98,7 +98,15 @@ typedef struct {
     // OPTIONAL, notes §3: a right-click (or Control-click) at (x, y), for a menu of the panel's own. True if it used it;
     // false passes a right-click on to the host and a Control-click on as an ordinary press. NULL: neither is offered.
     bool (*contextPress)(void * user, double x, double y);
+
+    // OPTIONAL, notes §5: files dragged onto the view from the system or another window. dropOver is asked as they move,
+    // and once with inside false when they leave: true where a drop would be taken. drop has their paths, in UTF-8 on
+    // the Mac and Linux and in the system's code page on Windows, as fopen() wants them. NULL: nothing can be dropped.
+    bool (*dropOver)(void * user, double x, double y, bool inside);
+    bool (*drop)(void * user, double x, double y, const char *const * paths, int count);
 } tSynthLibPanel;
+
+#define SYNTHLIB_DROP_MAX    (32)    // files taken from one drop
 
 static inline double synthlib_panel_canvas_width(const tSynthLibPanel * panel, void * user) {
     double width = (panel == NULL) ? 0.0 : ((panel->canvasWidthNow != NULL) ? panel->canvasWidthNow(user) : panel->canvasWidth);

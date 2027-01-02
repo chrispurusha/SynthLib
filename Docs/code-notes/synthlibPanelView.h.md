@@ -43,3 +43,9 @@ host, which may have a menu of its own there, and lets a Control-click go on as 
 
 `canvasWidthNow()` answers the logical width for one view, for a panel with two layouts (synthlibPlugin.h notes §25b). It takes
 the view's own `user`, since two editors may show different ones. The product's `sync()` sets the same width for drawing.
+
+## 5. Files dropped on the view (2027-01-01)
+
+`dropOver` is asked as files move over the view, in the panel's units, so it can light what they would land on; its answer
+is the pointer's "can drop here". `drop` comes once. Both after `sync()`. At most 32 files are taken. A product should refuse
+while a pop-up is open.

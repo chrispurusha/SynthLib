@@ -53,6 +53,11 @@ void set_file_browser_start_directory_provider(tFileBrowserStartDirectoryProvide
 typedef bool (*tFileBrowserFilter)(const char * name);
 void set_file_browser_filter(tFileBrowserFilter filter);
 
+// fileBrowser.cpp notes §11: the browser's places, for a panel with a list of its own. The count, looked for afresh;
+// then each one's name, with its folder, or NULL for a heading
+int file_browser_places(void);
+const char * file_browser_place(int index, const char ** path);
+
 bool file_browser_active(void);
 void handle_file_browser_mouse_down(tCoord coord);
 bool handle_file_browser_mouse_move(tCoord coord);

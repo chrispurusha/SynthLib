@@ -31,11 +31,12 @@
 #include "renderBackend.h"
 #include "inputState.h"
 #include "synthlibPanelView.h"
+#include "synthlibDrop.h"
 #include "synthlibLog.h"
 
-#define TIMER_TICK       (1u)
-#define TICK_MS          (33u)    // 30 Hz, as the Mac view
-#define KEY_UNKNOWN      (-1)     // GLFW's codes, written out as synthlibPanelView.m does
+#define TIMER_TICK     (1u)
+#define TICK_MS        (33u)      // 30 Hz, as the Mac view
+#define KEY_UNKNOWN    (-1)       // GLFW's codes, written out as synthlibPanelView.m does
 
 typedef struct {
     const tSynthLibPanel * panel;
@@ -53,7 +54,7 @@ typedef struct {
     bool                   warped;      // this drag has put the pointer back at the anchor
 } tPanelWin;
 
-#define WARP_RADIUS      (150)    // pixels from the anchor before a drag puts the pointer back - notes §5
+#define WARP_RADIUS    (150)      // pixels from the anchor before a drag puts the pointer back - notes §5
 static bool      gWarpIgnored   = false;    // the pointer is absolute here (a VM): never put it back
 
 static wchar_t   gClassName[64] = {0};
@@ -108,7 +109,7 @@ typedef BOOL (WINAPI * tChoosePixelFormatArb)(HDC, const int *, const FLOAT *, U
 static int gMsaaFormat = 0;    // notes §5: 0 until the driver offers a multisampled format
 
 static bool set_pixel_format(HDC dc) {
-    PIXELFORMATDESCRIPTOR pfd = {0};
+    PIXELFORMATDESCRIPTOR pfd    = {0};
 
     if (gMsaaFormat != 0) {
         DescribePixelFormat(dc, gMsaaFormat, sizeof(pfd), &pfd);
@@ -125,7 +126,7 @@ static bool set_pixel_format(HDC dc) {
     pfd.cAlphaBits = 8;
     pfd.iLayerType = PFD_MAIN_PLANE;
 
-    int format = ChoosePixelFormat(dc, &pfd);
+    int                   format = ChoosePixelFormat(dc, &pfd);
 
     return (format != 0) && (SetPixelFormat(dc, format, &pfd) == TRUE);
 }
@@ -133,13 +134,13 @@ static bool set_pixel_format(HDC dc) {
 // notes §5: GFX_MSAA_SAMPLES, as the Mac's Metal view and the GLFW applications have. Asked of the driver
 // through the root context, the one current while it asks; the host's own context is put back after.
 static void find_msaa_format(void) {
-    HGLRC previousRc = wglGetCurrentContext();
-    HDC   previousDc = wglGetCurrentDC();
+    HGLRC                 previousRc = wglGetCurrentContext();
+    HDC                   previousDc = wglGetCurrentDC();
 
     if (wglMakeCurrent(gRootDc, gRootRc) == FALSE) {
         return;
     }
-    tChoosePixelFormatArb choose = (tChoosePixelFormatArb)(void *)wglGetProcAddress("wglChoosePixelFormatARB");
+    tChoosePixelFormatArb choose     = (tChoosePixelFormatArb)(void *)wglGetProcAddress("wglChoosePixelFormatARB");
 
     if ((choose != NULL) && (GFX_MSAA_SAMPLES > 1)) {
         const int attributes[] = {
@@ -148,14 +149,14 @@ static void find_msaa_format(void) {
             WGL_DOUBLE_BUFFER_ARB,  TRUE,
             WGL_ACCELERATION_ARB,   WGL_FULL_ACCELERATION_ARB,
             WGL_PIXEL_TYPE_ARB,     WGL_TYPE_RGBA_ARB,
-            WGL_COLOR_BITS_ARB,     32,
-            WGL_ALPHA_BITS_ARB,     8,
-            WGL_SAMPLE_BUFFERS_ARB, 1,
+            WGL_COLOR_BITS_ARB,                            32,
+            WGL_ALPHA_BITS_ARB,                             8,
+            WGL_SAMPLE_BUFFERS_ARB,                         1,
             WGL_SAMPLES_ARB,        GFX_MSAA_SAMPLES,
             0
         };
-        int  format = 0;
-        UINT count  = 0;
+        int       format       = 0;
+        UINT      count        = 0;
 
         if ((choose(gRootDc, attributes, NULL, 1, &format, &count) == TRUE) && (count > 0)) {
             gMsaaFormat = format;
@@ -178,12 +179,12 @@ static bool ensure_root_context(void) {
     if (gRootWindow == NULL) {
         return false;
     }
-    gRootDc = GetDC(gRootWindow);
+    gRootDc     = GetDC(gRootWindow);
 
     if (!set_pixel_format(gRootDc)) {
         return false;
     }
-    gRootRc = wglCreateContext(gRootDc);
+    gRootRc     = wglCreateContext(gRootDc);
 
     if (gRootRc == NULL) {
         return false;
@@ -279,6 +280,29 @@ static void redraw(tPanelWin * w) {
     InvalidateRect(w->hwnd, NULL, FALSE);
 }
 
+// Files dragged onto the view: synthlibDrop.h
+static bool drop_over(void * self, int x, int y, bool inside) {
+    tPanelWin * w     = (tPanelWin *)self;
+    double      k     = logical_per_pixel(w);
+
+    sync(w);
+    bool        taken = (w->panel->dropOver == NULL) || w->panel->dropOver(w->user, x * k, y * k, inside);
+
+    redraw(w);
+    return taken;
+}
+
+static bool drop_files(void * self, int x, int y, const char *const * paths, int count) {
+    tPanelWin * w     = (tPanelWin *)self;
+    double      k     = logical_per_pixel(w);
+
+    sync(w);
+    bool        taken = w->panel->drop(w->user, x * k, y * k, paths, count);
+
+    redraw(w);
+    return taken;
+}
+
 static bool paused(tPanelWin * w) {
     return (w->panel->paused != NULL) && w->panel->paused(w->user);
 }
@@ -321,18 +345,31 @@ static void push_modifiers(void) {
 static int glfw_key_for_vk(WPARAM vk) {
     switch (vk) {
         case VK_ESCAPE: return 256;
+
         case VK_RETURN: return 257;
+
         case VK_TAB:    return 258;
+
         case VK_BACK:   return 259;
+
         case VK_DELETE: return 261;
+
         case VK_RIGHT:  return 262;
+
         case VK_LEFT:   return 263;
+
         case VK_DOWN:   return 264;
+
         case VK_UP:     return 265;
+
         case VK_PRIOR:  return 266;
+
         case VK_NEXT:   return 267;
+
         case VK_HOME:   return 268;
+
         case VK_END:    return 269;
+
         default:        return KEY_UNKNOWN;
     }
 }
@@ -469,12 +506,12 @@ static void move(tPanelWin * w, int px, int py, bool buttonDown) {
 }
 
 static void release(tPanelWin * w, int px, int py) {
-    double k = logical_per_pixel(w);
+    double k           = logical_per_pixel(w);
 
     if (w->panel->press == NULL) {
         return;
     }
-    bool wasCaptured = w->captured;
+    bool   wasCaptured = w->captured;
 
     end_drag(w);
 
@@ -506,6 +543,9 @@ static bool context(tPanelWin * w, int px, int py) {
 }
 
 static void destroy(tPanelWin * w) {
+    if (w->panel->drop != NULL) {
+        synthlib_drop_revoke((void *)w->hwnd);
+    }
     KillTimer(w->hwnd, TIMER_TICK);
 
     if (GetCapture() == w->hwnd) {
@@ -534,7 +574,8 @@ static LRESULT CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
         case WM_ERASEBKGND:
             return 1;
 
-        case WM_PAINT: {
+        case WM_PAINT:
+        {
             PAINTSTRUCT ps;
 
             BeginPaint(hwnd, &ps);
@@ -554,6 +595,7 @@ static LRESULT CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             return MA_ACTIVATE;
 
         case WM_TIMER:
+
             if (IsWindowVisible(hwnd)) {
                 redraw(w);
             }
@@ -561,6 +603,7 @@ static LRESULT CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
 
         case WM_LBUTTONDOWN:
         case WM_LBUTTONDBLCLK:
+
             if (w->panel->key != NULL) {
                 SetFocus(hwnd);    // the keyboard is claimed by a click, so a host keeps its keys until then
             }
@@ -595,6 +638,7 @@ static LRESULT CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             break;
 
         case WM_RBUTTONUP:
+
             if (w->contextUsed) {
                 w->contextUsed = false;
                 return 0;    // notes §7: passed on, it would ask the host for its own menu too
@@ -602,6 +646,7 @@ static LRESULT CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             break;
 
         case WM_CAPTURECHANGED:
+
             if (w->captured || w->following) {
                 end_drag(w);    // notes §3: a release that never came
                 redraw(w);
@@ -618,8 +663,9 @@ static LRESULT CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             }
             return 0;
 
-        case WM_MOUSEWHEEL: {
-            POINT p = {GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};    // screen coordinates
+        case WM_MOUSEWHEEL:
+        {
+            POINT  p = {GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};   // screen coordinates
 
             if (w->panel->scroll == NULL) {
                 break;
@@ -636,7 +682,8 @@ static LRESULT CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
         }
 
         case WM_KEYDOWN:
-        case WM_SYSKEYDOWN: {
+        case WM_SYSKEYDOWN:
+        {
             int          key    = glfw_key_for_vk(wParam);
             // A letter with Ctrl comes as a control code in WM_CHAR, which is dropped there. AltGr is Ctrl and Alt
             bool         ctrl   = ((GetKeyState(VK_CONTROL) & 0x8000) != 0) && ((GetKeyState(VK_MENU) & 0x8000) == 0);
@@ -655,7 +702,8 @@ static LRESULT CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             break;    // a character, if it is one, follows as WM_CHAR
         }
 
-        case WM_CHAR: {
+        case WM_CHAR:
+        {
             unsigned int c = (unsigned int)wParam;
 
             if ((c < 0x20u) || (c == 0x7Fu) || (w->panel->key == NULL)) {
@@ -705,7 +753,7 @@ void * synthlib_panel_view_create(const tSynthLibPanel * panel, void * user, dou
         free(w);
         return NULL;
     }
-    w->dc = GetDC(w->hwnd);
+    w->dc    = GetDC(w->hwnd);
 
     if (!set_pixel_format(w->dc) || ((w->rc = wglCreateContext(w->dc)) == NULL) || (wglShareLists(gRootRc, w->rc) == FALSE)) {
         if (w->rc != NULL) {
@@ -732,6 +780,10 @@ void * synthlib_panel_view_create(const tSynthLibPanel * panel, void * user, dou
         panel->init();
     }
     SetWindowLongPtrW(w->hwnd, GWLP_USERDATA, (LONG_PTR)w);
+
+    if (panel->drop != NULL) {
+        synthlib_drop_register((void *)w->hwnd, &(tSynthLibDrop){w, drop_over, drop_files});
+    }
     update_timer(w);
     return (void *)w->hwnd;
 }

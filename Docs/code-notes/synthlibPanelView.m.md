@@ -137,3 +137,8 @@ runs under the bar is right too. Windows and Linux have no such monitor: a host'
 The draw layer's pointer position is one for the process, so with two editors open a tooltip would show in both. Every
 report of the pointer notes whose view it came from; `synthlib_panel_view_pointed_at()` gives it to the panel. NULL once the
 pointer leaves or the view goes.
+
+## 18. Files dropped on the view (2027-01-01)
+
+Registered for file URLs only when the panel has `drop`, so a host still sees its own drags over the others. `NSView` declares the
+destination methods without implementing them, so they are added with their types written out.

@@ -179,8 +179,7 @@ void add_places(void) {
     }     kFolders[] = {
         {"Desktop",   {0xB4BFCC3A, 0xDB2C, 0x424C, {0xB0, 0x29, 0x7F, 0xE9, 0x9A, 0x87, 0xC6, 0x41}}},
         {"Documents", {0xFDD39AD0, 0x238F, 0x46AF, {0xAD, 0xB4, 0x6C, 0x85, 0x48, 0x03, 0x69, 0xC7}}},
-        {"Downloads", {0x374DE290, 0x123F, 0x4565, {0x91, 0x64, 0x39, 0xC4, 0x92, 0x5E, 0x46, 0x7B}}},
-    };
+        {"Downloads", {0x374DE290, 0x123F, 0x4565, {0x91, 0x64, 0x39, 0xC4, 0x92, 0x5E, 0x46, 0x7B}}}, };
     DWORD drives     = GetLogicalDrives();
 
     for (const auto &folder : kFolders) {
@@ -201,7 +200,6 @@ void add_places(void) {
         }
     }
 }
-
 #endif
 
 void refresh_sidebar(void) {
@@ -233,10 +231,23 @@ void refresh_sidebar(void) {
         sState.sidebar.push_back({"iCloud Drive", icloudPath, false});
     }
     sState.sidebar.push_back({"Locations", "", true});
+#ifdef __linux__   // notes §10
+    const char *              user                  = getenv("USER");
+    std::string               mounts                = std::string("/media/") + ((user != nullptr) ? user : "");
+    std::error_code           mediaEc;
+
+    if (!fs::is_directory(mounts, mediaEc)) {
+        mounts = "/run" + mounts;
+    }
+    sState.sidebar.push_back({"Computer", "/", false});
+#else
+    std::string               mounts                = "/Volumes";
+
     sState.sidebar.push_back({"Macintosh HD", "/", false});
+#endif
 
     std::error_code           volEc;
-    fs::directory_iterator    volIt("/Volumes", volEc);
+    fs::directory_iterator    volIt(mounts, volEc);
     std::vector<tSidebarItem> volumes;
 
     if (!volEc) {
@@ -261,7 +272,6 @@ void refresh_sidebar(void) {
     for (const tSidebarItem &v : volumes) {
         sState.sidebar.push_back(v);
     }
-
 #endif
 }
 
@@ -572,6 +582,24 @@ void set_file_browser_filter(tFileBrowserFilter filter) {
 
 bool file_browser_active(void) {
     return sState.active;
+}
+
+// notes §11
+int file_browser_places(void) {
+    refresh_sidebar();
+    return (int)sState.sidebar.size();
+}
+
+const char * file_browser_place(int index, const char ** path) {
+    *path = nullptr;
+
+    if ((index < 0) || ((size_t)index >= sState.sidebar.size())) {
+        return "";
+    }
+    const tSidebarItem &item = sState.sidebar[(size_t)index];
+
+    *path = item.isHeader ? nullptr : item.path.c_str();
+    return item.label.c_str();
 }
 
 // notes §4
